@@ -1026,6 +1026,8 @@ const BASE_PATH = window.BASE_PATH || "";
         if (Array.isArray(s.args) && s.args.length) out.args = s.args;
         if (s.env && Object.keys(s.env).length) out.env = s.env;
       }
+      // Tri-state: absent = automatic, true/false = forced.
+      if (typeof s.deferred === "boolean") out.deferred = s.deferred;
       cleanServers[name] = out;
     });
     const cleanInputs = Array.isArray(v.inputs) ? v.inputs.map(inp => {
