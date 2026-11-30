@@ -3,6 +3,7 @@ package mcp
 import (
 	"encoding/json"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -158,4 +159,79 @@ func TestCachedToolsetEstimatedTokens(t *testing.T) {
 	if got := c.EstimatedTokens(); got != want || got == 0 {
 		t.Fatalf("got %d want %d", got, want)
 	}
+}
+
+type blockingToolset struct {
+	entered chan struct{}
+	release chan struct{}
+	calls   int
+	mu      sync.Mutex
+	tools   []tool.Tool
+}
+
+func (b *blockingToolset) Name() string { return "blocking" }
+func (b *blockingToolset) Tools(adk.ReadonlyContext) ([]tool.Tool, error) {
+	b.mu.Lock()
+	b.calls++
+	b.mu.Unlock()
+	b.entered <- struct{}{}
+	<-b.release
+	return b.tools, nil
+}
+
+func TestCachedToolsetAccessorsDoNotBlockOnListing(t *testing.T) {
+	d := &genai.FunctionDeclaration{Name: "a", Description: "x"}
+	in := &blockingToolset{entered: make(chan struct{}), release: make(chan struct{}), tools: []tool.Tool{fakeTool{decl: d}}}
+	c := newCachedToolset("srv", in)
+	done := make(chan struct{})
+	go func() { c.Tools(nil); close(done) }()
+	<-in.entered // first listing is now blocked
+
+	fin := make(chan struct{})
+	go func() { _ = c.Listed(); _ = c.EstimatedTokens(); close(fin) }()
+	select {
+	case <-fin:
+	case <-time.After(2 * time.Second):
+		t.Fatal("accessors blocked behind an in-flight listing")
+	}
+
+	c.Invalidate() // during the listing
+	in.release <- struct{}{}
+	<-done
+	if !c.Listed() {
+		t.Fatal("not listed")
+	}
+	go func() { c.Tools(nil) }()
+	<-in.entered // re-lists because of the mid-listing invalidation
+	in.release <- struct{}{}
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	if in.calls != 2 {
+		t.Fatalf("calls=%d, want 2", in.calls)
+	}
+}
+
+func TestCachedToolsetCachedCallerDoesNotWaitForRefresh(t *testing.T) {
+	in := &blockingToolset{entered: make(chan struct{}), release: make(chan struct{}), tools: []tool.Tool{fakeTool{}}}
+	c := newCachedToolset("srv", in)
+	go func() { c.Tools(nil) }()
+	<-in.entered
+	in.release <- struct{}{}
+	for !c.Listed() {
+		time.Sleep(time.Millisecond)
+	}
+	c.Invalidate()
+	go func() { c.Tools(nil) }() // starts the refresh, blocks
+	<-in.entered
+	got := make(chan int)
+	go func() { l, _ := c.Tools(nil); got <- len(l) }()
+	select {
+	case n := <-got:
+		if n != 1 {
+			t.Fatalf("len=%d", n)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("caller with a cached list waited for the refresh")
+	}
+	in.release <- struct{}{}
 }
