@@ -120,15 +120,27 @@ func matchesDeferred(patterns []string, name string) bool {
 	return false
 }
 
-// applyDeferredTools wraps the tools matching patterns and appends a
-// tool_search tool for them. With no pattern, or none matching a deferrable
-// tool, the list is returned unchanged. A tool that cannot be wrapped (it is
-// not a plain runnable function tool) stays declared.
-func applyDeferredTools(patterns []string, tools []tool.Tool) []tool.Tool {
-	if len(patterns) == 0 {
+// applyDeferredTools wraps the tools matching patterns and appends ONE
+// tool_search tool covering them and the agent's deferred MCP servers (the
+// deferral group found in toolsets, see deferred_mcp.go). With no pattern
+// matching a deferrable tool and no MCP server that may be deferred, tools is
+// returned unchanged. A tool that cannot be wrapped (it is not a plain
+// runnable function tool) stays declared.
+func applyDeferredTools(patterns []string, tools []tool.Tool, toolsets []tool.Toolset) []tool.Tool {
+	group := mcpDeferralOf(toolsets)
+	if group != nil && !group.mayDefer() {
+		group = nil
+	}
+	if len(patterns) == 0 && group == nil {
 		return tools
 	}
+	// One set per agent: the MCP group's when there is one, so static and MCP
+	// tools share one activation map and one tool_search.
 	set := &deferredSet{}
+	if group != nil {
+		set = group.set
+	}
+	var static []*deferredTool
 	out := make([]tool.Tool, 0, len(tools)+1)
 	for _, t := range tools {
 		rt, ok := t.(runnableTool)
@@ -137,17 +149,31 @@ func applyDeferredTools(patterns []string, tools []tool.Tool) []tool.Tool {
 			continue
 		}
 		dt := &deferredTool{inner: rt, set: set}
-		set.tools = append(set.tools, dt)
+		static = append(static, dt)
 		out = append(out, dt)
 	}
-	if len(set.tools) == 0 {
+	if len(static) == 0 && group == nil {
 		return tools
 	}
-	sort.Slice(set.tools, func(i, j int) bool { return set.tools[i].Name() < set.tools[j].Name() })
-	if ts := newToolSearchTool(set); ts != nil {
+	sort.Slice(static, func(i, j int) bool { return static[i].Name() < static[j].Name() })
+	set.mu.Lock()
+	set.tools = static
+	set.mu.Unlock()
+	if ts := newToolSearchTool(set, group); ts != nil {
 		out = append(out, ts)
 	}
 	return out
+}
+
+// mcpDeferralOf returns the deferral group of the agent's MCP toolsets, or
+// nil when none is mounted (one group per agent).
+func mcpDeferralOf(toolsets []tool.Toolset) *mcpDeferral {
+	for _, ts := range toolsets {
+		if d, ok := ts.(*deferredMCPToolset); ok {
+			return d.group
+		}
+	}
+	return nil
 }
 
 type toolSearchIn struct {
@@ -164,19 +190,41 @@ type toolSearchOut struct {
 	Note   string          `json:"note"`
 }
 
-func newToolSearchTool(set *deferredSet) tool.Tool {
+func newToolSearchTool(set *deferredSet, group *mcpDeferral) tool.Tool {
 	names := make([]string, len(set.tools))
 	for i, t := range set.tools {
 		names[i] = t.Name()
 	}
+	var serverLines []string
+	if group != nil {
+		for _, m := range group.members {
+			if m.forcedTrue() || (m.forced == nil && group.budget > 0) {
+				serverLines = append(serverLines, m.server+": MCP tools, search by keyword or by server name.")
+			}
+		}
+	}
+	catalog := ""
+	if len(names) > 0 {
+		catalog = "Deferred tools: " + strings.Join(names, ", ") + "."
+	}
+	for _, l := range serverLines {
+		if catalog != "" {
+			catalog += "\n"
+		}
+		catalog += l
+	}
 	desc := "Loads tools that are not declared by default to keep requests small. " +
-		"Search by keywords or exact names; the matching tools become available for the rest of the session and you call them directly afterwards. " +
-		"Deferred tools: " + strings.Join(names, ", ") + "."
+		"Search by keywords or exact names; the matching tools become available for the rest of the session and you call them directly afterwards."
+	if len(names) > 0 {
+		desc += " " + catalog
+	} else if catalog != "" {
+		desc += "\n" + catalog
+	}
 	t, err := functiontool.New(functiontool.Config{Name: toolSearchName, Description: desc},
 		func(ctx adk.ToolContext, in toolSearchIn) (toolSearchOut, error) {
-			hits := searchDeferred(set.tools, in.Query)
+			hits := searchAllDeferred(ctx, set, group, in.Query)
 			if len(hits) == 0 {
-				return toolSearchOut{Note: "No deferred tool matches. Deferred tools: " + strings.Join(names, ", ") + "."}, nil
+				return toolSearchOut{Note: "No deferred tool matches. " + catalog}, nil
 			}
 			out := toolSearchOut{Note: "Loaded. Call these tools directly from now on."}
 			loaded := make([]string, 0, len(hits))
@@ -193,12 +241,84 @@ func newToolSearchTool(set *deferredSet) tool.Tool {
 	return t
 }
 
+// searchAllDeferred searches the static deferred tools and the group's
+// deferred MCP tools. A term naming a server boosts that server's tools and,
+// for a server only listed on demand (forced true), wakes it first. When
+// nothing matches and some such servers are still asleep, they are all woken
+// and the search runs once more.
+func searchAllDeferred(ctx adk.ToolContext, set *deferredSet, group *mcpDeferral, query string) []*deferredTool {
+	terms := searchTerms(query)
+	if len(terms) == 0 {
+		return nil
+	}
+	set.mu.Lock()
+	static := set.tools
+	set.mu.Unlock()
+	if group == nil {
+		return rankDeferred(static, terms, nil)
+	}
+	serverTerms := map[string]bool{}
+	for _, m := range group.members {
+		for _, term := range terms {
+			if strings.EqualFold(m.server, term) {
+				serverTerms[m.server] = true
+				if m.forcedTrue() {
+					group.wake(ctx, m.server)
+				}
+			}
+		}
+	}
+	hits := rankDeferred(deferredCandidates(ctx, static, group), terms, serverTerms)
+	if len(hits) > 0 {
+		return hits
+	}
+	asleep := false
+	for _, m := range group.members {
+		if m.forcedTrue() && !group.isWoken(m.server) {
+			group.wake(ctx, m.server)
+			asleep = true
+		}
+	}
+	if !asleep {
+		return nil
+	}
+	return rankDeferred(deferredCandidates(ctx, static, group), terms, serverTerms)
+}
+
+// deferredCandidates returns the static deferred tools then the group's
+// deferred MCP tools, one per name.
+func deferredCandidates(ctx adk.ReadonlyContext, static []*deferredTool, group *mcpDeferral) []*deferredTool {
+	seen := map[string]bool{}
+	out := make([]*deferredTool, 0, len(static))
+	for _, t := range static {
+		seen[t.Name()] = true
+		out = append(out, t)
+	}
+	for _, t := range group.deferredTools(ctx) {
+		if !seen[t.Name()] {
+			seen[t.Name()] = true
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func searchTerms(query string) []string {
+	return strings.FieldsFunc(strings.ToLower(query), func(r rune) bool {
+		return r == ' ' || r == ',' || r == '\t' || r == '\n'
+	})
+}
+
 // searchDeferred ranks tools against query: an exact name wins outright;
 // otherwise each query term scores 3 in the name and 1 in the description.
 func searchDeferred(tools []*deferredTool, query string) []*deferredTool {
-	terms := strings.FieldsFunc(strings.ToLower(query), func(r rune) bool {
-		return r == ' ' || r == ',' || r == '\t' || r == '\n'
-	})
+	return rankDeferred(tools, searchTerms(query), nil)
+}
+
+// rankDeferred ranks tools against terms: an exact name wins outright;
+// otherwise each term scores 3 in the name and 1 in the description, and a
+// tool of a server named in servers scores 2 more.
+func rankDeferred(tools []*deferredTool, terms []string, servers map[string]bool) []*deferredTool {
 	if len(terms) == 0 {
 		return nil
 	}
@@ -228,6 +348,9 @@ func searchDeferred(tools []*deferredTool, query string) []*deferredTool {
 			} else if strings.Contains(desc, term) {
 				s++
 			}
+		}
+		if t.server != "" && servers[t.server] {
+			s += 2
 		}
 		if s > 0 {
 			ranked = append(ranked, scored{t, s})

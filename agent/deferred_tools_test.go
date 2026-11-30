@@ -71,7 +71,7 @@ func TestDeferredToolsAreCallableButUndeclaredUntilLoaded(t *testing.T) {
 		echoTool(t, "lsp_rename", "rename a symbol across the workspace"),
 		echoTool(t, "lsp_hover", "type information for a symbol"),
 		echoTool(t, "worktree_create", "create a git worktree"),
-	})
+	}, nil)
 	req := buildReq(t, tools, "s1")
 	d := declared(req)
 	if !d["Read"] || !d[toolSearchName] {
@@ -119,10 +119,10 @@ func TestDeferredToolsAreCallableButUndeclaredUntilLoaded(t *testing.T) {
 
 func TestNoDeferralIsANoOp(t *testing.T) {
 	in := []tool.Tool{echoTool(t, "Read", "read")}
-	if out := applyDeferredTools(nil, in); len(out) != 1 {
+	if out := applyDeferredTools(nil, in, nil); len(out) != 1 {
 		t.Fatalf("got %d tools", len(out))
 	}
-	if out := applyDeferredTools([]string{"lsp_*"}, in); len(out) != 1 || out[0].Name() != "Read" {
+	if out := applyDeferredTools([]string{"lsp_*"}, in, nil); len(out) != 1 || out[0].Name() != "Read" {
 		t.Fatal("no matching tool must leave the list unchanged and add no tool_search")
 	}
 }

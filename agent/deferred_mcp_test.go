@@ -3,10 +3,12 @@ package agent
 import (
 	"errors"
 	"reflect"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 
+	"google.golang.org/adk/v2/model"
 	"google.golang.org/adk/v2/tool"
 
 	"github.com/blouargant/omnis/core/adk"
@@ -243,11 +245,14 @@ func TestNoMCPDeferralIsNoOp(t *testing.T) {
 	}
 }
 
-func TestDeferredMCPToolsetErrorsPassThrough(t *testing.T) {
+func TestDeferredMCPToolsetNeverErrors(t *testing.T) {
 	g := newMCPDeferral(10000)
 	tx := g.add("x", nil, errListing{})
-	if _, err := tx.Tools(nil); err == nil {
-		t.Fatal("want the inner error")
+	for range 2 {
+		got, err := tx.Tools(nil)
+		if err != nil || len(got) != 0 {
+			t.Fatalf("Tools = %v, %v; want empty list and nil error", got, err)
+		}
 	}
 	if got := g.servers(); !reflect.DeepEqual(got, []string{"x"}) {
 		t.Fatalf("servers = %v", got)
@@ -293,5 +298,236 @@ func TestMCPToolsetsMountsGroupOnlyWhenSomethingMayDefer(t *testing.T) {
 	}
 	if !reflect.DeepEqual(g0.group.servers(), []string{"gh", "fs"}) {
 		t.Fatalf("servers = %v", g0.group.servers())
+	}
+}
+
+// mcpAgentTools mounts servers in one deferral group and applies
+// applyDeferredTools with static tools; it returns the agent's tools, the
+// group's toolsets and the group.
+func mcpAgentTools(t *testing.T, budget int, static []tool.Tool, patterns []string, servers ...*fakeServer) ([]tool.Tool, []tool.Toolset, *mcpDeferral) {
+	t.Helper()
+	g := newMCPDeferral(budget)
+	var toolsets []tool.Toolset
+	for _, s := range servers {
+		toolsets = append(toolsets, g.add(s.listing.name, s.forced, s.listing))
+	}
+	return applyDeferredTools(patterns, static, toolsets), toolsets, g
+}
+
+type fakeServer struct {
+	listing *fakeListing
+	forced  *bool
+}
+
+func server(t *testing.T, name string, tokens int, forced *bool, tools ...string) *fakeServer {
+	t.Helper()
+	l := &fakeListing{name: name, tokens: tokens}
+	for _, n := range tools {
+		l.tools = append(l.tools, echoTool(t, n, n+" on "+name))
+	}
+	return &fakeServer{listing: l, forced: forced}
+}
+
+// mcpReq builds one request of session sid: the agent's tools plus every
+// toolset's tools, as ADK does.
+func mcpReq(t *testing.T, tools []tool.Tool, toolsets []tool.Toolset, sid string) *model.LLMRequest {
+	t.Helper()
+	all := append([]tool.Tool(nil), tools...)
+	for _, ts := range toolsets {
+		list, err := ts.Tools(fakeToolCtx{sid: sid})
+		if err != nil {
+			t.Fatal(err)
+		}
+		all = append(all, list...)
+	}
+	return buildReq(t, all, sid)
+}
+
+func findTool(tools []tool.Tool, name string) tool.Tool {
+	for _, tl := range tools {
+		if tl.Name() == name {
+			return tl
+		}
+	}
+	return nil
+}
+
+func searchLoaded(t *testing.T, tools []tool.Tool, sid, query string) []string {
+	t.Helper()
+	ts := findTool(tools, toolSearchName)
+	if ts == nil {
+		t.Fatal("no tool_search")
+	}
+	out, err := ts.(runnableTool).Run(fakeToolCtx{sid: sid}, map[string]any{"query": query})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	loaded, _ := out["loaded"].([]any)
+	for _, l := range loaded {
+		m, _ := l.(map[string]any)
+		n, _ := m["name"].(string)
+		names = append(names, n)
+	}
+	return names
+}
+
+func TestToolSearchFindsMCPTool(t *testing.T) {
+	gh := server(t, "github", 20000, nil, "create_issue", "list_repos")
+	tools, toolsets, _ := mcpAgentTools(t, 1000, []tool.Tool{echoTool(t, "Read", "r")}, nil, gh)
+	d := declared(mcpReq(t, tools, toolsets, "s1"))
+	if d["create_issue"] || d["list_repos"] || !d[toolSearchName] {
+		t.Fatalf("first request: %v", d)
+	}
+	if got := searchLoaded(t, tools, "s1", "issue"); !reflect.DeepEqual(got, []string{"create_issue"}) {
+		t.Fatalf("loaded = %v", got)
+	}
+	d = declared(mcpReq(t, tools, toolsets, "s1"))
+	if !d["create_issue"] || d["list_repos"] {
+		t.Fatalf("after search: %v", d)
+	}
+}
+
+func TestToolSearchServerNameBonus(t *testing.T) {
+	gh := server(t, "github", 20000, nil, "list_repos")
+	fs := server(t, "files", 20000, nil, "list_files")
+	tools, toolsets, _ := mcpAgentTools(t, 1000, nil, nil, gh, fs)
+	_ = mcpReq(t, tools, toolsets, "s1")
+	got := searchLoaded(t, tools, "s1", "github list")
+	if len(got) != 2 || got[0] != "list_repos" {
+		t.Fatalf("loaded = %v, want list_repos first", got)
+	}
+}
+
+func TestToolSearchWakesForcedServer(t *testing.T) {
+	gl := server(t, "gitlab", 100, bp(true), "merge_request")
+	tools, toolsets, g := mcpAgentTools(t, 10000, nil, nil, gl)
+	_ = mcpReq(t, tools, toolsets, "s1")
+	if gl.listing.calls.Load() != 0 {
+		t.Fatal("forced-true server listed before tool_search")
+	}
+	if got := searchLoaded(t, tools, "s1", "gitlab"); !reflect.DeepEqual(got, []string{"merge_request"}) {
+		t.Fatalf("loaded = %v", got)
+	}
+	if !g.isWoken("gitlab") || gl.listing.calls.Load() == 0 {
+		t.Fatal("server not woken")
+	}
+	if !declared(mcpReq(t, tools, toolsets, "s1"))["merge_request"] {
+		t.Fatal("loaded tool not declared")
+	}
+}
+
+func TestToolSearchWakesForcedServersWhenNothingMatches(t *testing.T) {
+	gl := server(t, "gitlab", 100, bp(true), "merge_request")
+	tools, _, _ := mcpAgentTools(t, 10000, nil, nil, gl)
+	if got := searchLoaded(t, tools, "s1", "merge"); !reflect.DeepEqual(got, []string{"merge_request"}) {
+		t.Fatalf("loaded = %v", got)
+	}
+}
+
+func TestMCPActivationIsPerSession(t *testing.T) {
+	gh := server(t, "github", 20000, nil, "create_issue")
+	tools, toolsets, _ := mcpAgentTools(t, 1000, nil, nil, gh)
+	_ = mcpReq(t, tools, toolsets, "s1")
+	searchLoaded(t, tools, "s1", "create_issue")
+	if !declared(mcpReq(t, tools, toolsets, "s1"))["create_issue"] {
+		t.Fatal("not loaded in s1")
+	}
+	if declared(mcpReq(t, tools, toolsets, "s2"))["create_issue"] {
+		t.Fatal("a load in s1 leaked into s2")
+	}
+}
+
+func TestDeferredMCPToolCallableByName(t *testing.T) {
+	gh := server(t, "github", 20000, nil, "create_issue")
+	tools, toolsets, _ := mcpAgentTools(t, 1000, nil, nil, gh)
+	req := mcpReq(t, tools, toolsets, "s1")
+	if declared(req)["create_issue"] {
+		t.Fatal("declared before activation")
+	}
+	rt, ok := req.Tools["create_issue"].(runnableTool)
+	if !ok {
+		t.Fatal("create_issue not dispatchable")
+	}
+	out, err := rt.Run(fakeToolCtx{sid: "s1"}, map[string]any{"x": "1"})
+	if err != nil || out["name"] != "create_issue" {
+		t.Fatalf("Run = %v, %v", out, err)
+	}
+	if !declared(mcpReq(t, tools, toolsets, "s1"))["create_issue"] {
+		t.Fatal("a direct call did not load the tool")
+	}
+	if declared(mcpReq(t, tools, toolsets, "s2"))["create_issue"] {
+		t.Fatal("a call in s1 loaded the tool in s2")
+	}
+}
+
+func TestStaticAndMCPShareOneToolSearch(t *testing.T) {
+	gh := server(t, "github", 20000, nil, "create_issue")
+	static := []tool.Tool{echoTool(t, "Read", "r"), echoTool(t, "lsp_rename", "rename a symbol")}
+	tools, toolsets, g := mcpAgentTools(t, 1000, static, []string{"lsp_*"}, gh)
+	n := 0
+	for _, tl := range tools {
+		if tl.Name() == toolSearchName {
+			n++
+		}
+		if dt, ok := tl.(*deferredTool); ok && dt.set != g.set {
+			t.Fatal("static deferred tool not in the group's set")
+		}
+	}
+	if n != 1 {
+		t.Fatalf("%d tool_search tools, want 1", n)
+	}
+	_ = mcpReq(t, tools, toolsets, "s1")
+	got := searchLoaded(t, tools, "s1", "lsp_rename create_issue")
+	if len(got) != 2 {
+		t.Fatalf("loaded = %v", got)
+	}
+	d := declared(mcpReq(t, tools, toolsets, "s1"))
+	if !d["lsp_rename"] || !d["create_issue"] {
+		t.Fatalf("after search: %v", d)
+	}
+}
+
+func TestApplyDeferredToolsNoMCPNoOp(t *testing.T) {
+	in := []tool.Tool{echoTool(t, "Read", "r"), echoTool(t, "Write", "w")}
+	g := newMCPDeferral(10000)
+	off := g.add("x", bp(false), &fakeListing{name: "x"})
+	g0 := newMCPDeferral(0)
+	auto0 := g0.add("y", nil, &fakeListing{name: "y"})
+	plain := &mcpcfg.CachedToolset{}
+	for _, toolsets := range [][]tool.Toolset{nil, {off}, {auto0}, {plain}} {
+		out := applyDeferredTools(nil, in, toolsets)
+		if len(out) != len(in) || &out[0] != &in[0] {
+			t.Fatalf("toolsets %v: want the input slice back, got %v", toolsets, out)
+		}
+		if findTool(out, toolSearchName) != nil {
+			t.Fatal("tool_search added")
+		}
+	}
+}
+
+func TestToolSearchDescriptionListsServers(t *testing.T) {
+	gh := server(t, "github", 0, nil)
+	fs := server(t, "files", 0, bp(false))
+	gl := server(t, "gitlab", 0, bp(true))
+	tools, _, _ := mcpAgentTools(t, 10000, nil, nil, gh, fs, gl)
+	desc := findTool(tools, toolSearchName).Description()
+	for _, want := range []string{
+		"github: MCP tools, search by keyword or by server name.",
+		"gitlab: MCP tools, search by keyword or by server name.",
+	} {
+		if !strings.Contains(desc, want) {
+			t.Errorf("description lacks %q:\n%s", want, desc)
+		}
+	}
+	if strings.Contains(desc, "files:") || strings.Contains(desc, "Deferred tools:") {
+		t.Fatalf("description:\n%s", desc)
+	}
+
+	// Static deferred tools keep their names line.
+	tools, _, _ = mcpAgentTools(t, 10000, []tool.Tool{echoTool(t, "lsp_hover", "h")}, []string{"lsp_*"}, gh)
+	desc = findTool(tools, toolSearchName).Description()
+	if !strings.Contains(desc, "Deferred tools: lsp_hover.") || !strings.Contains(desc, "github: MCP tools") {
+		t.Fatalf("description:\n%s", desc)
 	}
 }

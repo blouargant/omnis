@@ -470,7 +470,8 @@ type RuntimeSettings struct {
 	// disables the gate entirely. See internal/budget and agent/budget_plugin.go.
 	TurnBudget budget.Limits
 	// MCPDeferredBudget is the resolved token budget for eagerly declared MCP
-	// tools (0 = defer them all). See defaultMCPDeferredBudget.
+	// tools. 0 disables automatic deferral: only servers declared
+	// `deferred: true` are then deferred. See defaultMCPDeferredBudget.
 	MCPDeferredBudget int
 	// LessonsEnabled is the resolved fleet-wide agent-lessons switch:
 	// OMNIS_LESSONS (when set) > agents.json lessons.enabled > off.

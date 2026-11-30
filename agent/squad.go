@@ -405,7 +405,7 @@ func buildSquadInstance(
 	// them (agent.json deferred_tools; no-op when empty).
 	leadTools = applyToolDescriptions(runtime, rootCfg, leadTools)
 	leadTools = applyReadOnly(rootCfg, leadTools, capToolsets)
-	leadTools = applyDeferredTools(rootCfg.DeferredTools, leadTools)
+	leadTools = applyDeferredTools(rootCfg.DeferredTools, leadTools, capToolsets)
 
 	// The operating contract (prompt_overrides.json contract.root). The router
 	// gets none (NoContract), so it is neither overridden nor recorded there.

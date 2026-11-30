@@ -67,7 +67,7 @@ func TestToolOverrideReachesDeferredAndReadOnly(t *testing.T) {
 	tools := []tool.Tool{echoTool(t, "Grep", "g"), echoTool(t, "Write", "w"), echoTool(t, "Bash", "b")}
 	tools = applyToolDescriptions(rt, cfg, tools)
 	tools = applyReadOnly(cfg, tools, nil)
-	tools = applyDeferredTools(cfg.DeferredTools, tools)
+	tools = applyDeferredTools(cfg.DeferredTools, tools, nil)
 	byName := map[string]tool.Tool{}
 	for _, tl := range tools {
 		byName[tl.Name()] = tl

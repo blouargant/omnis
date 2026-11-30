@@ -1,8 +1,10 @@
 package agent
 
 import (
+	"log"
 	"sort"
 	"sync"
+	"time"
 
 	"google.golang.org/adk/v2/tool"
 
@@ -233,6 +235,9 @@ type deferredMCPToolset struct {
 	server string
 	forced *bool
 	src    mcpListing
+
+	logMu   sync.Mutex
+	lastLog time.Time
 }
 
 func (t *deferredMCPToolset) forcedTrue() bool { return t.forced != nil && *t.forced }
@@ -249,9 +254,20 @@ func (t *deferredMCPToolset) deferred() bool {
 // Name returns the server name.
 func (t *deferredMCPToolset) Name() string { return t.server }
 
+// logListError logs a listing error, at most once a minute per server.
+func (t *deferredMCPToolset) logListError(err error) {
+	t.logMu.Lock()
+	defer t.logMu.Unlock()
+	if now := time.Now(); now.Sub(t.lastLog) >= time.Minute {
+		t.lastLog = now
+		log.Printf("mcp: listing tools of server %q failed: %v", t.server, err)
+	}
+}
+
 // Tools returns the server's tools, wrapped as deferred when the server is
 // deferred. A forced-true server that tool_search has not woken returns
-// nothing and is never listed.
+// nothing and is never listed. It never returns an error: a failed listing
+// contributes no tool (logged at most once a minute).
 func (t *deferredMCPToolset) Tools(ctx adk.ReadonlyContext) ([]tool.Tool, error) {
 	if t.forcedTrue() {
 		if !t.group.isWoken(t.server) {
@@ -261,8 +277,14 @@ func (t *deferredMCPToolset) Tools(ctx adk.ReadonlyContext) ([]tool.Tool, error)
 		t.group.decide(ctx)
 	}
 	list, err := t.src.Tools(ctx)
-	if err != nil || !t.deferred() {
-		return list, err
+	if err != nil {
+		// A listing error never fails the request: the server just
+		// contributes no tool this time.
+		t.logListError(err)
+		return nil, nil
+	}
+	if !t.deferred() {
+		return list, nil
 	}
 	out := make([]tool.Tool, 0, len(list))
 	for _, tl := range list {
