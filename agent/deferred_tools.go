@@ -69,6 +69,9 @@ func (s *deferredSet) activate(sessionID string, names ...string) {
 type deferredTool struct {
 	inner runnableTool
 	set   *deferredSet
+	// server is the MCP server the tool comes from (empty for a tool
+	// deferred by agent.json `deferred_tools`).
+	server string
 }
 
 func (t *deferredTool) Name() string        { return t.inner.Name() }
