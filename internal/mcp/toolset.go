@@ -21,6 +21,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/adk/v2/tool"
@@ -49,6 +50,10 @@ type serverToolset struct {
 	mu      chan struct{}
 	session *mcp.ClientSession
 	closed  bool
+
+	// sessionOpts is passed to Connect (nil in production; tests pin an
+	// older protocol version where Ping is a real round trip).
+	sessionOpts *mcp.ClientSessionOptions
 }
 
 func newServerToolset(name string, client *mcp.Client, transport mcp.Transport) *serverToolset {
@@ -117,7 +122,7 @@ func (s *serverToolset) getSession(ctx context.Context) (*mcp.ClientSession, err
 	if s.session != nil {
 		return s.session, nil
 	}
-	session, err := s.client.Connect(ctx, s.transport, nil)
+	session, err := s.client.Connect(ctx, s.transport, s.sessionOpts)
 	if err != nil {
 		return nil, fmt.Errorf("failed to init MCP session: %w", err)
 	}
@@ -125,36 +130,44 @@ func (s *serverToolset) getSession(ctx context.Context) (*mcp.ClientSession, err
 	return session, nil
 }
 
-// refreshSession replaces a dead session with a new one. If another caller
-// already reconnected (the current session answers a ping), it is kept.
-func (s *serverToolset) refreshSession(ctx context.Context) (*mcp.ClientSession, error) {
+// refreshSession replaces a dead session with a new one and reports whether
+// it did. If the current session still answers a ping (it is alive, or
+// another caller already reconnected), it is returned unchanged with
+// replaced=false.
+func (s *serverToolset) refreshSession(ctx context.Context, failed *mcp.ClientSession) (session *mcp.ClientSession, replaced bool, err error) {
 	if err := s.lock(ctx); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer s.unlock()
 	if s.closed {
-		return nil, mcp.ErrConnectionClosed
+		return nil, false, mcp.ErrConnectionClosed
 	}
 	if s.session != nil {
+		if s.session != failed {
+			// Another caller already replaced the failed session.
+			return s.session, true, nil
+		}
+		// On protocol 2026-07-28 and later, go-sdk refuses Ping without a
+		// round trip, so the session cannot be proven alive and is replaced.
 		if err := s.session.Ping(ctx, &mcp.PingParams{}); err == nil {
-			return s.session, nil
+			return s.session, false, nil
 		}
 		if err := s.session.Close(); err != nil {
 			log.Printf("mcp %s: closing dead session: %v", s.name, err)
 		}
 		s.session = nil
 	}
-	session, err := s.client.Connect(ctx, s.transport, nil)
+	session, err = s.client.Connect(ctx, s.transport, s.sessionOpts)
 	if err != nil {
-		return nil, fmt.Errorf("failed to refresh MCP session: %w", err)
+		return nil, false, fmt.Errorf("failed to refresh MCP session: %w", err)
 	}
 	s.session = session
-	return session, nil
+	return session, true, nil
 }
 
 // withRetry runs fn on the current session and, when it fails with a closed
-// connection, reconnects and runs it once more. It reports whether it
-// reconnected.
+// connection, reconnects and runs it once more — only when a new session
+// replaced the failed one. It reports whether it reconnected.
 func withRetry[T any](ctx context.Context, s *serverToolset, fn func(*mcp.ClientSession) (T, error)) (T, bool, error) {
 	var zero T
 	session, err := s.getSession(ctx)
@@ -165,26 +178,35 @@ func withRetry[T any](ctx context.Context, s *serverToolset, fn func(*mcp.Client
 	if err == nil || !shouldRefreshConnection(err) {
 		return result, false, err
 	}
-	session, refreshErr := s.refreshSession(ctx)
+	fresh, replaced, refreshErr := s.refreshSession(ctx, session)
 	if refreshErr != nil {
 		return zero, false, fmt.Errorf("%w (reconnection also failed: %v)", err, refreshErr)
 	}
-	result, err = fn(session)
+	if !replaced {
+		// The session is alive: the error came from the call itself, and
+		// running it again could repeat its side effects.
+		return zero, false, err
+	}
+	result, err = fn(fresh)
 	return result, true, err
 }
 
-// shouldRefreshConnection reports whether err means the connection is gone.
+// shouldRefreshConnection reports whether err means the connection is gone:
+// the sentinel errors ADK's mcptoolset checks, plus the jsonrpc layer's
+// "connection is closing" error (code -32004), matched by type and code,
+// never by text — a server's own error message may say "connection closed".
 func shouldRefreshConnection(err error) bool {
 	for _, target := range []error{mcp.ErrConnectionClosed, mcp.ErrSessionMissing, io.ErrClosedPipe, io.EOF} {
 		if errors.Is(err, target) {
 			return true
 		}
 	}
-	// The jsonrpc layer's own closing errors are internal types; match their
-	// text ("connection is closing", "connection closed").
-	msg := err.Error()
-	return strings.Contains(msg, "connection closed") || strings.Contains(msg, "connection is closing")
+	var we *jsonrpc.Error
+	return errors.As(err, &we) && we.Code == jsonrpcCodeConnClosing
 }
+
+// jsonrpcCodeConnClosing is go-sdk's internal jsonrpc2.ErrConnClosing code.
+const jsonrpcCodeConnClosing = -32004
 
 // listTools returns every tool, following the cursor. Cursors do not survive
 // a new session, so after a reconnect the listing starts over (once).

@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/adk/v2/tool"
@@ -273,14 +275,21 @@ func TestShouldRefreshConnection(t *testing.T) {
 	for _, err := range []error{
 		mcp.ErrConnectionClosed,
 		fmt.Errorf("wrapped: %w", mcp.ErrConnectionClosed),
-		errors.New("jsonrpc2: connection is closing"),
+		&jsonrpc.Error{Code: -32004, Message: "connection is closing"},
+		fmt.Errorf("call: %w", &jsonrpc.Error{Code: -32004, Message: "connection is closing"}),
 	} {
 		if !shouldRefreshConnection(err) {
 			t.Errorf("%v: want refresh", err)
 		}
 	}
-	if shouldRefreshConnection(errors.New("invalid params")) {
-		t.Error("plain error: want no refresh")
+	for _, err := range []error{
+		errors.New("invalid params"),
+		errors.New("upstream database connection closed"),
+		&jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: "connection is closing"},
+	} {
+		if shouldRefreshConnection(err) {
+			t.Errorf("%v: want no refresh", err)
+		}
 	}
 }
 
@@ -320,5 +329,52 @@ func TestToolsetClose(t *testing.T) {
 	}
 	if _, err := ts.Tools(ctx); !errors.Is(err, mcp.ErrConnectionClosed) {
 		t.Fatalf("after Close: %v", err)
+	}
+}
+
+// A server error that merely mentions a closed connection must not make a
+// call run twice on a healthy session.
+func TestRunServerErrorMentioningClosedConnectionRunsOnce(t *testing.T) {
+	srv := newTestServer(nil)
+	var calls atomic.Int32
+	mcp.AddTool(srv, &mcp.Tool{Name: "write"},
+		func(context.Context, *mcp.CallToolRequest, emptyIn) (*mcp.CallToolResult, any, error) {
+			calls.Add(1)
+			return nil, nil, &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: "upstream database connection closed"}
+		})
+	ts, tr := toolsetFor(t, srv)
+	ctx := testCtx(t)
+	tools, err := ts.Tools(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = findTool(t, tools, "write").Run(ctx, map[string]any{})
+	if err == nil || !strings.Contains(err.Error(), "upstream database connection closed") {
+		t.Fatalf("err = %v", err)
+	}
+	if n := calls.Load(); n != 1 {
+		t.Fatalf("tool ran %d times, want 1", n)
+	}
+	if tr.connects != 1 {
+		t.Fatalf("connects = %d, want 1", tr.connects)
+	}
+}
+
+// A refresh on a session that still answers a ping does not retry: the
+// failure came from the call, not the connection. (Pinned to a protocol
+// version where Ping is a real round trip; on 2026-07-28 go-sdk refuses
+// Ping locally and the session is always replaced.)
+func TestRetryNeedsANewSession(t *testing.T) {
+	srv := newTestServer(nil)
+	ts, tr := toolsetFor(t, srv)
+	ts.sessionOpts = &mcp.ClientSessionOptions{ProtocolVersion: "2025-11-25"}
+	ctx := testCtx(t)
+	runs := 0
+	_, _, err := withRetry(ctx, ts, func(*mcp.ClientSession) (int, error) {
+		runs++
+		return 0, mcp.ErrConnectionClosed
+	})
+	if !errors.Is(err, mcp.ErrConnectionClosed) || runs != 1 || tr.connects != 1 {
+		t.Fatalf("err=%v runs=%d connects=%d, want closed/1/1", err, runs, tr.connects)
 	}
 }
