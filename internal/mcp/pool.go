@@ -7,6 +7,7 @@
 package mcp
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -29,7 +30,9 @@ type Handle struct {
 	ReadOnly bool
 	// Deferred mirrors Server.Deferred (nil = automatic).
 	Deferred *bool
-	key      string
+	// Cached is the caching wrapper around the server's toolset (== Toolset).
+	Cached *CachedToolset
+	key    string
 }
 
 // Pool deduplicates MCP toolset construction by configuration key. Two
@@ -79,11 +82,22 @@ func (p *Pool) Acquire(s Server, inputs []Input) (*Handle, error) {
 		return nil, err
 	}
 	transport = p.trackStatus(s.Name, transport)
-	ts, err := mcptoolset.New(mcptoolset.Config{Transport: transport})
+	// The change handler is built before the cached toolset exists: it
+	// captures a pointer filled in right after construction.
+	var cached *CachedToolset
+	client := mcp.NewClient(&mcp.Implementation{Name: "omnis", Version: "dev"}, &mcp.ClientOptions{
+		ToolListChangedHandler: func(context.Context, *mcp.ToolListChangedRequest) {
+			if cached != nil {
+				cached.Invalidate()
+			}
+		},
+	})
+	ts, err := mcptoolset.New(mcptoolset.Config{Client: client, Transport: transport})
 	if err != nil {
 		return nil, fmt.Errorf("mcp server %q: %w", s.Name, err)
 	}
-	h := &Handle{Name: s.Name, Toolset: ts, ReadOnly: s.ReadOnly, Deferred: s.Deferred, key: key}
+	cached = newCachedToolset(s.Name, ts)
+	h := &Handle{Name: s.Name, Toolset: cached, Cached: cached, ReadOnly: s.ReadOnly, Deferred: s.Deferred, key: key}
 	p.entries[key] = &poolEntry{handle: h, refcount: 1}
 	return h, nil
 }
