@@ -51,6 +51,9 @@ type openAI struct {
 	// maxOutputTokens, when > 0, is sent as `max_tokens` on requests that set
 	// none (models.json `max_output_tokens`).
 	maxOutputTokens int32
+	// vision sends the images a tool returned to the model (models.json
+	// `vision`), see planToolImages.
+	vision bool
 }
 
 // NewOpenAI returns an LLM. baseURL may be empty for the official endpoint.
@@ -207,6 +210,19 @@ func (o *openAI) toMessages(req *model.LLMRequest) []oaiMessage {
 	if sys := systemTextFromReq(req); sys != "" {
 		msgs = append(msgs, oaiMessage{Role: "system", Content: sys})
 	}
+	// With vision, the images of a run of tool messages go in ONE user
+	// message right after the run (a tool message cannot carry images).
+	var plan map[*genai.FunctionResponse][]plannedImage
+	if o.vision {
+		plan = planToolImages(req.Contents)
+	}
+	var toolImgs []oaiContentPart
+	flushToolImgs := func() {
+		if len(toolImgs) > 0 {
+			msgs = append(msgs, oaiMessage{Role: "user", Content: toolImgs})
+			toolImgs = nil
+		}
+	}
 	for _, c := range req.Contents {
 		// Group consecutive non-tool parts into one message; tool responses
 		// must be standalone "tool" messages.
@@ -221,6 +237,7 @@ func (o *openAI) toMessages(req *model.LLMRequest) []oaiMessage {
 			case p.FunctionResponse != nil:
 				// Flush pending text/calls/images first.
 				if text.Len() > 0 || len(calls) > 0 || len(imgParts) > 0 {
+					flushToolImgs()
 					msgs = append(msgs, buildUserMsg(role, text.String(), calls, imgParts))
 					text.Reset()
 					calls = nil
@@ -231,6 +248,15 @@ func (o *openAI) toMessages(req *model.LLMRequest) []oaiMessage {
 					ToolCallID: firstNonEmpty(p.FunctionResponse.ID, p.FunctionResponse.Name),
 					Content:    renderFunctionResponse(p.FunctionResponse),
 				})
+				for _, im := range plan[p.FunctionResponse] {
+					if im.Removed {
+						toolImgs = append(toolImgs, oaiContentPart{Type: "text", Text: removedImageText})
+						continue
+					}
+					toolImgs = append(toolImgs,
+						oaiContentPart{Type: "text", Text: toolImageCaption(im, p.FunctionResponse)},
+						oaiContentPart{Type: "image_url", ImageURL: &oaiImageURL{URL: im.dataURL()}})
+				}
 			case p.FunctionCall != nil:
 				calls = append(calls, oaiToolCall{
 					ID:   firstNonEmpty(p.FunctionCall.ID, p.FunctionCall.Name),
@@ -254,9 +280,11 @@ func (o *openAI) toMessages(req *model.LLMRequest) []oaiMessage {
 			}
 		}
 		if text.Len() > 0 || len(calls) > 0 || len(imgParts) > 0 {
+			flushToolImgs()
 			msgs = append(msgs, buildUserMsg(role, text.String(), calls, imgParts))
 		}
 	}
+	flushToolImgs()
 	return msgs
 }
 

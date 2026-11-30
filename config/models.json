@@ -54,7 +54,8 @@
       "input_token_price_per_million": 2.1,
       "output_token_price_per_million": 10.5,
       "cached_input_token_price_per_million": 0.21,
-      "cache_creation_token_price_per_million": 2.625
+      "cache_creation_token_price_per_million": 2.625,
+      "vision": true
     },
     "simple": {
       "provider_ref": "openai-compat",

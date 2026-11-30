@@ -149,6 +149,7 @@ func selectionFromAgentConfig(cfg RuntimeAgentConfig) llm.Selection {
 		DisableStreaming: cfg.DisableStreaming,
 		PromptCache:      cfg.PromptCache,
 		MaxOutputTokens:  cfg.MaxOutputTokens,
+		Vision:           cfg.Vision,
 	}
 }
 
@@ -165,6 +166,7 @@ func selectionFromModelConfig(cfg RuntimeModelConfig) llm.Selection {
 		DisableStreaming: cfg.DisableStreaming,
 		PromptCache:      cfg.PromptCache,
 		MaxOutputTokens:  cfg.MaxOutputTokens,
+		Vision:           cfg.Vision,
 	}
 }
 

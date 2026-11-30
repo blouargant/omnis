@@ -38,6 +38,9 @@ type anthropic struct {
 	// maxOutputTokens, when > 0, replaces anthropicDefaultMaxToks (models.json
 	// `max_output_tokens`).
 	maxOutputTokens int32
+	// vision sends the images a tool returned to the model (models.json
+	// `vision`), see planToolImages.
+	vision bool
 }
 
 // NewAnthropic returns an LLM. baseURL may be empty for the official endpoint.
@@ -79,10 +82,11 @@ type antContentBlk struct {
 
 	// type=tool_result (user)
 	ToolUseID string `json:"tool_use_id,omitempty"`
-	// Anthropic accepts either a string or a list of content blocks here.
-	// We always send a string for simplicity.
-	ResultContent string `json:"content,omitempty"`
-	IsError       bool   `json:"is_error,omitempty"`
+	// Anthropic accepts either a string or a list of content blocks here:
+	// a string, or []antContentBlk when tool images are sent (vision). Nil
+	// when empty, so the field is omitted.
+	ResultContent any  `json:"content,omitempty"`
+	IsError       bool `json:"is_error,omitempty"`
 }
 
 type antImageSource struct {
@@ -178,6 +182,10 @@ func anthropicUsageToGenai(u *antUsage) *genai.GenerateContentResponseUsageMetad
 
 func (a *anthropic) toMessages(req *model.LLMRequest) []antMessage {
 	var msgs []antMessage
+	var plan map[*genai.FunctionResponse][]plannedImage
+	if a.vision {
+		plan = planToolImages(req.Contents)
+	}
 	for _, c := range req.Contents {
 		role := "user"
 		if c.Role == "model" || c.Role == "assistant" {
@@ -196,7 +204,7 @@ func (a *anthropic) toMessages(req *model.LLMRequest) []antMessage {
 				blocks = append(blocks, antContentBlk{
 					Type:          "tool_result",
 					ToolUseID:     firstNonEmpty(p.FunctionResponse.ID, p.FunctionResponse.Name),
-					ResultContent: renderFunctionResponse(p.FunctionResponse),
+					ResultContent: toolResultContent(p.FunctionResponse, plan[p.FunctionResponse]),
 				})
 			case p.FunctionCall != nil:
 				blocks = append(blocks, antContentBlk{
@@ -224,6 +232,36 @@ func (a *anthropic) toMessages(req *model.LLMRequest) []antMessage {
 		msgs = append(msgs, antMessage{Role: role, Content: blocks})
 	}
 	return msgs
+}
+
+// toolResultContent is a tool_result's content: the text as a string (nil
+// when empty, so the field is omitted), or, when the response has tool
+// images to send, the text block followed by one image block per image (a
+// removed image becomes the removal text).
+func toolResultContent(fr *genai.FunctionResponse, images []plannedImage) any {
+	text := renderFunctionResponse(fr)
+	if len(images) == 0 {
+		if text == "" {
+			return nil
+		}
+		return text
+	}
+	var blocks []antContentBlk
+	if text != "" {
+		blocks = append(blocks, antContentBlk{Type: "text", Text: text})
+	}
+	for _, im := range images {
+		if im.Removed {
+			blocks = append(blocks, antContentBlk{Type: "text", Text: removedImageText})
+			continue
+		}
+		blocks = append(blocks, antContentBlk{Type: "image", Source: &antImageSource{
+			Type:      "base64",
+			MediaType: im.MIME,
+			Data:      base64.StdEncoding.EncodeToString(im.Data),
+		}})
+	}
+	return blocks
 }
 
 func (a *anthropic) toTools(req *model.LLMRequest) []antTool {
