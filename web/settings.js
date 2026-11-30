@@ -1028,6 +1028,8 @@ const BASE_PATH = window.BASE_PATH || "";
       }
       // Tri-state: absent = automatic, true/false = forced.
       if (typeof s.deferred === "boolean") out.deferred = s.deferred;
+      if (s.read_only === true) out.read_only = true;
+      if (Array.isArray(s.requires) && s.requires.length) out.requires = s.requires;
       cleanServers[name] = out;
     });
     const cleanInputs = Array.isArray(v.inputs) ? v.inputs.map(inp => {
