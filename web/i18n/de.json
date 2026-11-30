@@ -578,6 +578,8 @@
   "set.model.streaming": "Streaming",
   "set.model.cacheTip": "den langlebigen Präfix dieses Modells per Prompt-Cache zwischenspeichern (für einen LiteLLM-Proxy vor einem Anthropic-Modell). Standardmäßig an für openai_compat-Gateways; Backends ohne Cache ignorieren es. Für einen einfachen OpenAI-Endpunkt ausschalten.",
   "set.model.promptCache": "Prompt-Cache",
+  "set.model.vision": "Vision",
+  "set.model.visionTip": "das Modell akzeptiert Bilder: Bilder von MCP-Tools werden an es gesendet. Aus hält sie aus seinem Kontext heraus.",
   "set.model.provider": "ANBIETER",
   "set.model.noProviders": "(keine Anbieter — fügen Sie zuerst einen hinzu)",
   "set.model.model": "MODELL",

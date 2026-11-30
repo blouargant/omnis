@@ -578,6 +578,8 @@
   "set.model.streaming": "Streaming",
   "set.model.cacheTip": "prompt-cache this model's long-lived prefix (for a LiteLLM proxy fronting an Anthropic model). On by default for openai_compat gateways; non-caching backends ignore it. Turn off for a plain OpenAI endpoint.",
   "set.model.promptCache": "Prompt cache",
+  "set.model.vision": "Vision",
+  "set.model.visionTip": "the model accepts images: images returned by MCP tools are sent to it. Off keeps them out of its context.",
   "set.model.provider": "PROVIDER",
   "set.model.noProviders": "(no providers — add one first)",
   "set.model.model": "MODEL",

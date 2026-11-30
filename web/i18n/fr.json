@@ -578,6 +578,8 @@
   "set.model.streaming": "Streaming",
   "set.model.cacheTip": "mettre en cache le préfixe à longue durée de vie de ce modèle (pour un proxy LiteLLM devant un modèle Anthropic). Activé par défaut pour les passerelles openai_compat ; les backends sans cache l'ignorent. Désactiver pour un endpoint OpenAI standard.",
   "set.model.promptCache": "Cache de prompt",
+  "set.model.vision": "Vision",
+  "set.model.visionTip": "le modèle accepte les images : les images renvoyées par les outils MCP lui sont envoyées. Désactivé, elles restent hors de son contexte.",
   "set.model.provider": "FOURNISSEUR",
   "set.model.noProviders": "(aucun fournisseur — ajoutez-en un d'abord)",
   "set.model.model": "MODÈLE",

@@ -95,6 +95,38 @@ ones were not loaded.
 Tool listings are cached for a few minutes and refreshed when a server reports a
 change; a server that fails to list its tools never breaks a model request.
 
+## Images and audio from tools
+
+A tool can return images or audio. omnis stores them under the session's
+media folder and shows them in the chat: images as thumbnails (click to
+enlarge) and audio with a player. They are still there after a reload.
+
+- **Vision models.** Images are sent to the model only when its entry in
+  **Settings → Models** has **Vision** on (`"vision": true` in `models.json`;
+  off by default). A model without it only sees a text note. Audio is never
+  sent to the model. A file over 20 MiB is not kept.
+- **What the model receives** is a reduced copy: at most 2000 × 2000 pixels and
+  about 4.5 MB (a GIF becomes a PNG; a large PNG may become a JPEG; WebP is not
+  sent). An image larger than 64 megapixels is refused.
+- **Budget.** Past about 25 MiB of images in one request, the oldest are
+  replaced by a short text note until about 15 MiB remain. Each image counts
+  about 1 500 tokens for context compression.
+- Images you attach to a message or read with `Read` are not affected.
+
+## Tool annotations and permissions
+
+A server may mark a tool as *destructive* (`destructiveHint`). In `auto`
+permission mode such a call is never decided by the small judge model: it
+always goes to you as a permission card. The other hints (read-only,
+idempotent, open-world) are passed to the judge as information only; a
+read-only hint never lets a call through that your rules would block. In
+`bypassPermissions` mode nothing changes.
+
+## Reconnection
+
+If a server's connection drops (for instance a stdio server restarted), the
+next call reconnects once, with a fresh process for stdio servers.
+
 ## Importing from other tools
 
 The MCP panel accepts JSON snippets from other MCP catalogues (Claude Desktop,

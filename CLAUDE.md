@@ -1095,7 +1095,7 @@ leader-side `EventSubAgentStart/End` events keep the leader's `run_id`.
 | `agent/deferred_tools.go` | `deferred_tools` + `tool_search`: rarely used tools stay callable but are declared only once the session loads them — see "Deferred tools" |
 | `internal/compress/` | Per-session context compression plugin + audit/statelog files. Triggers against the squad root's real window with a reply reserve, recovers from a provider overflow by compacting and retrying once, never splits a tool call from its result — see "Context compression" |
 | `internal/cache/` | Prompt cache hit-rate stats plugin |
-| `internal/mcp/` | MCP config loader (path resolved from search chain); `cached_toolset.go` caches each server's tool listing (TTL, `list_changed` invalidation, failure backoff) for on-demand loading; `DeferredLoaderNote` |
+| `internal/mcp/` | MCP config loader (path resolved from search chain); `cached_toolset.go` caches each server's tool listing (TTL, `list_changed` invalidation, failure backoff) for on-demand loading; `DeferredLoaderNote`; `toolset.go` is omnis's **own MCP toolset** (replaces ADK's `mcptoolset`: keeps each tool's annotations via `MCPAnnotations()`, reconnects once on a closed connection only after a real new session, stdio with a fresh process); `media.go` stores tool images/audio (`MediaDir(session)`) — see "MCP client layer (media, annotations)" |
 | `internal/a2a/` | A2A protocol client (`client.go`) + ADK tool wiring (`tools.go`); config types in `a2a.go` |
 | `internal/tui/` | tview chat UI (trace pane + streaming chat) |
 | `internal/selfupdate/` | In-app package auto-update: `DetectMethod` (deb/rpm/brew/msi/pip/raw, runtime detection of how the running binary was installed), `CheckLatest` (GitHub `/releases/latest`, stable-only, semver-gated), `Install` (per-method, `sudo -S` for deb/rpm), `ManualInstructions` fallback. Server-only; see "Self-update" |
@@ -2003,6 +2003,43 @@ and are not covered here.
   `TestPromptGoldenDefaults` against `agent/testdata/prompts_golden/` (rewrite
   with `go test ./agent -run TestPromptGoldenDefaults -update` only when a
   default text is changed on purpose).
+
+### MCP client layer (media, annotations)
+
+omnis owns its MCP toolset ([internal/mcp/toolset.go](internal/mcp/toolset.go))
+instead of using ADK's `mcptoolset`, to keep what ADK drops: tool **annotations**
+and non-text **content** (images, audio). It reconnects on a closed connection
+only once a real new session exists; a stdio server gets a fresh process.
+
+- **Media flow.** An image/audio block in a tool result is written under
+  `mcp.MediaDir(session)` ([internal/mcp/media.go](internal/mcp/media.go)); the
+  result carries refs under its `media` key ([core/toolmedia](core/toolmedia/)),
+  20 MiB cap per file. **`mcp.MediaDir` is the single source of the media
+  directory** — the store, the HTTP route and replay all derive from it.
+- **To the model** ([core/llm/toolimage.go](core/llm/toolimage.go),
+  [core/llm/toolmedia.go](core/llm/toolmedia.go)): only to **vision** models
+  (`models.json` `vision`). The model copy is ≤ 2000×2000 px and ≤ 4.5 MB base64
+  (> 64 Mpx refused, GIF→PNG, PNG→JPEG fallback, WebP not sent). OpenAI adapter:
+  one user message after the tool run; Anthropic: blocks inside `tool_result`.
+  History budget 25 MiB → trimmed to 15 MiB (hysteresis, oldest first, replaced
+  by `removedImageText`). Audio is never sent. Gemini sees only the text line.
+  `internal/compress` counts 1 500 tokens per image and writes `[<mime> omitted]`
+  in summaries. Images attached to a message or read with `Read` (agent
+  instructions, `@file`) are a separate path, unaffected.
+- **UI**: `GET /api/sessions/:id/media/:file` ([server/tool_media.go](server/tool_media.go),
+  owner-checked, symlink-resolved under `MediaDir`); web/app.js renders
+  thumbnails / an audio player and replays them from the persisted tool records.
+- **Annotations** ([core/permissions/annotations.go](core/permissions/annotations.go),
+  [agent/hooks_plugin.go](agent/hooks_plugin.go), [agent/auto_mode.go](agent/auto_mode.go)):
+  `destructiveHint` ⇒ in `auto` mode the user's card replaces the judge (gate and
+  hook paths; unattended ⇒ denied); the judge gets a `SERVER HINT` line for the
+  other hints; `readOnlyHint` **never loosens** a decision (server claims are
+  unverified). `bypassPermissions` is unchanged.
+- **GOTCHA — wrappers must forward `MCPAnnotations()`.** `permissions.AnnotationsOf`
+  finds annotations through a type assertion on the tool. Any future wrapper
+  around an MCP tool (like `deferredTool`, which forwards it) that does not
+  implement `MCPAnnotations() *mcp.ToolAnnotations` silently hides the hints and
+  the destructive guard stops applying, with no error.
 
 ### Deferred tools (`deferred_tools`) and the fixed prompt
 
@@ -3078,12 +3115,12 @@ per-user `agents.json` no longer freezes the whole config. The engine lives in
 | File | Purpose |
 |---|---|
 | `agents.json` | List of enabled agent names, squad composition, global paths, `router_squad` (Omnis router squad; absent ⇒ `omnis`, `"none"` disables), `start_squad` (the squad new chats start on instead of the router — see "Start squad" under the Omnis router; unknown/hidden ⇒ ignored), `lessons` (`{enabled}` — the fleet-wide agent-lessons switch, absent ⇒ **off**, `OMNIS_LESSONS` overrides; a per-agent `"lessons": false` in `agent.json` opts one agent out — see "Agent lessons"), `mcp_deferred_budget` (tokens of MCP tool declarations an agent may carry before the largest servers are loaded on demand; default 10000, `0` = never automatic — see "Deferred tools"), and `turn_budget` (`{max_tool_calls, max_tokens}` — the per-turn spend ceiling before the user is asked whether to continue; both `0` ⇒ unbounded. See "Per-turn spend budget") |
-| `models.json` | Providers (credentials + endpoint) and reusable model profiles referenced by agents via `model_ref`. Per-model `"disable_streaming": true` forces agents using that model onto the non-streaming endpoint (for backends whose streamed output misbehaves). Per-model `"max_output_tokens"` (int, 0/absent ⇒ none sent) is sent as `max_tokens` on every request unless the request sets its own, on both the openai/openai_compat and native anthropic adapters (replaces the latter's 4096 default) — needed because a LiteLLM gateway fills a missing `max_tokens` with `DEFAULT_ANTHROPIC_CHAT_MAX_TOKENS` (4096) for Anthropic models absent from its bundled cost map (its deployment `model_info` is registered as `anthropic/<m>` but looked up as bare `<m>`, so it never applies), cutting replies and tool-call arguments mid-way; deliberately not auto-filled from `/model/info` (a vLLM backend rejects a `max_tokens` that doesn't fit beside the prompt). Both adapters also map the stop reason (`finish_reason` / `stop_reason`) onto `LLMResponse.FinishReason` — ADK's flow ignores it — and on `MAX_TOKENS` [core/llm/finish.go](core/llm/finish.go) `markTruncated` drops tool calls whose arguments were cut mid-JSON (`argsFromJSON`'s `_raw`), appends a `[Reply cut: …]` notice (also yielded as a partial when streaming, merged into the leading text part so surfaces' repeat-filter still skips the final), and logs `llm: <model> reply cut at the output limit`; since it lives in the adapter it reaches every surface and sub-agent. Per-model `"prompt_cache"` (tri-state `*bool`) adds Anthropic `cache_control` breakpoints for an upstream LiteLLM proxy; **default ON for `openai_compat`, OFF for plain `openai`**, explicit `true`/`false` overrides (see "Prompt caching via LiteLLM" below). Also: embedding models (`"embedding": true` + `"dim"`) and `"embed_model_ref"` selecting the internal embedder for semantic recall, plus `"eval_model_ref"` selecting the cheap "small fast" model for the `/goal` completion evaluator (falls back to the leader model). Top-level `"override_model_ref"` + `"override_model_enabled"` implement the **single-model override** ("run the whole fleet on one model"): when enabled, `applyModelOverride` ([agent/runtime_config.go](agent/runtime_config.go)) forces **every** agent onto that one model (overwriting each agent's own `model_ref`-resolved connection + pricing) at `ResolveRuntimeSettings` time — so it's hot-reloadable; disabling restores the per-agent config. The ref is kept while disabled so the toggle flips cleanly. Scoped to **agents only** — the internal embedder + `/goal` evaluator are untouched (and an `embedding:true` ref is ignored). Web UI: Settings → Models → General card ("Use one model for all agents"). Env: `OMNIS_OVERRIDE_MODEL_REF`/`OMNIS_OVERRIDE_MODEL_ENABLED` |
+| `models.json` | Providers (credentials + endpoint) and reusable model profiles referenced by agents via `model_ref`. Per-model `"disable_streaming": true` forces agents using that model onto the non-streaming endpoint (for backends whose streamed output misbehaves). Per-model `"max_output_tokens"` (int, 0/absent ⇒ none sent) is sent as `max_tokens` on every request unless the request sets its own, on both the openai/openai_compat and native anthropic adapters (replaces the latter's 4096 default) — needed because a LiteLLM gateway fills a missing `max_tokens` with `DEFAULT_ANTHROPIC_CHAT_MAX_TOKENS` (4096) for Anthropic models absent from its bundled cost map (its deployment `model_info` is registered as `anthropic/<m>` but looked up as bare `<m>`, so it never applies), cutting replies and tool-call arguments mid-way; deliberately not auto-filled from `/model/info` (a vLLM backend rejects a `max_tokens` that doesn't fit beside the prompt). Both adapters also map the stop reason (`finish_reason` / `stop_reason`) onto `LLMResponse.FinishReason` — ADK's flow ignores it — and on `MAX_TOKENS` [core/llm/finish.go](core/llm/finish.go) `markTruncated` drops tool calls whose arguments were cut mid-JSON (`argsFromJSON`'s `_raw`), appends a `[Reply cut: …]` notice (also yielded as a partial when streaming, merged into the leading text part so surfaces' repeat-filter still skips the final), and logs `llm: <model> reply cut at the output limit`; since it lives in the adapter it reaches every surface and sub-agent. Per-model `"vision"` (`*bool`, absent ⇒ false, persisted only when true; `premium` ships `true`; Settings → Models toggle, auto-filled from LiteLLM `supports_vision`): only vision models receive MCP tool images. Per-model `"prompt_cache"` (tri-state `*bool`) adds Anthropic `cache_control` breakpoints for an upstream LiteLLM proxy; **default ON for `openai_compat`, OFF for plain `openai`**, explicit `true`/`false` overrides (see "Prompt caching via LiteLLM" below). Also: embedding models (`"embedding": true` + `"dim"`) and `"embed_model_ref"` selecting the internal embedder for semantic recall, plus `"eval_model_ref"` selecting the cheap "small fast" model for the `/goal` completion evaluator (falls back to the leader model). Top-level `"override_model_ref"` + `"override_model_enabled"` implement the **single-model override** ("run the whole fleet on one model"): when enabled, `applyModelOverride` ([agent/runtime_config.go](agent/runtime_config.go)) forces **every** agent onto that one model (overwriting each agent's own `model_ref`-resolved connection + pricing) at `ResolveRuntimeSettings` time — so it's hot-reloadable; disabling restores the per-agent config. The ref is kept while disabled so the toggle flips cleanly. Scoped to **agents only** — the internal embedder + `/goal` evaluator are untouched (and an `embedding:true` ref is ignored). Web UI: Settings → Models → General card ("Use one model for all agents"). Env: `OMNIS_OVERRIDE_MODEL_REF`/`OMNIS_OVERRIDE_MODEL_ENABLED` |
 | `registry/agents/<name>/agent.json` | Per-agent definition (model_ref, tools, skills, builtin flag, etc.) |
 | `registry/agents/<name>/instruction.md` | Per-agent system instruction (markdown) |
 | `registry/agents/default.md` | Fallback system instruction for agents without their own |
 | `registry/skills/<name>/SKILL.md` | Authored skill playbooks (YAML front matter: name, description) |
-| `mcp_config.json` | MCP server definitions (name, command, args, env, `deferred`: `true` = tools loaded on demand via `tool_search`, `false` = always declared, absent = automatic under `mcp_deferred_budget`) |
+| `mcp_config.json` | MCP server definitions (name, command, args, env, `deferred`: `true` = tools loaded on demand via `tool_search`, `false` = always declared, absent = automatic under `mcp_deferred_budget`; a server's tool annotations are honoured, see "MCP client layer") |
 | `a2a_config.json` | Remote A2A agent endpoints; each entry becomes an `a2a_<name>` tool on the leader |
 | `claude_model_map` (in `models.json`) | Overrides, alias by alias, which catalogue model a Claude Code plugin agent's `model:` alias (`haiku`/`sonnet`/`opus`) stands for; built-in `haiku→hosted, sonnet→high, opus→premium`. See "Claude Code plugins" |
 | `disabled_plugins` (in `agents.json`) | Names of installed Claude Code plugins that are switched off (agents, squad, skills, hooks not loaded). Toggled from Settings → Agents → Plugins (`PUT /api/plugins/:name`) |
@@ -3847,6 +3884,9 @@ override it, and `auto` is a real classifier mode.
   three identical attempts, so in `bypassPermissions` that change passes on the
   third retry; its terminal attestation refusals are `deny` and still block in
   every mode. The administrator can forbid bypass (above).
+  A tool whose MCP server declares **`destructiveHint`** goes to the **user's
+  card instead of the auto judge** — on both the gate and the hook-`ask` paths
+  (nobody to answer ⇒ denied); see "MCP client layer (media, annotations)".
 - **Telling the agent** ([agent/perm_mode_note.go](agent/perm_mode_note.go)): a
   short per-mode note appended to each model call of every **non-router** root,
   only when the mode is not `default` (plan: investigate, present a plan, ask via
