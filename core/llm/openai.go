@@ -342,9 +342,12 @@ func markCacheablePrefix(msgs []oaiMessage) {
 }
 
 // markMessageCacheable attaches an ephemeral cache_control breakpoint to a
-// message's last content part, converting a plain string body to array form so
-// the annotation has somewhere to live. Messages with no textual content
-// (e.g. an assistant turn carrying only tool_calls) are left untouched.
+// message's last text part (the last part when it has none), converting a
+// plain string body to array form so the annotation has somewhere to live.
+// The text part is preferred because a gateway's support for cache_control
+// on an image part is unverified (the tool-image message ends with one).
+// Messages with no content (e.g. an assistant turn carrying only tool_calls)
+// are left untouched.
 func markMessageCacheable(m *oaiMessage) {
 	cc := &oaiCacheControl{Type: "ephemeral"}
 	switch c := m.Content.(type) {
@@ -357,7 +360,14 @@ func markMessageCacheable(m *oaiMessage) {
 		if len(c) == 0 {
 			return
 		}
-		c[len(c)-1].CacheControl = cc
+		at := len(c) - 1
+		for i := len(c) - 1; i >= 0; i-- {
+			if c[i].Type == "text" {
+				at = i
+				break
+			}
+		}
+		c[at].CacheControl = cc
 	}
 }
 

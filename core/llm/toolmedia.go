@@ -37,19 +37,27 @@ type plannedImage struct {
 // planToolImages lists, per function response of contents, the tool images
 // to send. Only images whose model copy loads are listed: audio, a missing
 // file or an image that cannot be sent (format, size) adds nothing beyond the
-// text line the tool output already holds. When the base64 total exceeds
-// toolImageHistoryMax, the oldest images are marked Removed until the kept
-// total is at most toolImageHistoryTarget. A pure function of the contents
-// and the files: the same history gives the same plan.
+// text line the tool output already holds.
+//
+// The budget has hysteresis so the request prefix (and the prompt cache)
+// stays stable: walking the images oldest to newest with a running kept
+// total, an image that pushes the kept total over toolImageHistoryMax
+// triggers a cut that removes the oldest still-kept images until the total
+// is at most toolImageHistoryTarget. Earlier decisions change only at a cut.
+//
+// Removal is decided from sizes alone; only the kept images' bytes are held.
+// A pure function of the contents and the files: the same history gives the
+// same plan.
 func planToolImages(contents []*genai.Content) map[*genai.FunctionResponse][]plannedImage {
 	type slot struct {
-		fr  *genai.FunctionResponse
-		idx int
+		fr   *genai.FunctionResponse
+		idx  int
+		size int
 	}
 	plan := map[*genai.FunctionResponse][]plannedImage{}
-	var order []slot
-	var sizes []int
-	total := 0
+	var all []slot
+	var kept []int // indexes into all, oldest first
+	keptTotal := 0
 	for _, c := range contents {
 		if c == nil {
 			continue
@@ -67,20 +75,45 @@ func planToolImages(contents []*genai.Content) map[*genai.FunctionResponse][]pla
 				if err != nil || len(data) == 0 {
 					continue
 				}
-				plan[fr] = append(plan[fr], plannedImage{Ref: ref, Data: data, MIME: mime})
 				size := base64.StdEncoding.EncodedLen(len(data))
-				order = append(order, slot{fr, len(plan[fr]) - 1})
-				sizes = append(sizes, size)
-				total += size
+				plan[fr] = append(plan[fr], plannedImage{Ref: ref, MIME: mime})
+				all = append(all, slot{fr, len(plan[fr]) - 1, size})
+				kept = append(kept, len(all)-1)
+				keptTotal += size
+				if keptTotal > toolImageHistoryMax {
+					for len(kept) > 0 && keptTotal > toolImageHistoryTarget {
+						s := all[kept[0]]
+						plan[s.fr][s.idx].Removed = true
+						keptTotal -= s.size
+						kept = kept[1:]
+					}
+				}
 			}
 		}
 	}
-	if total > toolImageHistoryMax {
-		for i := 0; i < len(order) && total > toolImageHistoryTarget; i++ {
-			im := &plan[order[i].fr][order[i].idx]
-			im.Removed = true
-			im.Data = nil
-			total -= sizes[i]
+	// Load the bytes of the kept images only (the model copy is cached on
+	// disk by the first modelImage call). A file that vanished in between
+	// falls back to its text line.
+	for _, i := range kept {
+		s := all[i]
+		im := &plan[s.fr][s.idx]
+		data, mime, _, err := modelImage(im.Ref.Path, im.Ref.MIME)
+		if err != nil || len(data) == 0 {
+			continue
+		}
+		im.Data, im.MIME = data, mime
+	}
+	for fr, ims := range plan {
+		out := ims[:0]
+		for _, im := range ims {
+			if im.Removed || len(im.Data) > 0 {
+				out = append(out, im)
+			}
+		}
+		if len(out) == 0 {
+			delete(plan, fr)
+		} else {
+			plan[fr] = out
 		}
 	}
 	return plan

@@ -3,6 +3,7 @@ package llm
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -30,59 +31,99 @@ func imageRef(path string, index int) toolmedia.MediaRef {
 	return toolmedia.MediaRef{Kind: "image", MIME: "image/png", File: filepath.Base(path), Path: path, Index: index}
 }
 
-func TestPlanToolImagesBudget(t *testing.T) {
+// imageHistory writes n identical images of about 1 MiB of base64 and
+// returns one tool-response content per image, plus that base64 size.
+func imageHistory(t *testing.T, n int) ([]*genai.Content, int) {
+	t.Helper()
 	dir := t.TempDir()
-	first := filepath.Join(dir, "img-0.png")
-	raw := writePNG(t, first, 1000, 1000, true)
-	size := base64.StdEncoding.EncodedLen(len(raw))
-	n := toolImageHistoryMax/size + 2 // over the 25 MiB budget
+	raw := writePNG(t, filepath.Join(dir, "src.png"), 512, 512, true)
 	var contents []*genai.Content
 	for i := 0; i < n; i++ {
-		p := filepath.Join(dir, "img-"+string(rune('a'+i))+".png")
+		p := filepath.Join(dir, fmt.Sprintf("img-%02d.png", i))
 		if err := os.WriteFile(p, raw, 0o644); err != nil {
 			t.Fatal(err)
 		}
 		contents = append(contents, &genai.Content{Role: "user", Parts: []*genai.Part{
-			toolResponse("c"+string(rune('a'+i)), "shot", "[image 1]", imageRef(p, 1)),
+			toolResponse(fmt.Sprintf("c%02d", i), "shot", "[image 1]", imageRef(p, 1)),
 		}})
 	}
+	return contents, base64.StdEncoding.EncodedLen(len(raw))
+}
 
-	plan := planToolImages(contents)
-	kept, removed := 0, 0
-	seenKept := false
+// removedFlags returns, per content, whether its image was removed, and the
+// base64 total of the kept images.
+func removedFlags(t *testing.T, contents []*genai.Content, plan map[*genai.FunctionResponse][]plannedImage) ([]bool, int) {
+	t.Helper()
+	var flags []bool
+	kept := 0
 	for _, c := range contents {
 		ims := plan[c.Parts[0].FunctionResponse]
 		if len(ims) != 1 {
 			t.Fatalf("want 1 planned image per response, got %d", len(ims))
 		}
 		if ims[0].Removed {
-			if seenKept {
-				t.Fatal("a newer image was removed while an older one was kept")
-			}
 			if ims[0].Data != nil {
 				t.Fatal("removed image still carries data")
 			}
-			removed++
 		} else {
-			seenKept = true
+			if len(ims[0].Data) == 0 {
+				t.Fatal("kept image carries no data")
+			}
 			kept += base64.StdEncoding.EncodedLen(len(ims[0].Data))
 		}
+		flags = append(flags, ims[0].Removed)
 	}
-	if removed == 0 || kept > toolImageHistoryTarget || kept+size <= toolImageHistoryTarget {
-		t.Fatalf("removed %d, kept %d bytes: want the fewest removals bringing the total under %d", removed, kept, toolImageHistoryTarget)
+	return flags, kept
+}
+
+func TestPlanToolImagesBudget(t *testing.T) {
+	const n = 40
+	contents, size := imageHistory(t, n)
+	if size < 900_000 || size > 1_200_000 {
+		t.Fatalf("test image is %d base64 chars, want about 1 MiB", size)
 	}
 
-	again := planToolImages(contents)
-	if !reflect.DeepEqual(plan, again) {
-		t.Fatal("the plan differs between two calls on the same history")
-	}
-
-	// Under the budget nothing is removed.
-	small := planToolImages(contents[:2])
-	for _, ims := range small {
-		if ims[0].Removed {
-			t.Fatal("image removed under the budget")
+	var prev []bool
+	prevRemoved, cuts := 0, 0
+	for k := 1; k <= n; k++ {
+		flags, kept := removedFlags(t, contents[:k], planToolImages(contents[:k]))
+		if kept > toolImageHistoryMax {
+			t.Fatalf("k=%d: kept %d over the %d budget", k, kept, toolImageHistoryMax)
 		}
+		removed := 0
+		for _, r := range flags {
+			if r {
+				removed++
+			}
+		}
+		if removed != prevRemoved {
+			// A cut: it must have happened because image k crossed the
+			// budget, and it brings the kept total under the target.
+			cuts++
+			if (k-prevRemoved)*size <= toolImageHistoryMax {
+				t.Fatalf("k=%d: cut although the kept total did not cross the budget", k)
+			}
+			if kept > toolImageHistoryTarget {
+				t.Fatalf("k=%d: cut left %d kept, over the %d target", k, kept, toolImageHistoryTarget)
+			}
+		} else if prev != nil && !reflect.DeepEqual(flags[:k-1], prev) {
+			t.Fatalf("k=%d: earlier decisions changed without a cut", k)
+		}
+		for i := 0; i < removed; i++ {
+			if !flags[i] {
+				t.Fatalf("k=%d: removed images are not the oldest", k)
+			}
+		}
+		prev, prevRemoved = flags, removed
+	}
+	// About one cut per 10 MiB of new images after the first 25 MiB.
+	if cuts < 1 || cuts > 3 {
+		t.Fatalf("%d cuts over %d images of ~1 MiB, want 1-3", cuts, n)
+	}
+
+	plan := planToolImages(contents)
+	if !reflect.DeepEqual(plan, planToolImages(contents)) {
+		t.Fatal("the plan differs between two calls on the same history")
 	}
 }
 
@@ -271,5 +312,22 @@ func TestMediaMissingFileFallsBackToText(t *testing.T) {
 	am := a.toMessages(&model.LLMRequest{Contents: contents})
 	if got := am[1].Content[0].ResultContent; got != "[image 1: saved to "+missing+"]" {
 		t.Fatalf("anthropic tool_result content = %#v", got)
+	}
+}
+
+func TestCacheBreakpointOnTextOfImageMessage(t *testing.T) {
+	o := &openAI{model: "m", vision: true, promptCache: true}
+	contents := runOfTwoTools(t)
+	r := o.buildRequest(&model.LLMRequest{Contents: contents[:3]}, false)
+	last := r.Messages[len(r.Messages)-1]
+	parts, ok := last.Content.([]oaiContentPart)
+	if !ok || len(parts) != 4 {
+		t.Fatalf("last message = %#v", last.Content)
+	}
+	for i, p := range parts {
+		want := i == 2 // the caption before the last image
+		if (p.CacheControl != nil) != want {
+			t.Fatalf("part %d (%s): cache_control = %v, want only on the last text part", i, p.Type, p.CacheControl)
+		}
 	}
 }
