@@ -117,8 +117,9 @@ enlarge) and audio with a player. They are still there after a reload.
 
 A server may mark a tool as *destructive* (`destructiveHint`). In `auto`
 permission mode such a call is never decided by the small judge model: it
-always goes to you as a permission card. The other hints (read-only,
-idempotent, open-world) are passed to the judge as information only; a
+always goes to you as a permission card. For the other calls, the judge is
+told what the server claims about the read-only and destructive hints, as
+information only; the idempotent and open-world hints are not used. A
 read-only hint never lets a call through that your rules would block. In
 `bypassPermissions` mode nothing changes.
 

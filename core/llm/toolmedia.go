@@ -25,19 +25,21 @@ const (
 	removedImageText = "[This image was removed to reduce the request size and is no longer visible. Do not make claims about its contents from memory. If needed, retrieve it again.]"
 )
 
-// plannedImage is one tool image of the request: the model copy to send, or
-// Removed when the history budget dropped it.
+// plannedImage is one tool image of the request: the model copy to send,
+// Removed when the history budget dropped it, or Note (from modelImage) when
+// the image cannot be sent at all (format, size).
 type plannedImage struct {
 	Ref     toolmedia.MediaRef
 	Data    []byte
 	MIME    string
 	Removed bool
+	Note    string
 }
 
 // planToolImages lists, per function response of contents, the tool images
-// to send. Only images whose model copy loads are listed: audio, a missing
-// file or an image that cannot be sent (format, size) adds nothing beyond the
-// text line the tool output already holds.
+// to send. Audio or a missing file adds nothing beyond the text line the tool
+// output already holds; an image that cannot be sent (format, size) is listed
+// with its Note so the model is told why it does not see it.
 //
 // The budget has hysteresis so the request prefix (and the prompt cache)
 // stays stable: walking the images oldest to newest with a running kept
@@ -71,8 +73,14 @@ func planToolImages(contents []*genai.Content) map[*genai.FunctionResponse][]pla
 				if ref.Kind != "image" {
 					continue
 				}
-				data, mime, _, err := modelImage(ref.Path, ref.MIME)
-				if err != nil || len(data) == 0 {
+				data, mime, note, err := modelImage(ref.Path, ref.MIME)
+				if err != nil {
+					continue
+				}
+				if len(data) == 0 {
+					if note != "" {
+						plan[fr] = append(plan[fr], plannedImage{Ref: ref, Note: note})
+					}
 					continue
 				}
 				size := base64.StdEncoding.EncodedLen(len(data))
@@ -97,8 +105,9 @@ func planToolImages(contents []*genai.Content) map[*genai.FunctionResponse][]pla
 	for _, i := range kept {
 		s := all[i]
 		im := &plan[s.fr][s.idx]
-		data, mime, _, err := modelImage(im.Ref.Path, im.Ref.MIME)
+		data, mime, note, err := modelImage(im.Ref.Path, im.Ref.MIME)
 		if err != nil || len(data) == 0 {
+			im.Note = note
 			continue
 		}
 		im.Data, im.MIME = data, mime
@@ -106,7 +115,7 @@ func planToolImages(contents []*genai.Content) map[*genai.FunctionResponse][]pla
 	for fr, ims := range plan {
 		out := ims[:0]
 		for _, im := range ims {
-			if im.Removed || len(im.Data) > 0 {
+			if im.Removed || len(im.Data) > 0 || im.Note != "" {
 				out = append(out, im)
 			}
 		}
@@ -128,4 +137,10 @@ func (im plannedImage) dataURL() string {
 // tool's images on the OpenAI path.
 func toolImageCaption(im plannedImage, fr *genai.FunctionResponse) string {
 	return fmt.Sprintf("Image %d returned by %s (call %s):", im.Ref.Index, fr.Name, firstNonEmpty(fr.ID, fr.Name))
+}
+
+// toolImageNoteText stands in for an image a vision model is not sent, saying
+// why (the modelImage note).
+func toolImageNoteText(im plannedImage, fr *genai.FunctionResponse) string {
+	return fmt.Sprintf("Image %d returned by %s (call %s): %s", im.Ref.Index, fr.Name, firstNonEmpty(fr.ID, fr.Name), im.Note)
 }

@@ -5,7 +5,9 @@ package mcp
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -100,18 +102,52 @@ func (m *mediaStore) save(kind string, index int, mimeType string, data []byte) 
 	if len(data) > MaxMediaBytes {
 		return fmt.Sprintf("[%s %d: not kept, %.1f MB > 20 MB]", kind, index, float64(len(data))/(1024*1024))
 	}
-	file := fmt.Sprintf("%s-%s-%d.%s", m.callID, kind, index, mediaExt(mimeType))
-	path := filepath.Join(m.dir, file)
-	if err := os.MkdirAll(m.dir, 0o755); err == nil {
-		err = os.WriteFile(path, data, 0o644)
-		if err != nil {
-			return fmt.Sprintf("[%s %d: %s, not kept: %v]", kind, index, label, err)
-		}
-	} else {
+	base := fmt.Sprintf("%s-%s-%d", m.callID, kind, index)
+	ext := "." + mediaExt(mimeType)
+	if err := os.MkdirAll(m.dir, 0o755); err != nil {
+		return fmt.Sprintf("[%s %d: %s, not kept: %v]", kind, index, label, err)
+	}
+	file, path, err := writeNewFile(m.dir, base, ext, data)
+	if err != nil {
 		return fmt.Sprintf("[%s %d: %s, not kept: %v]", kind, index, label, err)
 	}
 	m.refs = append(m.refs, toolmedia.MediaRef{
 		Kind: kind, MIME: mimeType, File: file, Path: path, Bytes: int64(len(data)), Index: index,
 	})
 	return fmt.Sprintf("[%s %d: %s, %s, saved to %s]", kind, index, label, formatSize(len(data)), path)
+}
+
+// maxMediaNameTries bounds the -2, -3, … suffixes writeNewFile tries.
+const maxMediaNameTries = 1000
+
+// writeNewFile writes data to a new file named base+ext in dir, never
+// replacing one: a call id reused by a server (or across turns) would
+// otherwise overwrite an earlier call's media. When the name is taken it
+// tries base-2+ext, base-3+ext, … and returns the name actually written.
+func writeNewFile(dir, base, ext string, data []byte) (string, string, error) {
+	for i := 1; i <= maxMediaNameTries; i++ {
+		file := base + ext
+		if i > 1 {
+			file = fmt.Sprintf("%s-%d%s", base, i, ext)
+		}
+		path := filepath.Join(dir, file)
+		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return "", "", err
+		}
+		if _, err := f.Write(data); err != nil {
+			f.Close()
+			os.Remove(path)
+			return "", "", err
+		}
+		if err := f.Close(); err != nil {
+			os.Remove(path)
+			return "", "", err
+		}
+		return file, path, nil
+	}
+	return "", "", fmt.Errorf("no free file name for %s%s", base, ext)
 }

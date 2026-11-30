@@ -86,6 +86,10 @@ type oaiMessage struct {
 	// Each entry mirrors the user-side image_url shape: a data URL embedding
 	// the base64 bytes. We capture them here and decode in oaiMsgToContent.
 	Images []oaiContentPart `json:"images,omitempty"`
+	// toolImages marks the synthetic user message carrying the images of a
+	// run of tool messages (never serialised): its cache breakpoint goes on
+	// its last text part rather than on an image.
+	toolImages bool
 }
 
 type oaiToolCall struct {
@@ -219,7 +223,7 @@ func (o *openAI) toMessages(req *model.LLMRequest) []oaiMessage {
 	var toolImgs []oaiContentPart
 	flushToolImgs := func() {
 		if len(toolImgs) > 0 {
-			msgs = append(msgs, oaiMessage{Role: "user", Content: toolImgs})
+			msgs = append(msgs, oaiMessage{Role: "user", Content: toolImgs, toolImages: true})
 			toolImgs = nil
 		}
 	}
@@ -251,6 +255,10 @@ func (o *openAI) toMessages(req *model.LLMRequest) []oaiMessage {
 				for _, im := range plan[p.FunctionResponse] {
 					if im.Removed {
 						toolImgs = append(toolImgs, oaiContentPart{Type: "text", Text: removedImageText})
+						continue
+					}
+					if im.Note != "" {
+						toolImgs = append(toolImgs, oaiContentPart{Type: "text", Text: toolImageNoteText(im, p.FunctionResponse)})
 						continue
 					}
 					toolImgs = append(toolImgs,
@@ -342,11 +350,11 @@ func markCacheablePrefix(msgs []oaiMessage) {
 }
 
 // markMessageCacheable attaches an ephemeral cache_control breakpoint to a
-// message's last text part (the last part when it has none), converting a
-// plain string body to array form so the annotation has somewhere to live.
-// The text part is preferred because a gateway's support for cache_control
-// on an image part is unverified (the tool-image message ends with one).
-// Messages with no content (e.g. an assistant turn carrying only tool_calls)
+// message's last part, converting a plain string body to array form so the
+// annotation has somewhere to live. On the synthetic tool-image message the
+// last text part is used instead (a gateway's support for cache_control on an
+// image part is unverified, and that message ends with one); every other
+// message keeps the breakpoint on its last part. Messages with no content (e.g. an assistant turn carrying only tool_calls)
 // are left untouched.
 func markMessageCacheable(m *oaiMessage) {
 	cc := &oaiCacheControl{Type: "ephemeral"}
@@ -361,10 +369,12 @@ func markMessageCacheable(m *oaiMessage) {
 			return
 		}
 		at := len(c) - 1
-		for i := len(c) - 1; i >= 0; i-- {
-			if c[i].Type == "text" {
-				at = i
-				break
+		if m.toolImages {
+			for i := len(c) - 1; i >= 0; i-- {
+				if c[i].Type == "text" {
+					at = i
+					break
+				}
 			}
 		}
 		c[at].CacheControl = cc

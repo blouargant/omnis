@@ -3375,8 +3375,8 @@ const BASE_PATH = window.BASE_PATH || "";
     cacheSwitch.appendChild(cacheCb); cacheSwitch.appendChild(cacheSlider);
     cacheWrap.appendChild(cacheSwitch); cacheWrap.appendChild(cacheText);
 
-    // VISION toggle — the model accepts images (persisted as vision, only when
-    // true). Images an MCP tool returns are sent to the model only when ON.
+    // VISION toggle — the model accepts images (persisted as vision, true or
+    // false once the user changes it; absent = off). Images an MCP tool returns are sent to the model only when ON.
     const visionWrap = document.createElement("span");
     visionWrap.className = "model-stream-wrap";
     visionWrap.setAttribute("data-tip", tr("set.model.visionTip"));
@@ -3390,7 +3390,9 @@ const BASE_PATH = window.BASE_PATH || "";
     visionCb.className = "agent-toggle-input";
     visionCb.checked = !!m.vision;
     visionCb.addEventListener("change", () => {
-      if (visionCb.checked) m.vision = true; else delete m.vision;
+      // Always the explicit boolean: a delete would write no overlay, so a
+      // model a lower config layer marks vision could never be turned off.
+      m.vision = visionCb.checked;
       onChange();
     });
     const visionSlider = document.createElement("span");
@@ -3801,7 +3803,7 @@ const BASE_PATH = window.BASE_PATH || "";
           if (mdl.embedding) m.embedding = true;
           else if (prefillOverwrites) delete m.embedding;
           if (mdl.vision) m.vision = true;
-          else if (prefillOverwrites) delete m.vision;
+          else if (prefillOverwrites) m.vision = false;
           onChange();
           panel.hidden = true;
           // Re-render so the prefilled fields (which are static inputs built at

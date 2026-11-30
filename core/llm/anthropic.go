@@ -255,6 +255,10 @@ func toolResultContent(fr *genai.FunctionResponse, images []plannedImage) any {
 			blocks = append(blocks, antContentBlk{Type: "text", Text: removedImageText})
 			continue
 		}
+		if im.Note != "" {
+			blocks = append(blocks, antContentBlk{Type: "text", Text: toolImageNoteText(im, fr)})
+			continue
+		}
 		blocks = append(blocks, antContentBlk{Type: "image", Source: &antImageSource{
 			Type:      "base64",
 			MediaType: im.MIME,

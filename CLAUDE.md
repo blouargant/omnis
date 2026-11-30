@@ -2014,26 +2014,34 @@ only once a real new session exists; a stdio server gets a fresh process.
 - **Media flow.** An image/audio block in a tool result is written under
   `mcp.MediaDir(session)` ([internal/mcp/media.go](internal/mcp/media.go)); the
   result carries refs under its `media` key ([core/toolmedia](core/toolmedia/)),
-  20 MiB cap per file. **`mcp.MediaDir` is the single source of the media
+  20 MiB cap per file. Files are created exclusively (`O_EXCL`): a reused call id
+  gets `-2`, `-3`, … before the extension, never overwrites an earlier call's file.
+  **`mcp.MediaDir` is the single source of the media
   directory** — the store, the HTTP route and replay all derive from it.
 - **To the model** ([core/llm/toolimage.go](core/llm/toolimage.go),
   [core/llm/toolmedia.go](core/llm/toolmedia.go)): only to **vision** models
   (`models.json` `vision`). The model copy is ≤ 2000×2000 px and ≤ 4.5 MB base64
-  (> 64 Mpx refused, GIF→PNG, PNG→JPEG fallback, WebP not sent). OpenAI adapter:
-  one user message after the tool run; Anthropic: blocks inside `tool_result`.
+  (> 64 Mpx refused, GIF→PNG, PNG→JPEG fallback, WebP not sent). An image that
+  cannot be sent is replaced by a text part `Image <n> returned by <tool> (call
+  <id>): not sent to the model (format|too large)`. OpenAI adapter: one user
+  message after the tool run (marked `toolImages`, so its cache breakpoint goes on
+  its last text part; every other message keeps it on its last part); Anthropic:
+  blocks inside `tool_result`. The `vision` toggle in Settings writes the explicit
+  boolean, so a user layer can turn off a model the system layer marks vision.
   History budget 25 MiB → trimmed to 15 MiB (hysteresis, oldest first, replaced
   by `removedImageText`). Audio is never sent. Gemini sees only the text line.
   `internal/compress` counts 1 500 tokens per image and writes `[<mime> omitted]`
   in summaries. Images attached to a message or read with `Read` (agent
   instructions, `@file`) are a separate path, unaffected.
 - **UI**: `GET /api/sessions/:id/media/:file` ([server/tool_media.go](server/tool_media.go),
-  owner-checked, symlink-resolved under `MediaDir`); web/app.js renders
+  owner-checked, symlink-resolved under `MediaDir`, served with `nosniff` and
+  `Content-Security-Policy: default-src 'none'; sandbox`); web/app.js renders
   thumbnails / an audio player and replays them from the persisted tool records.
 - **Annotations** ([core/permissions/annotations.go](core/permissions/annotations.go),
   [agent/hooks_plugin.go](agent/hooks_plugin.go), [agent/auto_mode.go](agent/auto_mode.go)):
   `destructiveHint` ⇒ in `auto` mode the user's card replaces the judge (gate and
-  hook paths; unattended ⇒ denied); the judge gets a `SERVER HINT` line for the
-  other hints; `readOnlyHint` **never loosens** a decision (server claims are
+  hook paths; unattended ⇒ denied); the judge gets a `SERVER HINT` line with the
+  read-only and destructive hints only (idempotent / open-world are not used); `readOnlyHint` **never loosens** a decision (server claims are
   unverified). `bypassPermissions` is unchanged.
 - **GOTCHA — wrappers must forward `MCPAnnotations()`.** `permissions.AnnotationsOf`
   finds annotations through a type assertion on the tool. Any future wrapper

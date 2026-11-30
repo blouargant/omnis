@@ -331,3 +331,68 @@ func TestCacheBreakpointOnTextOfImageMessage(t *testing.T) {
 		}
 	}
 }
+
+func TestCacheBreakpointOnLastPartOfUserImageMessage(t *testing.T) {
+	o := &openAI{model: "m", promptCache: true}
+	contents := []*genai.Content{{Role: "user", Parts: []*genai.Part{
+		{Text: "what is this?"},
+		{InlineData: &genai.Blob{MIMEType: "image/png", Data: []byte("png")}},
+	}}}
+	r := o.buildRequest(&model.LLMRequest{Contents: contents}, false)
+	parts, ok := r.Messages[len(r.Messages)-1].Content.([]oaiContentPart)
+	if !ok || len(parts) != 2 {
+		t.Fatalf("last message = %#v", r.Messages[len(r.Messages)-1].Content)
+	}
+	if parts[0].CacheControl != nil || parts[1].Type != "image_url" || parts[1].CacheControl == nil {
+		t.Fatalf("want the breakpoint on the last (image) part only, got %#v", parts)
+	}
+}
+
+// webpRun is a tool run that returned one WebP image, a format modelImage
+// does not send.
+func webpRun(t *testing.T) []*genai.Content {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "shot.webp")
+	if err := os.WriteFile(p, []byte("RIFF\x1a\x00\x00\x00WEBPVP8 not really"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ref := toolmedia.MediaRef{Kind: "image", MIME: "image/webp", File: filepath.Base(p), Path: p, Index: 1}
+	return []*genai.Content{
+		{Role: "model", Parts: []*genai.Part{{FunctionCall: &genai.FunctionCall{ID: "call_1", Name: "shot"}}}},
+		{Role: "user", Parts: []*genai.Part{toolResponse("call_1", "shot", "[image 1: image/webp, saved to "+p+"]", ref)}},
+	}
+}
+
+const webpNote = "Image 1 returned by shot (call call_1): " + noteFormat
+
+func TestOpenAIUnsentImageNote(t *testing.T) {
+	o := &openAI{model: "m", vision: true}
+	msgs := o.toMessages(&model.LLMRequest{Contents: webpRun(t)})
+	if len(msgs) != 3 || !msgs[2].toolImages {
+		t.Fatalf("messages = %#v", msgs)
+	}
+	parts, ok := msgs[2].Content.([]oaiContentPart)
+	if !ok || len(parts) != 1 || parts[0].Type != "text" || parts[0].Text != webpNote {
+		t.Fatalf("synthetic message = %#v", msgs[2].Content)
+	}
+
+	// Vision off: no synthetic message.
+	off := (&openAI{model: "m"}).toMessages(&model.LLMRequest{Contents: webpRun(t)})
+	if len(off) != 2 {
+		t.Fatalf("vision off: messages = %#v", off)
+	}
+}
+
+func TestAnthropicUnsentImageNote(t *testing.T) {
+	a := &anthropic{model: "m", vision: true}
+	msgs := a.toMessages(&model.LLMRequest{Contents: webpRun(t)})
+	blocks, ok := msgs[1].Content[0].ResultContent.([]antContentBlk)
+	if !ok || len(blocks) != 2 || blocks[1].Type != "text" || blocks[1].Text != webpNote {
+		t.Fatalf("tool_result content = %#v", msgs[1].Content[0].ResultContent)
+	}
+
+	off := (&anthropic{model: "m"}).toMessages(&model.LLMRequest{Contents: webpRun(t)})
+	if s, ok := off[1].Content[0].ResultContent.(string); !ok || !strings.HasPrefix(s, "[image 1:") {
+		t.Fatalf("vision off: tool_result content = %#v", off[1].Content[0].ResultContent)
+	}
+}

@@ -160,3 +160,25 @@ func TestSanitiseInjectiveAndEmptyIDs(t *testing.T) {
 		t.Fatal("empty call ids collide")
 	}
 }
+
+func TestReusedCallIDKeepsEarlierMedia(t *testing.T) {
+	ctx := testCtx(t)
+	first := toolmedia.Refs(runMediaTool(t, ctx, []mcp.Content{&mcp.ImageContent{MIMEType: "image/png", Data: []byte("one")}}, nil))
+	second := toolmedia.Refs(runMediaTool(t, ctx, []mcp.Content{&mcp.ImageContent{MIMEType: "image/png", Data: []byte("two")}}, nil))
+	if len(first) != 1 || len(second) != 1 {
+		t.Fatalf("refs = %+v / %+v", first, second)
+	}
+	if first[0].File != "call-1-image-1.png" || second[0].File != "call-1-image-1-2.png" {
+		t.Fatalf("files = %q, %q", first[0].File, second[0].File)
+	}
+	if filepath.Base(second[0].Path) != second[0].File {
+		t.Fatalf("ref path %q does not match file %q", second[0].Path, second[0].File)
+	}
+	for _, c := range []struct {
+		path, want string
+	}{{first[0].Path, "one"}, {second[0].Path, "two"}} {
+		if b, err := os.ReadFile(c.path); err != nil || string(b) != c.want {
+			t.Fatalf("%s: %q %v, want %q", c.path, b, err, c.want)
+		}
+	}
+}

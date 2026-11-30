@@ -58,6 +58,12 @@ func TestToolMediaRouteServesFile(t *testing.T) {
 	if rec.Body.String() != string(png) {
 		t.Fatalf("body %q", rec.Body)
 	}
+	if v := rec.Header().Get("X-Content-Type-Options"); v != "nosniff" {
+		t.Fatalf("X-Content-Type-Options %q", v)
+	}
+	if v := rec.Header().Get("Content-Security-Policy"); v != "default-src 'none'; sandbox" {
+		t.Fatalf("Content-Security-Policy %q", v)
+	}
 	rec = getPath(h, "/api/sessions/"+sid+"/media/call1-audio-1.wav")
 	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "audio/wav" {
 		t.Fatalf("audio: %d %q", rec.Code, rec.Header().Get("Content-Type"))

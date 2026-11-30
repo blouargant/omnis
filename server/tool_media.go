@@ -51,6 +51,10 @@ func handleToolMedia(d serverDeps) gin.HandlerFunc {
 		}
 		c.Header("Content-Type", ctype)
 		c.Header("Cache-Control", "private, max-age=300")
+		// The bytes come from a tool: never sniffed into another type, and
+		// inert if opened directly (an SVG or HTML payload runs nothing).
+		c.Header("X-Content-Type-Options", "nosniff")
+		c.Header("Content-Security-Policy", "default-src 'none'; sandbox")
 		c.File(path)
 	}
 }
