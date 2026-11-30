@@ -2060,16 +2060,43 @@ tool.
   default 10000 tokens, `0` = no automatic deferral; `OMNIS_MCP_DEFERRED_BUDGET`
   overrides). The decision is taken once per generation, so the prompt prefix
   stays stable. The single `tool_search` covers static `deferred_tools` **and** MCP
-  tools: a query naming a server wakes it (connect + declare its tools), an
-  exact tool name wins, and a query matching nothing wakes every sleeping
-  `deferred: true` server. `mcp.DeferredLoaderNote` appends one line to the
-  agent's instruction naming the servers that may be deferred. Settings → MCP →
+  tools (`searchAllDeferred` / `rankDeferred` in `agent/deferred_tools.go`):
+  - an exact tool name wins (uncapped);
+  - keywords score 3 in a name, 1 in a description; a server name in the query
+    adds 2 **only to that server's tools that already matched a keyword**, so
+    `github list` never pads the result with every github tool (each load stays
+    declared for the session and costs a prompt-cache miss);
+  - a query made **only of server names** loads nothing: it wakes a sleeping
+    `deferred: true` server and answers `Server <name> has <N> deferred tools:
+    <names>. Call tool_search with the exact names (or keywords) of the tools you
+    need.` — in the bench, `tool_search forge` used to load the first 12 of 90
+    tools in listing order, and the model concluded the lookup tool it needed
+    did not exist;
+  - when the ranked result is cut at 12 (`toolSearchMaxResults`) the note adds
+    `<K> more matched and were not loaded: <names>.`;
+  - a server name for a server that is **not** deferred (automatic under the
+    budget, or `deferred: false`) answers `<name>'s tools are already declared;
+    call them directly.`;
+  - **nothing is ever woken by a query that names no server**: an unmatched query
+    answers `No deferred tool matches. Not loaded yet: <A, B> — search with a
+    server name to see their tools.` (waking every sleeping server on a miss
+    connected them all, with their credential prompts and install offers).
+
+  Activation (which deferred tools a session has loaded) is keyed on the
+  **user-facing session** (`realSessionID`), not `ctx.SessionID()`: a sub-agent
+  runs under agenttool's per-call session, so keying on that re-paid
+  `tool_search` on every invocation and leaked one never-pruned map entry per
+  call. The per-agent `deferredSet` keeps agents apart. `mcp.DeferredLoaderNote`
+  appends `Some tools of these MCP servers may be loaded on demand: <a, b>. If a
+  tool you need from them is not in your tool list, call tool_search with a
+  keyword or the server name.` to the agent's instruction. Settings → MCP →
   a server → **Load tools** (Auto / Always on demand / Always declared) edits the
-  key. **GOTCHA:** the `tool_search` description and the loader note list every
-  server that MAY be deferred (fixed at build time from the config: forced-true,
-  or automatic under a positive budget), not only those the budget decision
-  actually deferred, because that decision needs live listings; and an unmatched
-  query wakes every sleeping `deferred: true` server (connect cost, one-off).
+  key (the save keeps `deferred`, `read_only` and `requires`). **GOTCHA:** the
+  `tool_search` description and the loader note name every server that MAY be
+  deferred (fixed at build time from the config: forced-true, or automatic under
+  a positive budget), not only those the budget decision actually deferred,
+  because that decision needs live listings — which is why both say "may" and
+  why a search on a server left declared gets the already-declared note.
 
 ### Kubernetes squad (change validation)
 
