@@ -27,6 +27,8 @@ type Handle struct {
 	// ReadOnly mirrors Server.ReadOnly (part of the dedup key, so a handle
 	// shared by two identical servers cannot inherit the other's flag).
 	ReadOnly bool
+	// Deferred mirrors Server.Deferred (nil = automatic).
+	Deferred *bool
 	key      string
 }
 
@@ -81,7 +83,7 @@ func (p *Pool) Acquire(s Server, inputs []Input) (*Handle, error) {
 	if err != nil {
 		return nil, fmt.Errorf("mcp server %q: %w", s.Name, err)
 	}
-	h := &Handle{Name: s.Name, Toolset: ts, ReadOnly: s.ReadOnly, key: key}
+	h := &Handle{Name: s.Name, Toolset: ts, ReadOnly: s.ReadOnly, Deferred: s.Deferred, key: key}
 	p.entries[key] = &poolEntry{handle: h, refcount: 1}
 	return h, nil
 }
@@ -168,6 +170,13 @@ func configKey(s Server) string {
 	h := sha256.New()
 	if s.ReadOnly {
 		h.Write([]byte("read_only\x00"))
+	}
+	if s.Deferred != nil {
+		if *s.Deferred {
+			h.Write([]byte("deferred=true\x00"))
+		} else {
+			h.Write([]byte("deferred=false\x00"))
+		}
 	}
 	kind := s.TransportKind()
 	h.Write([]byte(kind))

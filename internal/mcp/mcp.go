@@ -73,6 +73,10 @@ type Server struct {
 	// (agent.json read_only): omnis cannot inspect an MCP tool's effects —
 	// ADK's MCP wrapper drops the protocol's readOnlyHint annotation.
 	ReadOnly bool `json:"read_only,omitempty"`
+	// Deferred controls on-demand loading of this server's tools: nil =
+	// automatic (by the deferral budget), true = always deferred, false =
+	// never deferred.
+	Deferred *bool `json:"deferred,omitempty"`
 }
 
 // TransportKind returns the normalised transport kind for s, defaulting
