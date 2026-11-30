@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"unicode/utf16"
 
+	"github.com/blouargant/omnis/core/toolmedia"
+
 	"google.golang.org/genai"
 
 	"github.com/blouargant/omnis/internal/sessions"
@@ -129,6 +131,9 @@ func (r *toolRecorder) resolve(c *sessions.ToolCallRecord, f recFrame) {
 			if e, ok := resp["error"].(string); ok && e != "" {
 				c.Error = e
 			}
+			// Read before capJSON: a long output would turn the whole
+			// response into a truncated string and lose the refs.
+			c.Media = toolmedia.Refs(resp)
 		}
 		c.Result = capJSON(f.Response)
 	}

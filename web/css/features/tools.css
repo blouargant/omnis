@@ -398,6 +398,40 @@
   object-fit: contain;
 }
 
+/* Images and audio an MCP tool returned (`media` refs), fetched from the
+   session media route as blob URLs. A thumbnail opens the file preview dock. */
+.tool-media-gallery {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.tool-media-thumb {
+  padding: 0;
+  border: 1px solid var(--border, #2a2a2a);
+  border-radius: 6px;
+  background: transparent;
+  cursor: zoom-in;
+  line-height: 0;
+}
+.tool-media-thumb img {
+  display: block;
+  max-width: 240px;
+  max-height: 240px;
+  min-width: 48px;
+  min-height: 48px;
+  border-radius: 6px;
+  object-fit: contain;
+}
+.tool-media-audio audio {
+  width: 280px;
+  max-width: 100%;
+}
+.tool-media-item.is-unavailable {
+  font-size: 12px;
+  color: var(--text-muted, #888);
+}
+
 /* Local images embedded by markdown `![](path)` in assistant replies.
    Constrain to the bubble width and avoid layout jumps while the blob URL
    loads (the src is swapped in by rewriteLocalImages). */

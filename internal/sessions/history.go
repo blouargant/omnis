@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/blouargant/omnis/agent"
+	"github.com/blouargant/omnis/core/toolmedia"
 	"github.com/blouargant/omnis/internal/paths"
 )
 
@@ -133,6 +134,9 @@ type ToolCallRecord struct {
 	DurationMs int64            `json:"duration_ms,omitempty"`
 	Offset     int              `json:"offset"`
 	Children   []ToolCallRecord `json:"children,omitempty"`
+	// Media are the images/audio the call returned (an MCP tool's "media"
+	// refs), kept apart from Result so the result cap never drops them.
+	Media []toolmedia.MediaRef `json:"media,omitempty"`
 }
 
 // ConversationFile is the on-disk format for a session's history.
