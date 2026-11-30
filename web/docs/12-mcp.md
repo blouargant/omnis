@@ -73,6 +73,25 @@ restarts just that server.
 The pool exposes a generation refcount so the server-status UI can report
 which servers are draining on the previous generation.
 
+## Tools loaded on demand
+
+Every tool an MCP server exposes is declared to the model on every call, which
+can cost thousands of tokens. omnis therefore loads some servers' tools **on
+demand**: the agent gets `tool_search` and calls it with a keyword or the server
+name, which connects the server and declares its tools.
+
+- **Automatic.** Per agent, when its MCP tools together exceed
+  `mcp_deferred_budget` (in `agents.json`, default 10000 tokens), the largest
+  servers are deferred until the rest fits. `0` turns automatic deferral off.
+  The `OMNIS_MCP_DEFERRED_BUDGET` environment variable overrides the setting.
+- **Per server.** In **Settings → MCP**, each server has a **Load tools**
+  choice: **Auto** (the budget decides), **Always on demand** (`"deferred": true`
+  in `mcp_config.json`; the server is not even started until `tool_search`
+  needs it) or **Always declared** (`"deferred": false`).
+
+Tool listings are cached for a few minutes and refreshed when a server reports a
+change; a server that fails to list its tools never breaks a model request.
+
 ## Importing from other tools
 
 The MCP panel accepts JSON snippets from other MCP catalogues (Claude Desktop,

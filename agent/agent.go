@@ -256,7 +256,7 @@ func toolsForAgentConfig(ctx context.Context, cfg RuntimeAgentConfig, runtime Ru
 	agentTools = append(agentTools, webSearchTools...)
 	toolsets := []tool.Toolset{}
 	hasRegistries, hasSettings := false, false
-	var mountedMCPNames []string
+	var mountedMCPNames, mayDeferMCP []string
 	for _, key := range keys {
 		switch key {
 		case "fs":
@@ -276,6 +276,7 @@ func toolsForAgentConfig(ctx context.Context, cfg RuntimeAgentConfig, runtime Ru
 				mountedMCPNames = append(mountedMCPNames, h.Name)
 			}
 			toolsets = append(toolsets, mcpToolsets(mounted, runtime.MCPDeferredBudget)...)
+			mayDeferMCP = mcpMayDeferNames(mounted, runtime.MCPDeferredBudget)
 		case "Skill":
 			if resolvedSkillTS != nil {
 				runtime.reach.add("skills.rules", cfg.Name)
@@ -420,6 +421,9 @@ func toolsForAgentConfig(ctx context.Context, cfg RuntimeAgentConfig, runtime Ru
 	}
 	if p := mcpcfg.BuildLoaderProtocol(mountedMCPNames); p != "" {
 		instructionParts = append(instructionParts, p)
+		if n := mcpcfg.DeferredLoaderNote(mayDeferMCP); n != "" {
+			instructionParts = append(instructionParts, n)
+		}
 	}
 
 	// Mount remote A2A peers selected by cfg.A2AAgents. The config file is

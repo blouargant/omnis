@@ -1095,7 +1095,7 @@ leader-side `EventSubAgentStart/End` events keep the leader's `run_id`.
 | `agent/deferred_tools.go` | `deferred_tools` + `tool_search`: rarely used tools stay callable but are declared only once the session loads them — see "Deferred tools" |
 | `internal/compress/` | Per-session context compression plugin + audit/statelog files. Triggers against the squad root's real window with a reply reserve, recovers from a provider overflow by compacting and retrying once, never splits a tool call from its result — see "Context compression" |
 | `internal/cache/` | Prompt cache hit-rate stats plugin |
-| `internal/mcp/` | MCP config loader (path resolved from search chain) |
+| `internal/mcp/` | MCP config loader (path resolved from search chain); `cached_toolset.go` caches each server's tool listing (TTL, `list_changed` invalidation, failure backoff) for on-demand loading; `DeferredLoaderNote` |
 | `internal/a2a/` | A2A protocol client (`client.go`) + ADK tool wiring (`tools.go`); config types in `a2a.go` |
 | `internal/tui/` | tview chat UI (trace pane + streaming chat) |
 | `internal/selfupdate/` | In-app package auto-update: `DetectMethod` (deb/rpm/brew/msi/pip/raw, runtime detection of how the running binary was installed), `CheckLatest` (GitHub `/releases/latest`, stable-only, semver-gated), `Install` (per-method, `sudo -S` for deb/rpm), `ManualInstructions` fallback. Server-only; see "Self-update" |
@@ -2047,6 +2047,29 @@ tool.
   config before/after from the `-d` event log. The behavioural cost driver of the
   full squad (the `reviewer` loop: 720 Bash calls over the six trials) is
   untouched.
+
+- **MCP tools are deferred too** (`agent/deferred_mcp.go`, `internal/mcp/cached_toolset.go`).
+  An MCP server's tool declarations are the biggest fixed-prompt item an agent can
+  mount, so they follow the same `tool_search` mechanism. Per server,
+  `mcp_config.json` `deferred` is `true` (never connected until woken), `false`
+  (always declared) or absent (automatic). **Automatic**: per agent and per
+  generation, `mcpDeferral` lists the servers (through a per-server **cache of
+  tool listings**: TTL 5 min, invalidated on `tools/list_changed`, failure backoff
+  5 s doubling to 5 min, a listing error never fails a model request) and defers
+  the largest first until the rest fits `mcp_deferred_budget` (`agents.json`,
+  default 10000 tokens, `0` = no automatic deferral; `OMNIS_MCP_DEFERRED_BUDGET`
+  overrides). The decision is taken once per generation, so the prompt prefix
+  stays stable. The single `tool_search` covers static `deferred_tools` **and** MCP
+  tools: a query naming a server wakes it (connect + declare its tools), an
+  exact tool name wins, and a query matching nothing wakes every sleeping
+  `deferred: true` server. `mcp.DeferredLoaderNote` appends one line to the
+  agent's instruction naming the servers that may be deferred. Settings → MCP →
+  a server → **Load tools** (Auto / Always on demand / Always declared) edits the
+  key. **GOTCHA:** the `tool_search` description and the loader note list every
+  server that MAY be deferred (fixed at build time from the config: forced-true,
+  or automatic under a positive budget), not only those the budget decision
+  actually deferred, because that decision needs live listings; and an unmatched
+  query wakes every sleeping `deferred: true` server (connect cost, one-off).
 
 ### Kubernetes squad (change validation)
 
@@ -3027,13 +3050,13 @@ per-user `agents.json` no longer freezes the whole config. The engine lives in
 
 | File | Purpose |
 |---|---|
-| `agents.json` | List of enabled agent names, squad composition, global paths, `router_squad` (Omnis router squad; absent ⇒ `omnis`, `"none"` disables), `start_squad` (the squad new chats start on instead of the router — see "Start squad" under the Omnis router; unknown/hidden ⇒ ignored), `lessons` (`{enabled}` — the fleet-wide agent-lessons switch, absent ⇒ **off**, `OMNIS_LESSONS` overrides; a per-agent `"lessons": false` in `agent.json` opts one agent out — see "Agent lessons"), and `turn_budget` (`{max_tool_calls, max_tokens}` — the per-turn spend ceiling before the user is asked whether to continue; both `0` ⇒ unbounded. See "Per-turn spend budget") |
+| `agents.json` | List of enabled agent names, squad composition, global paths, `router_squad` (Omnis router squad; absent ⇒ `omnis`, `"none"` disables), `start_squad` (the squad new chats start on instead of the router — see "Start squad" under the Omnis router; unknown/hidden ⇒ ignored), `lessons` (`{enabled}` — the fleet-wide agent-lessons switch, absent ⇒ **off**, `OMNIS_LESSONS` overrides; a per-agent `"lessons": false` in `agent.json` opts one agent out — see "Agent lessons"), `mcp_deferred_budget` (tokens of MCP tool declarations an agent may carry before the largest servers are loaded on demand; default 10000, `0` = never automatic — see "Deferred tools"), and `turn_budget` (`{max_tool_calls, max_tokens}` — the per-turn spend ceiling before the user is asked whether to continue; both `0` ⇒ unbounded. See "Per-turn spend budget") |
 | `models.json` | Providers (credentials + endpoint) and reusable model profiles referenced by agents via `model_ref`. Per-model `"disable_streaming": true` forces agents using that model onto the non-streaming endpoint (for backends whose streamed output misbehaves). Per-model `"max_output_tokens"` (int, 0/absent ⇒ none sent) is sent as `max_tokens` on every request unless the request sets its own, on both the openai/openai_compat and native anthropic adapters (replaces the latter's 4096 default) — needed because a LiteLLM gateway fills a missing `max_tokens` with `DEFAULT_ANTHROPIC_CHAT_MAX_TOKENS` (4096) for Anthropic models absent from its bundled cost map (its deployment `model_info` is registered as `anthropic/<m>` but looked up as bare `<m>`, so it never applies), cutting replies and tool-call arguments mid-way; deliberately not auto-filled from `/model/info` (a vLLM backend rejects a `max_tokens` that doesn't fit beside the prompt). Both adapters also map the stop reason (`finish_reason` / `stop_reason`) onto `LLMResponse.FinishReason` — ADK's flow ignores it — and on `MAX_TOKENS` [core/llm/finish.go](core/llm/finish.go) `markTruncated` drops tool calls whose arguments were cut mid-JSON (`argsFromJSON`'s `_raw`), appends a `[Reply cut: …]` notice (also yielded as a partial when streaming, merged into the leading text part so surfaces' repeat-filter still skips the final), and logs `llm: <model> reply cut at the output limit`; since it lives in the adapter it reaches every surface and sub-agent. Per-model `"prompt_cache"` (tri-state `*bool`) adds Anthropic `cache_control` breakpoints for an upstream LiteLLM proxy; **default ON for `openai_compat`, OFF for plain `openai`**, explicit `true`/`false` overrides (see "Prompt caching via LiteLLM" below). Also: embedding models (`"embedding": true` + `"dim"`) and `"embed_model_ref"` selecting the internal embedder for semantic recall, plus `"eval_model_ref"` selecting the cheap "small fast" model for the `/goal` completion evaluator (falls back to the leader model). Top-level `"override_model_ref"` + `"override_model_enabled"` implement the **single-model override** ("run the whole fleet on one model"): when enabled, `applyModelOverride` ([agent/runtime_config.go](agent/runtime_config.go)) forces **every** agent onto that one model (overwriting each agent's own `model_ref`-resolved connection + pricing) at `ResolveRuntimeSettings` time — so it's hot-reloadable; disabling restores the per-agent config. The ref is kept while disabled so the toggle flips cleanly. Scoped to **agents only** — the internal embedder + `/goal` evaluator are untouched (and an `embedding:true` ref is ignored). Web UI: Settings → Models → General card ("Use one model for all agents"). Env: `OMNIS_OVERRIDE_MODEL_REF`/`OMNIS_OVERRIDE_MODEL_ENABLED` |
 | `registry/agents/<name>/agent.json` | Per-agent definition (model_ref, tools, skills, builtin flag, etc.) |
 | `registry/agents/<name>/instruction.md` | Per-agent system instruction (markdown) |
 | `registry/agents/default.md` | Fallback system instruction for agents without their own |
 | `registry/skills/<name>/SKILL.md` | Authored skill playbooks (YAML front matter: name, description) |
-| `mcp_config.json` | MCP server definitions (name, command, args, env) |
+| `mcp_config.json` | MCP server definitions (name, command, args, env, `deferred`: `true` = tools loaded on demand via `tool_search`, `false` = always declared, absent = automatic under `mcp_deferred_budget`) |
 | `a2a_config.json` | Remote A2A agent endpoints; each entry becomes an `a2a_<name>` tool on the leader |
 | `claude_model_map` (in `models.json`) | Overrides, alias by alias, which catalogue model a Claude Code plugin agent's `model:` alias (`haiku`/`sonnet`/`opus`) stands for; built-in `haiku→hosted, sonnet→high, opus→premium`. See "Claude Code plugins" |
 | `disabled_plugins` (in `agents.json`) | Names of installed Claude Code plugins that are switched off (agents, squad, skills, hooks not loaded). Toggled from Settings → Agents → Plugins (`PUT /api/plugins/:name`) |
@@ -3450,6 +3473,7 @@ mistaken for a broken reference.
 | `OMNIS_APP_NAME` | Application name reported by the server (default `omnis-server`) |
 | `OMNIS_SESSION_REBIND_IDLE` | Idle delay before an idle session is rebound to the current generation (Go duration, default `5s`; `0` disables — [server/idle_rebind.go](server/idle_rebind.go) `resolveRebindIdle`) |
 | `OMNIS_NON_INTERACTIVE` | `1`/`true`/`yes`/`on` — declares that **nobody can answer a prompt in this process**, so a `PreToolUse` hook's `ask` escalation is **refused** instead of waiting on a card no one will ever resolve (`askuser.DefaultTimeout` is `0` by design, so that wait ends only with the run context). What a bench or a CI run needs. Opt-in and deliberately DECLARED, never inferred from "does this session have a listener" — see `canEscalate` in [agent/hooks_ask.go](agent/hooks_ask.go) for why that inference is unsound. Scoped to the hook escalation only: the permission layer already has `defaultMode: bypassPermissions` for the same need, and the `ask_user` tool is untouched. It also makes **`AskUserQuestion` answer itself** at once (`Cancelled` + `tools.NonInteractiveAnswer`: "nobody will answer — decide, state the assumption, continue") instead of waiting on a card nobody resolves (the first Harbor smoke had the coder ask which branch to use). `askuser.NonInteractive()` is the one reader |
+| `OMNIS_MCP_DEFERRED_BUDGET` | Overrides `mcp_deferred_budget` from `agents.json`: tokens of MCP tool declarations per agent before the largest servers are deferred behind `tool_search` (default `10000`; `0` = no automatic deferral; servers with `deferred: true` still are). See "Deferred tools" |
 | `OMNIS_TASK_NOTIFY` | `true`/`false` (default `true`) — server-mode **active wake** for completed background tasks/monitors: when on, a result injects a guarded synthetic turn the model reacts to; when off it only fires a UI toast (result still readable via `bg_output`). Either way the bg watcher drains the queue, so it never wedges |
 | `OMNIS_HOME` | Per-user state root for all mutable files (default `$HOME/.omnis`) |
 | `OMNIS_PATH_AUGMENT` | `true`/`false` (default `true`) — at startup ([internal/binpath/](internal/binpath/) `binpath.Ensure`, called from `BuildInfrastructure`) append the standard user-local bin dirs (`~/.local/bin` from pipx/pip-user, `$GOBIN`/`$GOPATH/bin`/`~/go/bin` from `go install`, `$CARGO_HOME/bin`/`~/.cargo/bin`, `~/.deno/bin`) to the process `$PATH`. Append-only + idempotent, so it never shadows system binaries; makes a dependency-gate auto-install (skill/MCP/LSP `requires`) that drops its binary in a user dir immediately visible to `exec.LookPath` and every spawned subprocess (fixes the "installed to ~/.local/bin but not on PATH" trap for pipx, and for the existing gopls `go install`→`~/go/bin` gate). `false` disables. |

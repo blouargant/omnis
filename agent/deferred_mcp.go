@@ -338,3 +338,19 @@ func mcpToolsets(handles []*mcpcfg.Handle, budget int) []tool.Toolset {
 	}
 	return out
 }
+
+// mcpMayDeferNames lists the mounted servers that can end up deferred (a
+// forced-true one, or an automatic one under a positive budget), in mount
+// order: the servers the loader note tells the model to wake with tool_search.
+func mcpMayDeferNames(handles []*mcpcfg.Handle, budget int) []string {
+	var out []string
+	for _, h := range handles {
+		if h.Cached == nil {
+			continue
+		}
+		if (h.Deferred != nil && *h.Deferred) || (h.Deferred == nil && budget > 0) {
+			out = append(out, h.Name)
+		}
+	}
+	return out
+}

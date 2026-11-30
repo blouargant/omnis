@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -218,5 +219,15 @@ func TestConfigKeyIncludesDeferred(t *testing.T) {
 	}
 	if configKey(base) != configKey(Server{Command: "x"}) {
 		t.Fatal("nil/nil keys differ")
+	}
+}
+
+func TestDeferredLoaderNote(t *testing.T) {
+	if got := DeferredLoaderNote(nil); got != "" {
+		t.Fatalf("none: want empty, got %q", got)
+	}
+	got := DeferredLoaderNote([]string{"github"})
+	if !strings.Contains(got, "github") || !strings.Contains(got, "tool_search") {
+		t.Fatalf("note = %q", got)
 	}
 }
