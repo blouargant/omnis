@@ -3,10 +3,15 @@
 package mcp
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
+	"sync/atomic"
+	"time"
 
 	"github.com/blouargant/omnis/core/toolmedia"
 	"github.com/blouargant/omnis/internal/paths"
@@ -18,13 +23,34 @@ const MaxMediaBytes = 20 << 20
 
 var unsafeNameChars = regexp.MustCompile(`[^A-Za-z0-9_-]`)
 
-// sanitiseName reduces s to [A-Za-z0-9_-] so it is a safe path component.
+// sanitiseName reduces s to a safe path component, injectively: when
+// sanitising changes s (or it starts with "_", which is reserved for the
+// generated names below) the first 8 hex chars of its SHA-256 are appended, so
+// "a/b" and "a_b" never share a name.
 func sanitiseName(s string) string {
-	s = unsafeNameChars.ReplaceAllString(s, "_")
-	if s == "" {
-		return "_"
+	clean := unsafeNameChars.ReplaceAllString(s, "_")
+	if clean == s && !strings.HasPrefix(s, "_") {
+		return s
 	}
-	return s
+	sum := sha256.Sum256([]byte(s))
+	return clean + "-" + hex.EncodeToString(sum[:4])
+}
+
+var callSeq atomic.Uint64
+
+// uniqueCallID names a call that has no id.
+func uniqueCallID() string {
+	return fmt.Sprintf("_nocall%d-%d", time.Now().UnixNano(), callSeq.Add(1))
+}
+
+// MediaDir is the directory holding the media a session's tool calls
+// produced. The writer (Run) and the server's route both use it.
+func MediaDir(sessionID string) string {
+	name := "_unattributed"
+	if sessionID != "" {
+		name = sanitiseName(sessionID)
+	}
+	return filepath.Join(paths.UploadsDir(), name, "mcp-media")
 }
 
 // mediaExt maps a MIME type to a file extension.
@@ -58,10 +84,10 @@ type mediaStore struct {
 
 // newMediaStore targets <uploads>/<session>/mcp-media for one call.
 func newMediaStore(sessionID, callID string) *mediaStore {
-	return &mediaStore{
-		dir:    filepath.Join(paths.UploadsDir(), sanitiseName(sessionID), "mcp-media"),
-		callID: sanitiseName(callID),
+	if callID == "" {
+		callID = uniqueCallID()
 	}
+	return &mediaStore{dir: MediaDir(sessionID), callID: sanitiseName(callID)}
 }
 
 // save stores one block and returns its output line. A write failure or an
@@ -74,7 +100,7 @@ func (m *mediaStore) save(kind string, index int, mimeType string, data []byte) 
 	if len(data) > MaxMediaBytes {
 		return fmt.Sprintf("[%s %d: not kept, %.1f MB > 20 MB]", kind, index, float64(len(data))/(1024*1024))
 	}
-	file := fmt.Sprintf("%s-%d.%s", m.callID, index, mediaExt(mimeType))
+	file := fmt.Sprintf("%s-%s-%d.%s", m.callID, kind, index, mediaExt(mimeType))
 	path := filepath.Join(m.dir, file)
 	if err := os.MkdirAll(m.dir, 0o755); err == nil {
 		err = os.WriteFile(path, data, 0o644)

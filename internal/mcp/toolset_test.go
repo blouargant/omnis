@@ -209,9 +209,9 @@ func TestRunTextAndStructured(t *testing.T) {
 	dir := filepath.Join(paths.UploadsDir(), "sess-1", "mcp-media")
 	want := strings.Join([]string{
 		"hello world",
-		"[image 1: image/png, 182 KB, saved to " + filepath.Join(dir, "call-1-1.png") + "]",
-		"[audio 1: audio/wav, 10 bytes, saved to " + filepath.Join(dir, "call-1-1.wav") + "]",
-		"[image 2: image/jpeg, 1.5 MB, saved to " + filepath.Join(dir, "call-1-2.jpg") + "]",
+		"[image 1: image/png, 182 KB, saved to " + filepath.Join(dir, "call-1-image-1.png") + "]",
+		"[audio 1: audio/wav, 10 bytes, saved to " + filepath.Join(dir, "call-1-audio-1.wav") + "]",
+		"[image 2: image/jpeg, 1.5 MB, saved to " + filepath.Join(dir, "call-1-image-2.jpg") + "]",
 		`[MCP resource link: uri="file:///a.txt", name="a"]`,
 		`[MCP embedded resource: uri="file:///b.txt", mimeType="text/plain"]`,
 		"body",

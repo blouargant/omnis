@@ -38,13 +38,13 @@ func TestRunStoresImageAndReturnsRef(t *testing.T) {
 	ctx := testCtx(t)
 	data := []byte("\x89PNGdata")
 	res := runMediaTool(t, ctx, []mcp.Content{&mcp.ImageContent{MIMEType: "image/png", Data: data}}, nil)
-	path := filepath.Join(paths.UploadsDir(), "sess-1", "mcp-media", "call-1-1.png")
+	path := filepath.Join(paths.UploadsDir(), "sess-1", "mcp-media", "call-1-image-1.png")
 	got, err := os.ReadFile(path)
 	if err != nil || !bytes.Equal(got, data) {
 		t.Fatalf("file: %v %q", err, got)
 	}
 	refs := toolmedia.Refs(res)
-	want := toolmedia.MediaRef{Kind: "image", MIME: "image/png", File: "call-1-1.png", Path: path, Bytes: int64(len(data)), Index: 1}
+	want := toolmedia.MediaRef{Kind: "image", MIME: "image/png", File: "call-1-image-1.png", Path: path, Bytes: int64(len(data)), Index: 1}
 	if len(refs) != 1 || refs[0] != want {
 		t.Fatalf("refs = %+v", refs)
 	}
@@ -65,7 +65,7 @@ func TestRunUsesRootSession(t *testing.T) {
 func TestRunAudioRef(t *testing.T) {
 	res := runMediaTool(t, testCtx(t), []mcp.Content{&mcp.AudioContent{MIMEType: "audio/mpeg", Data: []byte("abc")}}, nil)
 	refs := toolmedia.Refs(res)
-	if len(refs) != 1 || refs[0].Kind != "audio" || refs[0].File != "call-1-1.mp3" {
+	if len(refs) != 1 || refs[0].Kind != "audio" || refs[0].File != "call-1-audio-1.mp3" {
 		t.Fatalf("refs = %+v", refs)
 	}
 	if !strings.HasPrefix(res["output"].(string), "[audio 1: audio/mpeg, 3 bytes, saved to ") {
@@ -77,7 +77,7 @@ func TestRunEmbeddedImageBlob(t *testing.T) {
 	res := runMediaTool(t, testCtx(t), []mcp.Content{&mcp.EmbeddedResource{
 		Resource: &mcp.ResourceContents{URI: "file:///a.webp", MIMEType: "image/webp", Blob: []byte("w")}}}, nil)
 	refs := toolmedia.Refs(res)
-	if len(refs) != 1 || refs[0].Kind != "image" || refs[0].File != "call-1-1.webp" {
+	if len(refs) != 1 || refs[0].Kind != "image" || refs[0].File != "call-1-image-1.webp" {
 		t.Fatalf("refs = %+v", refs)
 	}
 	// A non-media blob keeps today's text.
@@ -123,5 +123,40 @@ func TestMediaFileNameSanitised(t *testing.T) {
 	ref := toolmedia.Refs(res)[0]
 	if strings.ContainsAny(ref.File, `/\`) || filepath.Dir(ref.Path) != filepath.Join(paths.UploadsDir(), "sess-1", "mcp-media") {
 		t.Fatalf("ref = %+v", ref)
+	}
+}
+
+func TestMediaNamesDoNotCollide(t *testing.T) {
+	ctx := testCtx(t)
+	res := runMediaTool(t, ctx, []mcp.Content{
+		&mcp.ImageContent{MIMEType: "image/x-foo", Data: []byte("i")},
+		&mcp.AudioContent{MIMEType: "audio/x-foo", Data: []byte("a")},
+	}, nil)
+	refs := toolmedia.Refs(res)
+	if len(refs) != 2 || refs[0].Path == refs[1].Path {
+		t.Fatalf("refs = %+v", refs)
+	}
+	if b, _ := os.ReadFile(refs[0].Path); string(b) != "i" {
+		t.Fatalf("first overwritten: %q", b)
+	}
+}
+
+func TestSanitiseInjectiveAndEmptyIDs(t *testing.T) {
+	testCtx(t)
+	if sanitiseName("a/b") == sanitiseName("a_b") {
+		t.Fatal("a/b and a_b collide")
+	}
+	if MediaDir("a/b") == MediaDir("a_b") || MediaDir("") == MediaDir("_unattributed") {
+		t.Fatal("session dirs collide")
+	}
+	if got, want := MediaDir("teaching-kite"), filepath.Join(paths.UploadsDir(), "teaching-kite", "mcp-media"); got != want {
+		t.Fatalf("MediaDir = %s", got)
+	}
+	c1, c2 := testCtx(t), testCtx(t)
+	c1.callID, c2.callID = "", ""
+	r1 := toolmedia.Refs(runMediaTool(t, c1, []mcp.Content{&mcp.ImageContent{MIMEType: "image/png", Data: []byte("1")}}, nil))
+	r2 := toolmedia.Refs(runMediaTool(t, c2, []mcp.Content{&mcp.ImageContent{MIMEType: "image/png", Data: []byte("2")}}, nil))
+	if r1[0].Path == r2[0].Path {
+		t.Fatal("empty call ids collide")
 	}
 }
