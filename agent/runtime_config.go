@@ -262,7 +262,8 @@ type runtimeConfigFile struct {
 	// Overridable by OMNIS_TURN_MAX_TOOL_CALLS / OMNIS_TURN_MAX_TOKENS.
 	TurnBudget *turnBudgetFile `json:"turn_budget,omitempty"`
 	// MCPDeferredBudget is the token budget above which MCP tools are loaded
-	// on demand. Absent -> 10000; 0 defers every MCP tool; negative -> 0.
+	// on demand. Absent -> 10000; 0 disables automatic deferral (only
+	// `deferred: true` servers are then deferred); negative -> 0.
 	// Overridable by OMNIS_MCP_DEFERRED_BUDGET.
 	MCPDeferredBudget *int `json:"mcp_deferred_budget,omitempty"`
 	// Lessons is the fleet-wide agent-lessons switch. Absent ⇒ off.

@@ -2,6 +2,7 @@ package agent
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"sync"
@@ -354,11 +355,18 @@ func findTool(tools []tool.Tool, name string) tool.Tool {
 
 func searchLoaded(t *testing.T, tools []tool.Tool, sid, query string) []string {
 	t.Helper()
+	names, _ := searchRun(t, tools, fakeToolCtx{sid: sid}, query)
+	return names
+}
+
+// searchRun runs tool_search in ctx and returns the loaded names and the note.
+func searchRun(t *testing.T, tools []tool.Tool, ctx fakeToolCtx, query string) ([]string, string) {
+	t.Helper()
 	ts := findTool(tools, toolSearchName)
 	if ts == nil {
 		t.Fatal("no tool_search")
 	}
-	out, err := ts.(runnableTool).Run(fakeToolCtx{sid: sid}, map[string]any{"query": query})
+	out, err := ts.(runnableTool).Run(ctx, map[string]any{"query": query})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -369,7 +377,29 @@ func searchLoaded(t *testing.T, tools []tool.Tool, sid, query string) []string {
 		n, _ := m["name"].(string)
 		names = append(names, n)
 	}
-	return names
+	note, _ := out["note"].(string)
+	return names, note
+}
+
+// describedServer is a server whose tool descriptions do not name it.
+func describedServer(t *testing.T, name string, tokens int, forced *bool, nameDesc ...string) *fakeServer {
+	t.Helper()
+	l := &fakeListing{name: name, tokens: tokens}
+	for i := 0; i+1 < len(nameDesc); i += 2 {
+		l.tools = append(l.tools, echoTool(t, nameDesc[i], nameDesc[i+1]))
+	}
+	return &fakeServer{listing: l, forced: forced}
+}
+
+// forgeServer is a 90-tool server: tool_00_write … tool_89_write, whose
+// descriptions do not name the server.
+func forgeServer(t *testing.T) *fakeServer {
+	t.Helper()
+	var nd []string
+	for i := 0; i < 90; i++ {
+		nd = append(nd, fmt.Sprintf("tool_%02d_write", i), "write a record")
+	}
+	return describedServer(t, "forge", 40000, nil, nd...)
 }
 
 func TestToolSearchFindsMCPTool(t *testing.T) {
@@ -388,40 +418,111 @@ func TestToolSearchFindsMCPTool(t *testing.T) {
 	}
 }
 
-func TestToolSearchServerNameBonus(t *testing.T) {
-	gh := server(t, "github", 20000, nil, "list_repos")
-	fs := server(t, "files", 20000, nil, "list_files")
-	tools, toolsets, _ := mcpAgentTools(t, 1000, nil, nil, gh, fs)
+func TestToolSearchServerNameBonusNeedsAKeywordMatch(t *testing.T) {
+	fs := describedServer(t, "files", 20000, nil, "list_files", "list files")
+	gh := describedServer(t, "github", 20000, nil, "list_repos", "list repositories", "create_issue", "open an issue")
+	tools, toolsets, _ := mcpAgentTools(t, 1000, nil, nil, fs, gh)
 	_ = mcpReq(t, tools, toolsets, "s1")
-	got := searchLoaded(t, tools, "s1", "github list")
-	if len(got) != 2 || got[0] != "list_repos" {
-		t.Fatalf("loaded = %v, want list_repos first", got)
+	if got := searchLoaded(t, tools, "s1", "list"); !reflect.DeepEqual(got, []string{"list_files", "list_repos"}) {
+		t.Fatalf("list: loaded = %v", got)
+	}
+	// The server name lifts github's matching tool first, and adds no tool
+	// of github that matched no keyword.
+	if got := searchLoaded(t, tools, "s2", "github list"); !reflect.DeepEqual(got, []string{"list_repos", "list_files"}) {
+		t.Fatalf("github list: loaded = %v", got)
+	}
+}
+
+func TestToolSearchServerNameOnlyListsTools(t *testing.T) {
+	forge := forgeServer(t)
+	tools, toolsets, _ := mcpAgentTools(t, 1000, nil, nil, forge)
+	_ = mcpReq(t, tools, toolsets, "s1")
+	got, note := searchRun(t, tools, fakeToolCtx{sid: "s1"}, "forge")
+	if len(got) != 0 {
+		t.Fatalf("a server-name query loaded %v", got)
+	}
+	for _, want := range []string{
+		"Server forge has 90 deferred tools: tool_00_write, ",
+		"tool_89_write. Call tool_search with the exact names (or keywords) of the tools you need.",
+	} {
+		if !strings.Contains(note, want) {
+			t.Fatalf("note lacks %q:\n%s", want, note)
+		}
+	}
+	if d := declared(mcpReq(t, tools, toolsets, "s1")); d["tool_00_write"] {
+		t.Fatal("a server-name query declared a tool")
+	}
+	// The exact name of a tool past the cap is loaded.
+	if got := searchLoaded(t, tools, "s1", "tool_89_write"); !reflect.DeepEqual(got, []string{"tool_89_write"}) {
+		t.Fatalf("exact name: loaded = %v", got)
+	}
+}
+
+func TestToolSearchTruncationNote(t *testing.T) {
+	forge := forgeServer(t)
+	tools, toolsets, _ := mcpAgentTools(t, 1000, nil, nil, forge)
+	_ = mcpReq(t, tools, toolsets, "s1")
+	got, note := searchRun(t, tools, fakeToolCtx{sid: "s1"}, "write")
+	if len(got) != toolSearchMaxResults {
+		t.Fatalf("loaded %d tools, want %d", len(got), toolSearchMaxResults)
+	}
+	if !strings.Contains(note, "78 more matched and were not loaded: tool_12_write, ") ||
+		!strings.Contains(note, "tool_89_write.") {
+		t.Fatalf("note:\n%s", note)
+	}
+}
+
+func TestToolSearchAlreadyDeclaredServer(t *testing.T) {
+	small := describedServer(t, "files", 100, nil, "list_files", "list files")
+	pinned := describedServer(t, "db", 100, bp(false), "query", "run a query")
+	tools, toolsets, _ := mcpAgentTools(t, 10000, nil, nil, small, pinned)
+	_ = mcpReq(t, tools, toolsets, "s1")
+	for _, name := range []string{"files", "db"} {
+		got, note := searchRun(t, tools, fakeToolCtx{sid: "s1"}, name)
+		if len(got) != 0 {
+			t.Fatalf("%s: loaded %v", name, got)
+		}
+		if want := name + "'s tools are already declared; call them directly."; note != want {
+			t.Fatalf("%s: note = %q, want %q", name, note, want)
+		}
 	}
 }
 
 func TestToolSearchWakesForcedServer(t *testing.T) {
-	gl := server(t, "gitlab", 100, bp(true), "merge_request")
+	gl := describedServer(t, "gitlab", 100, bp(true), "merge_request", "open a merge request")
 	tools, toolsets, g := mcpAgentTools(t, 10000, nil, nil, gl)
 	_ = mcpReq(t, tools, toolsets, "s1")
 	if gl.listing.calls.Load() != 0 {
 		t.Fatal("forced-true server listed before tool_search")
 	}
-	if got := searchLoaded(t, tools, "s1", "gitlab"); !reflect.DeepEqual(got, []string{"merge_request"}) {
-		t.Fatalf("loaded = %v", got)
+	got, note := searchRun(t, tools, fakeToolCtx{sid: "s1"}, "gitlab")
+	if len(got) != 0 || !strings.Contains(note, "Server gitlab has 1 deferred tools: merge_request.") {
+		t.Fatalf("loaded = %v, note = %q", got, note)
 	}
 	if !g.isWoken("gitlab") || gl.listing.calls.Load() == 0 {
 		t.Fatal("server not woken")
+	}
+	if got := searchLoaded(t, tools, "s1", "merge"); !reflect.DeepEqual(got, []string{"merge_request"}) {
+		t.Fatalf("loaded = %v", got)
 	}
 	if !declared(mcpReq(t, tools, toolsets, "s1"))["merge_request"] {
 		t.Fatal("loaded tool not declared")
 	}
 }
 
-func TestToolSearchWakesForcedServersWhenNothingMatches(t *testing.T) {
-	gl := server(t, "gitlab", 100, bp(true), "merge_request")
-	tools, _, _ := mcpAgentTools(t, 10000, nil, nil, gl)
-	if got := searchLoaded(t, tools, "s1", "merge"); !reflect.DeepEqual(got, []string{"merge_request"}) {
+func TestToolSearchNeverWakesOnUnmatchedQuery(t *testing.T) {
+	gl := describedServer(t, "gitlab", 100, bp(true), "merge_request", "open a merge request")
+	jira := describedServer(t, "jira", 100, bp(true), "create_ticket", "open a ticket")
+	tools, _, g := mcpAgentTools(t, 10000, nil, nil, gl, jira)
+	got, note := searchRun(t, tools, fakeToolCtx{sid: "s1"}, "merge")
+	if len(got) != 0 {
 		t.Fatalf("loaded = %v", got)
+	}
+	if gl.listing.calls.Load() != 0 || jira.listing.calls.Load() != 0 || g.isWoken("gitlab") || g.isWoken("jira") {
+		t.Fatal("an unmatched query woke a server")
+	}
+	if want := "No deferred tool matches. Not loaded yet: gitlab, jira — search with a server name to see their tools."; note != want {
+		t.Fatalf("note = %q, want %q", note, want)
 	}
 }
 
@@ -513,8 +614,8 @@ func TestToolSearchDescriptionListsServers(t *testing.T) {
 	tools, _, _ := mcpAgentTools(t, 10000, nil, nil, gh, fs, gl)
 	desc := findTool(tools, toolSearchName).Description()
 	for _, want := range []string{
-		"github: MCP tools, search by keyword or by server name.",
-		"gitlab: MCP tools, search by keyword or by server name.",
+		"github: some MCP tools may be loaded on demand; search by keyword or by server name.",
+		"gitlab: some MCP tools may be loaded on demand; search by keyword or by server name.",
 	} {
 		if !strings.Contains(desc, want) {
 			t.Errorf("description lacks %q:\n%s", want, desc)
@@ -527,7 +628,41 @@ func TestToolSearchDescriptionListsServers(t *testing.T) {
 	// Static deferred tools keep their names line.
 	tools, _, _ = mcpAgentTools(t, 10000, []tool.Tool{echoTool(t, "lsp_hover", "h")}, []string{"lsp_*"}, gh)
 	desc = findTool(tools, toolSearchName).Description()
-	if !strings.Contains(desc, "Deferred tools: lsp_hover.") || !strings.Contains(desc, "github: MCP tools") {
+	if !strings.Contains(desc, "Deferred tools: lsp_hover.") || !strings.Contains(desc, "github: some MCP tools") {
 		t.Fatalf("description:\n%s", desc)
+	}
+}
+
+// A sub-agent call runs under agenttool's per-call session; activation is
+// keyed on the user-facing session so a later call of the same turn (or
+// turn) of that session sees the tool loaded.
+func TestDeferredActivationKeyedOnUserFacingSession(t *testing.T) {
+	gh := describedServer(t, "github", 20000, nil, "create_issue", "open an issue")
+	tools, toolsets, _ := mcpAgentTools(t, 1000, nil, nil, gh)
+	reqIn := func(ctx fakeToolCtx) map[string]bool {
+		all := append([]tool.Tool(nil), tools...)
+		for _, ts := range toolsets {
+			list, _ := ts.Tools(ctx)
+			all = append(all, list...)
+		}
+		req := &model.LLMRequest{}
+		for _, tl := range all {
+			if err := tl.(interface {
+				ProcessRequest(adk.ToolContext, *model.LLMRequest) error
+			}).ProcessRequest(ctx, req); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return declared(req)
+	}
+	_ = reqIn(fakeToolCtx{sid: "call-1", root: "S"})
+	if got, _ := searchRun(t, tools, fakeToolCtx{sid: "call-1", root: "S"}, "issue"); !reflect.DeepEqual(got, []string{"create_issue"}) {
+		t.Fatalf("loaded = %v", got)
+	}
+	if !reqIn(fakeToolCtx{sid: "call-2", root: "S"})["create_issue"] {
+		t.Fatal("a load in one call of session S is not active in another call of S")
+	}
+	if reqIn(fakeToolCtx{sid: "call-3", root: "T"})["create_issue"] {
+		t.Fatal("a load in session S leaked into session T")
 	}
 }

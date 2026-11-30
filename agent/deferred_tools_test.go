@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"testing"
 
 	"google.golang.org/adk/v2/model"
@@ -9,6 +10,7 @@ import (
 	"google.golang.org/adk/v2/tool/toolconfirmation"
 
 	"github.com/blouargant/omnis/core/adk"
+	"github.com/blouargant/omnis/core/events"
 )
 
 type echoIn struct {
@@ -28,7 +30,15 @@ func echoTool(t *testing.T, name, desc string) tool.Tool {
 // fakeToolCtx is the minimum of a tool context the deferral reads.
 type fakeToolCtx struct {
 	adk.ToolContext
-	sid string
+	sid  string
+	root string // user-facing session planted with events.WithRootSession
+}
+
+func (f fakeToolCtx) Value(key any) any {
+	if f.root == "" {
+		return nil
+	}
+	return events.WithRootSession(context.Background(), f.root).Value(key)
 }
 
 func (f fakeToolCtx) SessionID() string { return f.sid }

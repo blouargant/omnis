@@ -5,7 +5,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -226,8 +225,9 @@ func TestDeferredLoaderNote(t *testing.T) {
 	if got := DeferredLoaderNote(nil); got != "" {
 		t.Fatalf("none: want empty, got %q", got)
 	}
-	got := DeferredLoaderNote([]string{"github"})
-	if !strings.Contains(got, "github") || !strings.Contains(got, "tool_search") {
-		t.Fatalf("note = %q", got)
+	got := DeferredLoaderNote([]string{"a", "b"})
+	want := "Some tools of these MCP servers may be loaded on demand: a, b. If a tool you need from them is not in your tool list, call tool_search with a keyword or the server name.\n"
+	if got != want {
+		t.Fatalf("note = %q, want %q", got, want)
 	}
 }
