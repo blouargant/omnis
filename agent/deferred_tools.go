@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 
+	gomcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/adk/v2/tool"
 	"google.golang.org/adk/v2/tool/functiontool"
@@ -14,6 +15,7 @@ import (
 	"google.golang.org/genai"
 
 	"github.com/blouargant/omnis/core/adk"
+	mcpcfg "github.com/blouargant/omnis/internal/mcp"
 )
 
 // Deferred tools (agent.json `deferred_tools`).
@@ -79,6 +81,16 @@ func (t *deferredTool) Description() string { return t.inner.Description() }
 func (t *deferredTool) IsLongRunning() bool { return t.inner.IsLongRunning() }
 
 func (t *deferredTool) Declaration() *genai.FunctionDeclaration { return t.inner.Declaration() }
+
+// MCPAnnotations forwards the wrapped MCP tool's annotations (nil for a tool
+// that has none). A tool of a deferred server that was never woken is not
+// listed at all, so there is nothing to forward until it is loaded.
+func (t *deferredTool) MCPAnnotations() *gomcp.ToolAnnotations {
+	if at, ok := t.inner.(mcpcfg.AnnotatedTool); ok {
+		return at.MCPAnnotations()
+	}
+	return nil
+}
 
 // ProcessRequest always registers the tool for dispatch (so a call by name
 // works and activates it), but adds its declaration only when active. It

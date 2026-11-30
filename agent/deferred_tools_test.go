@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	gomcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/adk/v2/tool"
 	"google.golang.org/adk/v2/tool/functiontool"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/blouargant/omnis/core/adk"
 	"github.com/blouargant/omnis/core/events"
+	mcpcfg "github.com/blouargant/omnis/internal/mcp"
 )
 
 type echoIn struct {
@@ -181,5 +183,27 @@ func TestToolSearchDescriptionUnchangedWithoutMCP(t *testing.T) {
 		"Deferred tools: lsp_hover, lsp_rename."
 	if desc != want {
 		t.Fatalf("description changed for a static-only agent:\n got: %q\nwant: %q", desc, want)
+	}
+}
+
+// annotatedTool is a runnable tool carrying MCP annotations.
+type annotatedTool struct {
+	runnableTool
+	ann *gomcp.ToolAnnotations
+}
+
+func (a annotatedTool) MCPAnnotations() *gomcp.ToolAnnotations { return a.ann }
+
+func TestDeferredToolForwardsAnnotations(t *testing.T) {
+	yes := true
+	ann := &gomcp.ToolAnnotations{DestructiveHint: &yes}
+	inner := annotatedTool{runnableTool: echoTool(t, "wipe", "Wipes").(runnableTool), ann: ann}
+	var wrapped mcpcfg.AnnotatedTool = &deferredTool{inner: inner, set: &deferredSet{}}
+	if got := wrapped.MCPAnnotations(); got != ann {
+		t.Fatalf("annotations = %+v, want the inner tool's", got)
+	}
+	plain := &deferredTool{inner: echoTool(t, "echo", "Echo").(runnableTool), set: &deferredSet{}}
+	if got := plain.MCPAnnotations(); got != nil {
+		t.Fatalf("plain tool annotations = %+v, want nil", got)
 	}
 }

@@ -34,7 +34,6 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/adk/v2/tool"
-	"google.golang.org/adk/v2/tool/mcptoolset"
 
 	"github.com/blouargant/omnis/internal/configedit"
 	"github.com/blouargant/omnis/internal/deps"
@@ -229,11 +228,7 @@ func buildToolset(s Server) (tool.Toolset, error) {
 	if err != nil {
 		return nil, err
 	}
-	ts, err := mcptoolset.New(mcptoolset.Config{Transport: transport})
-	if err != nil {
-		return nil, fmt.Errorf("mcp server %q: %w", s.Name, err)
-	}
-	return ts, nil
+	return newServerToolset(s.Name, nil, transport), nil
 }
 
 // buildTransport constructs the underlying MCP transport for one
