@@ -616,6 +616,9 @@ func runTurn(ctx context.Context, cfg Config, prompt string, showTrace bool, sta
 		return text.String(), nil
 	}
 
+	// Tag the run with the user-facing session id (tools key per-session files on it).
+	ctx = events.WithRootSession(ctx, cfg.SessionID)
+
 	// No manager → single-runner path (back-compat for examples).
 	if cfg.Manager == nil {
 		seq := cfg.Runner.Run(ctx, cfg.UserID, cfg.SessionID,

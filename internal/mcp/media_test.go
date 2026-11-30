@@ -1,0 +1,127 @@
+package mcp
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/blouargant/omnis/core/events"
+	"github.com/blouargant/omnis/core/toolmedia"
+	"github.com/blouargant/omnis/internal/paths"
+)
+
+func runMediaTool(t *testing.T, ctx ctxOnly, content []mcp.Content, structured any) map[string]any {
+	t.Helper()
+	srv := newTestServer(nil)
+	mcp.AddTool(srv, &mcp.Tool{Name: "m"},
+		func(context.Context, *mcp.CallToolRequest, emptyIn) (*mcp.CallToolResult, any, error) {
+			return &mcp.CallToolResult{Content: content, StructuredContent: structured}, nil, nil
+		})
+	ts, _ := toolsetFor(t, srv)
+	tools, err := ts.Tools(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := findTool(t, tools, "m").Run(ctx, map[string]any{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+func TestRunStoresImageAndReturnsRef(t *testing.T) {
+	ctx := testCtx(t)
+	data := []byte("\x89PNGdata")
+	res := runMediaTool(t, ctx, []mcp.Content{&mcp.ImageContent{MIMEType: "image/png", Data: data}}, nil)
+	path := filepath.Join(paths.UploadsDir(), "sess-1", "mcp-media", "call-1-1.png")
+	got, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(got, data) {
+		t.Fatalf("file: %v %q", err, got)
+	}
+	refs := toolmedia.Refs(res)
+	want := toolmedia.MediaRef{Kind: "image", MIME: "image/png", File: "call-1-1.png", Path: path, Bytes: int64(len(data)), Index: 1}
+	if len(refs) != 1 || refs[0] != want {
+		t.Fatalf("refs = %+v", refs)
+	}
+	if res["output"] != "[image 1: image/png, 8 bytes, saved to "+path+"]" {
+		t.Fatalf("output = %q", res["output"])
+	}
+}
+
+func TestRunUsesRootSession(t *testing.T) {
+	ctx := testCtx(t)
+	ctx.ctx = events.WithRootSession(ctx.ctx, "root-9")
+	res := runMediaTool(t, ctx, []mcp.Content{&mcp.ImageContent{MIMEType: "image/gif", Data: []byte("g")}}, nil)
+	if p := toolmedia.Refs(res)[0].Path; !strings.Contains(p, filepath.Join("root-9", "mcp-media")) {
+		t.Fatalf("path = %s", p)
+	}
+}
+
+func TestRunAudioRef(t *testing.T) {
+	res := runMediaTool(t, testCtx(t), []mcp.Content{&mcp.AudioContent{MIMEType: "audio/mpeg", Data: []byte("abc")}}, nil)
+	refs := toolmedia.Refs(res)
+	if len(refs) != 1 || refs[0].Kind != "audio" || refs[0].File != "call-1-1.mp3" {
+		t.Fatalf("refs = %+v", refs)
+	}
+	if !strings.HasPrefix(res["output"].(string), "[audio 1: audio/mpeg, 3 bytes, saved to ") {
+		t.Fatalf("output = %q", res["output"])
+	}
+}
+
+func TestRunEmbeddedImageBlob(t *testing.T) {
+	res := runMediaTool(t, testCtx(t), []mcp.Content{&mcp.EmbeddedResource{
+		Resource: &mcp.ResourceContents{URI: "file:///a.webp", MIMEType: "image/webp", Blob: []byte("w")}}}, nil)
+	refs := toolmedia.Refs(res)
+	if len(refs) != 1 || refs[0].Kind != "image" || refs[0].File != "call-1-1.webp" {
+		t.Fatalf("refs = %+v", refs)
+	}
+	// A non-media blob keeps today's text.
+	res = runMediaTool(t, testCtx(t), []mcp.Content{&mcp.EmbeddedResource{
+		Resource: &mcp.ResourceContents{URI: "file:///a.zip", MIMEType: "application/zip", Blob: []byte("z")}}}, nil)
+	if toolmedia.Refs(res) != nil || !strings.Contains(res["output"].(string), "size=1 bytes") {
+		t.Fatalf("res = %+v", res)
+	}
+}
+
+// The in-process transport caps a frame below the media cap, so the cap is
+// exercised on the renderer Run uses.
+func TestRunOverCapNotStored(t *testing.T) {
+	testCtx(t) // sets OMNIS_HOME
+	store := newMediaStore("sess-1", "call-1")
+	out := formatMCPContent([]mcp.Content{&mcp.ImageContent{MIMEType: "image/png", Data: make([]byte, MaxMediaBytes+1)}}, store)
+	if len(store.refs) != 0 {
+		t.Fatal("over-cap media must have no ref")
+	}
+	if out != "[image 1: not kept, 20.0 MB > 20 MB]" {
+		t.Fatalf("output = %q", out)
+	}
+	if _, err := os.Stat(store.dir); err == nil {
+		t.Fatal("directory created for nothing")
+	}
+}
+
+func TestRunKeepsMediaWithStructuredContent(t *testing.T) {
+	res := runMediaTool(t, testCtx(t), []mcp.Content{&mcp.ImageContent{MIMEType: "image/png", Data: []byte("p")}},
+		map[string]any{"n": 1})
+	if len(toolmedia.Refs(res)) != 1 {
+		t.Fatalf("media lost: %+v", res)
+	}
+	if _, ok := res["output"].(map[string]any); !ok {
+		t.Fatalf("output = %#v", res["output"])
+	}
+}
+
+func TestMediaFileNameSanitised(t *testing.T) {
+	ctx := testCtx(t)
+	ctx.callID = "a/../b"
+	res := runMediaTool(t, ctx, []mcp.Content{&mcp.ImageContent{MIMEType: "image/png", Data: []byte("p")}}, nil)
+	ref := toolmedia.Refs(res)[0]
+	if strings.ContainsAny(ref.File, `/\`) || filepath.Dir(ref.Path) != filepath.Join(paths.UploadsDir(), "sess-1", "mcp-media") {
+		t.Fatalf("ref = %+v", ref)
+	}
+}

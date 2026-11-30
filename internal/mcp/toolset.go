@@ -4,8 +4,8 @@
 // reconnect-and-retry on a closed connection, paginated tools/list, tool
 // conversion, text rendering of a call result) and adds what it dropped: the
 // tool annotations (readOnlyHint, destructiveHint, …) stay reachable through
-// AnnotatedTool. Image and audio blocks render as one text line each here;
-// storing them is a later step.
+// AnnotatedTool. Image and audio blocks are stored as session files
+// and referenced from the result (see media.go).
 //
 // Left out on purpose (omnis does not use them): confirmation, the metadata
 // provider, tool-name prefixes and the tracking headers.
@@ -29,6 +29,8 @@ import (
 	"google.golang.org/genai"
 
 	"github.com/blouargant/omnis/core/adk"
+	"github.com/blouargant/omnis/core/events"
+	"github.com/blouargant/omnis/core/toolmedia"
 )
 
 // AnnotatedTool is a tool carrying the annotations its MCP server declared.
@@ -282,21 +284,37 @@ func (t *mcpTool) Run(ctx adk.ToolContext, args any) (map[string]any, error) {
 	}
 	if res.IsError {
 		msg := "Tool execution failed."
-		if details := formatMCPContent(res.Content); details != "" {
+		if details := formatMCPContent(res.Content, nil); details != "" {
 			msg += " Details: " + details
 		}
 		return nil, errors.New(msg)
 	}
+	store := newMediaStore(mediaSessionID(ctx), ctx.FunctionCallID())
+	text := formatMCPContent(res.Content, store)
+	out := map[string]any{"output": text}
 	if res.StructuredContent != nil {
-		return map[string]any{"output": res.StructuredContent}, nil
+		out["output"] = res.StructuredContent
 	}
-	return map[string]any{"output": formatMCPContent(res.Content)}, nil
+	if len(store.refs) > 0 {
+		out[toolmedia.Key] = store.refs
+	}
+	return out, nil
+}
+
+// mediaSessionID is the user-facing session of the call: the root session
+// planted by the surface (a sub-agent's own session id is ephemeral), else
+// the tool context's.
+func mediaSessionID(ctx adk.ToolContext) string {
+	if id := events.RootSessionFromContext(ctx); id != "" {
+		return id
+	}
+	return ctx.SessionID()
 }
 
 // formatMCPContent renders content blocks as text, in order. Plain text
 // blocks are joined as is; any other block is put on its own line. Text,
 // embedded resources and resource links render as ADK's mcptoolset did.
-func formatMCPContent(contents []mcp.Content) string {
+func formatMCPContent(contents []mcp.Content, store *mediaStore) string {
 	type block struct {
 		text  string
 		plain bool
@@ -315,7 +333,17 @@ func formatMCPContent(contents []mcp.Content) string {
 				b.text, b.plain = c.Text, true
 			}
 		case *mcp.EmbeddedResource:
-			b.text = formatEmbeddedResource(c)
+			if kind, data, mt, ok := embeddedMedia(c); ok {
+				if kind == "image" {
+					images++
+					b.text = mediaText(store, kind, images, mt, data)
+				} else {
+					audios++
+					b.text = mediaText(store, kind, audios, mt, data)
+				}
+			} else {
+				b.text = formatEmbeddedResource(c)
+			}
 		case *mcp.ResourceLink:
 			b.text = formatResourceLink(c)
 		case *mcp.ImageContent:
@@ -323,14 +351,14 @@ func formatMCPContent(contents []mcp.Content) string {
 			if c == nil {
 				b.text = fmt.Sprintf("[image %d: unavailable]", images)
 			} else {
-				b.text = formatMediaLine("image", images, c.MIMEType, len(c.Data))
+				b.text = mediaText(store, "image", images, c.MIMEType, c.Data)
 			}
 		case *mcp.AudioContent:
 			audios++
 			if c == nil {
 				b.text = fmt.Sprintf("[audio %d: unavailable]", audios)
 			} else {
-				b.text = formatMediaLine("audio", audios, c.MIMEType, len(c.Data))
+				b.text = mediaText(store, "audio", audios, c.MIMEType, c.Data)
 			}
 		default:
 			b.text = "[MCP content: unsupported]"
@@ -353,6 +381,30 @@ func formatMCPContent(contents []mcp.Content) string {
 		prev = b
 	}
 	return out.String()
+}
+
+// mediaText stores the block when a store is given, else renders the plain
+// stand-in line.
+func mediaText(store *mediaStore, kind string, n int, mimeType string, data []byte) string {
+	if store == nil {
+		return formatMediaLine(kind, n, mimeType, len(data))
+	}
+	return store.save(kind, n, mimeType, data)
+}
+
+// embeddedMedia reports an embedded resource whose blob is an image or audio.
+func embeddedMedia(c *mcp.EmbeddedResource) (kind string, data []byte, mimeType string, ok bool) {
+	if c == nil || c.Resource == nil || len(c.Resource.Blob) == 0 || c.Resource.Text != "" {
+		return "", nil, "", false
+	}
+	mt := c.Resource.MIMEType
+	switch {
+	case strings.HasPrefix(mt, "image/"):
+		return "image", c.Resource.Blob, mt, true
+	case strings.HasPrefix(mt, "audio/"):
+		return "audio", c.Resource.Blob, mt, true
+	}
+	return "", nil, "", false
 }
 
 // formatMediaLine is the one-line stand-in for an image or audio block:

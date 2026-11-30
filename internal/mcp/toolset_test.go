@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -16,14 +17,20 @@ import (
 	"google.golang.org/adk/v2/tool"
 
 	"github.com/blouargant/omnis/core/adk"
+	"github.com/blouargant/omnis/internal/paths"
 )
 
 // ctxOnly is a tool/readonly context backed by a plain context; any other
 // method panics (the toolset only uses it as a context.Context).
 type ctxOnly struct {
 	adk.ToolContext
-	ctx context.Context
+	ctx    context.Context
+	sid    string
+	callID string
 }
+
+func (c ctxOnly) SessionID() string      { return c.sid }
+func (c ctxOnly) FunctionCallID() string { return c.callID }
 
 func (c ctxOnly) Deadline() (time.Time, bool) { return c.ctx.Deadline() }
 func (c ctxOnly) Done() <-chan struct{}       { return c.ctx.Done() }
@@ -34,7 +41,8 @@ func testCtx(t *testing.T) ctxOnly {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	t.Cleanup(cancel)
-	return ctxOnly{ctx: ctx}
+	t.Setenv("OMNIS_HOME", t.TempDir())
+	return ctxOnly{ctx: ctx, sid: "sess-1", callID: "call-1"}
 }
 
 // memTransport connects to srv over a fresh in-memory pair on every Connect,
@@ -198,11 +206,12 @@ func TestRunTextAndStructured(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	dir := filepath.Join(paths.UploadsDir(), "sess-1", "mcp-media")
 	want := strings.Join([]string{
 		"hello world",
-		"[image 1: image/png, 182 KB]",
-		"[audio 1: audio/wav, 10 bytes]",
-		"[image 2: image/jpeg, 1.5 MB]",
+		"[image 1: image/png, 182 KB, saved to " + filepath.Join(dir, "call-1-1.png") + "]",
+		"[audio 1: audio/wav, 10 bytes, saved to " + filepath.Join(dir, "call-1-1.wav") + "]",
+		"[image 2: image/jpeg, 1.5 MB, saved to " + filepath.Join(dir, "call-1-2.jpg") + "]",
 		`[MCP resource link: uri="file:///a.txt", name="a"]`,
 		`[MCP embedded resource: uri="file:///b.txt", mimeType="text/plain"]`,
 		"body",
