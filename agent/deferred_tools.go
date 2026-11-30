@@ -215,8 +215,12 @@ func newToolSearchTool(set *deferredSet, group *mcpDeferral) tool.Tool {
 		catalog += l
 	}
 	desc := "Loads tools that are not declared by default to keep requests small. " +
-		"Search by keywords or exact names; the matching tools become available for the rest of the session and you call them directly afterwards. " +
-		"A query made only of a server name lists that server's deferred tools without loading them."
+		"Search by keywords or exact names; the matching tools become available for the rest of the session and you call them directly afterwards."
+	// The server-name sentence only applies when MCP servers may be deferred;
+	// an agent with static deferred tools only keeps its former description.
+	if len(serverLines) > 0 {
+		desc += " A query made only of a server name lists that server's deferred tools without loading them."
+	}
 	if len(names) > 0 {
 		desc += " " + catalog
 	} else if catalog != "" {

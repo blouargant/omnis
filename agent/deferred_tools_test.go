@@ -160,3 +160,26 @@ func TestSearchDeferredRanksNamesFirst(t *testing.T) {
 }
 
 var _ runnableTool = (*deferredTool)(nil)
+
+// An agent whose deferred tools are all static (no MCP server, like the
+// shipped coder) must keep the tool_search description it had before MCP
+// tools could be deferred: the MCP sentences change its prompt for nothing.
+func TestToolSearchDescriptionUnchangedWithoutMCP(t *testing.T) {
+	tools := applyDeferredTools([]string{"lsp_*"}, []tool.Tool{
+		echoTool(t, "Read", "read a file"),
+		echoTool(t, "lsp_rename", "rename a symbol"),
+		echoTool(t, "lsp_hover", "type information"),
+	}, nil)
+	var desc string
+	for _, tl := range tools {
+		if tl.Name() == toolSearchName {
+			desc = tl.Description()
+		}
+	}
+	want := "Loads tools that are not declared by default to keep requests small. " +
+		"Search by keywords or exact names; the matching tools become available for the rest of the session and you call them directly afterwards. " +
+		"Deferred tools: lsp_hover, lsp_rename."
+	if desc != want {
+		t.Fatalf("description changed for a static-only agent:\n got: %q\nwant: %q", desc, want)
+	}
+}
