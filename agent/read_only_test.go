@@ -13,8 +13,6 @@ import (
 	"github.com/blouargant/omnis/core/adk"
 )
 
-func (f fakeToolCtx) Value(any) any { return nil }
-
 func toolsByName(ts []tool.Tool) map[string]tool.Tool {
 	m := map[string]tool.Tool{}
 	for _, t := range ts {

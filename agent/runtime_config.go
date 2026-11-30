@@ -261,6 +261,11 @@ type runtimeConfigFile struct {
 	// axis; both 0 makes turns unbounded (the pre-budget behaviour).
 	// Overridable by OMNIS_TURN_MAX_TOOL_CALLS / OMNIS_TURN_MAX_TOKENS.
 	TurnBudget *turnBudgetFile `json:"turn_budget,omitempty"`
+	// MCPDeferredBudget is the token budget above which MCP tools are loaded
+	// on demand. Absent -> 10000; 0 disables automatic deferral (only
+	// `deferred: true` servers are then deferred); negative -> 0.
+	// Overridable by OMNIS_MCP_DEFERRED_BUDGET.
+	MCPDeferredBudget *int `json:"mcp_deferred_budget,omitempty"`
 	// Lessons is the fleet-wide agent-lessons switch. Absent ⇒ off.
 	// OMNIS_LESSONS (when set) overrides it.
 	Lessons *lessonsFile `json:"lessons,omitempty"`
@@ -465,6 +470,10 @@ type RuntimeSettings struct {
 	// the user is asked whether to continue; an unlimited value (both axes zero)
 	// disables the gate entirely. See internal/budget and agent/budget_plugin.go.
 	TurnBudget budget.Limits
+	// MCPDeferredBudget is the resolved token budget for eagerly declared MCP
+	// tools. 0 disables automatic deferral: only servers declared
+	// `deferred: true` are then deferred. See defaultMCPDeferredBudget.
+	MCPDeferredBudget int
 	// LessonsEnabled is the resolved fleet-wide agent-lessons switch:
 	// OMNIS_LESSONS (when set) > agents.json lessons.enabled > off.
 	LessonsEnabled bool
@@ -1427,6 +1436,7 @@ func ResolveRuntimeSettings(opts Options) (RuntimeSettings, error) {
 		Providers:             map[string]RuntimeProviderConfig{},
 		Models:                map[string]RuntimeModelConfig{},
 		Agents:                defaultAgents(),
+		MCPDeferredBudget:     defaultMCPDeferredBudget,
 		TurnBudget: budget.Limits{
 			MaxToolCalls: budget.DefaultMaxToolCalls,
 			MaxTokens:    budget.DefaultMaxTokens,
@@ -1495,6 +1505,9 @@ func ResolveRuntimeSettings(opts Options) (RuntimeSettings, error) {
 	// cap tokens but not tool calls (or vice-versa) by pinning the other to 0.
 	if l := cfg.Lessons; l != nil && l.Enabled != nil {
 		out.LessonsEnabled = *l.Enabled
+	}
+	if cfg.MCPDeferredBudget != nil {
+		out.MCPDeferredBudget = max(*cfg.MCPDeferredBudget, 0)
 	}
 	if tb := cfg.TurnBudget; tb != nil {
 		if tb.MaxToolCalls != nil {
@@ -1566,6 +1579,13 @@ func ResolveRuntimeSettings(opts Options) (RuntimeSettings, error) {
 	// "no ceiling on this axis" — setting both to 0 restores unbounded turns.
 	if on, ok := lessonsEnvSwitch(); ok {
 		out.LessonsEnabled = on
+	}
+	if raw := strings.TrimSpace(os.Getenv("OMNIS_MCP_DEFERRED_BUDGET")); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil {
+			out.MCPDeferredBudget = max(v, 0)
+		} else {
+			log.Printf("agent: ignoring OMNIS_MCP_DEFERRED_BUDGET=%q: not an integer", raw)
+		}
 	}
 	if v, err := strconv.Atoi(strings.TrimSpace(os.Getenv("OMNIS_TURN_MAX_TOOL_CALLS"))); err == nil && v >= 0 {
 		out.TurnBudget.MaxToolCalls = v
@@ -1855,3 +1875,7 @@ func firstNonEmpty(values ...string) string {
 	}
 	return ""
 }
+
+// defaultMCPDeferredBudget is the default token budget for eagerly declared
+// MCP tool declarations; beyond it tools are loaded on demand.
+const defaultMCPDeferredBudget = 10000

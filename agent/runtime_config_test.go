@@ -896,3 +896,45 @@ func TestRemovedAgentsNoticeIsLoggedOnceAndDeduplicated(t *testing.T) {
 		t.Fatalf("notice = %q, want each name once and sorted: [curator reflector]", notices[0])
 	}
 }
+
+func TestMCPDeferredBudget(t *testing.T) {
+	resolve := func(t *testing.T, extra string, env string) (int, string) {
+		t.Helper()
+		dir := t.TempDir()
+		setupAgentsRegistry(t, dir, []AgentEntry{{Name: "leader", ModelRef: "default"}})
+		path := filepath.Join(dir, "agent.json")
+		mustWrite(t, path, []byte(`{"agents": ["leader"]`+extra+`}`))
+		mustWrite(t, filepath.Join(dir, "models.json"), []byte(`{
+  "providers": {"compat": {"kind": "openai_compat", "base_url": "http://x"}},
+  "models": {"default": {"provider_ref": "compat", "model": "m"}}
+}`))
+		t.Setenv("OMNIS_MCP_DEFERRED_BUDGET", env)
+		var buf bytes.Buffer
+		log.SetOutput(&buf)
+		defer log.SetOutput(os.Stderr)
+		rt, err := ResolveRuntimeSettings(Options{ConfigPath: path, ConfigPathStrict: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rt.MCPDeferredBudget, buf.String()
+	}
+	if got, _ := resolve(t, "", ""); got != 10000 {
+		t.Fatalf("default = %d", got)
+	}
+	if got, _ := resolve(t, `, "mcp_deferred_budget": 0`, ""); got != 0 {
+		t.Fatalf("zero = %d", got)
+	}
+	if got, _ := resolve(t, `, "mcp_deferred_budget": 3000`, ""); got != 3000 {
+		t.Fatalf("file = %d", got)
+	}
+	if got, _ := resolve(t, `, "mcp_deferred_budget": -5`, ""); got != 0 {
+		t.Fatalf("negative = %d", got)
+	}
+	if got, _ := resolve(t, `, "mcp_deferred_budget": 3000`, "7000"); got != 7000 {
+		t.Fatalf("env = %d", got)
+	}
+	got, logs := resolve(t, `, "mcp_deferred_budget": 3000`, "abc")
+	if got != 3000 || !strings.Contains(logs, "OMNIS_MCP_DEFERRED_BUDGET") {
+		t.Fatalf("bad env: got %d, logs %q", got, logs)
+	}
+}

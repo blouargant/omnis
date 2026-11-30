@@ -157,7 +157,7 @@ func buildSubAgentsFromConfigs(
 		instr = extraInstr + instr
 		subTools = applyToolDescriptions(runtime, cfg, subTools)
 		subTools = applyReadOnly(cfg, subTools, subToolsets)
-		subTools = applyDeferredTools(cfg.DeferredTools, subTools)
+		subTools = applyDeferredTools(cfg.DeferredTools, subTools, subToolsets)
 
 		// Nested delegation: this agent's OWN team, mounted with the same agenttool
 		// mechanism a squad root uses, one level down. This is what lets an expensive

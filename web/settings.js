@@ -1026,6 +1026,10 @@ const BASE_PATH = window.BASE_PATH || "";
         if (Array.isArray(s.args) && s.args.length) out.args = s.args;
         if (s.env && Object.keys(s.env).length) out.env = s.env;
       }
+      // Tri-state: absent = automatic, true/false = forced.
+      if (typeof s.deferred === "boolean") out.deferred = s.deferred;
+      if (s.read_only === true) out.read_only = true;
+      if (Array.isArray(s.requires) && s.requires.length) out.requires = s.requires;
       cleanServers[name] = out;
     });
     const cleanInputs = Array.isArray(v.inputs) ? v.inputs.map(inp => {
@@ -5816,6 +5820,27 @@ const BASE_PATH = window.BASE_PATH || "";
         renderTransportSection();
       });
       generalGrid.appendChild(typeField);
+      // Load tools: Auto removes the key (the agent's token budget decides),
+      // the two others force it. Mutates the server object in place.
+      const deferredField = document.createElement("div");
+      deferredField.className = "model-field";
+      deferredField.innerHTML = `
+        <label class="model-field-label model-field-label--title">${escHtml(tr("set.mcp.deferred"))}</label>
+        <select class="model-field-input">
+          <option value="auto">${escHtml(tr("set.mcp.deferredAuto"))}</option>
+          <option value="on">${escHtml(tr("set.mcp.deferredOn"))}</option>
+          <option value="off">${escHtml(tr("set.mcp.deferredOff"))}</option>
+        </select>
+      `;
+      deferredField.setAttribute("data-tip", tr("set.mcp.deferredHint"));
+      const deferredSel = deferredField.querySelector("select");
+      deferredSel.value = s.deferred === true ? "on" : s.deferred === false ? "off" : "auto";
+      deferredSel.addEventListener("change", () => {
+        if (deferredSel.value === "auto") delete s.deferred;
+        else s.deferred = deferredSel.value === "on";
+        markFormDirty("mcp");
+      });
+      generalGrid.appendChild(deferredField);
       general.appendChild(generalGrid);
       body.appendChild(general);
 

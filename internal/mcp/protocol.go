@@ -32,3 +32,15 @@ func BuildLoaderProtocol(serverNames []string) string {
 	}
 	return strings.Replace(loaderProtocolTemplate, "{{servers}}", strings.Join(serverNames, ", "), 1)
 }
+
+// DeferredLoaderNote is the one-line addendum telling an agent that some
+// tools of the given MCP servers may be loaded on demand (a server under the
+// budget stays fully declared, so the note must not claim they all are).
+// Empty when none may be.
+func DeferredLoaderNote(servers []string) string {
+	if len(servers) == 0 {
+		return ""
+	}
+	return "Some tools of these MCP servers may be loaded on demand: " + strings.Join(servers, ", ") +
+		". If a tool you need from them is not in your tool list, call tool_search with a keyword or the server name.\n"
+}

@@ -179,3 +179,55 @@ func TestServerListIsSortedByName(t *testing.T) {
 		t.Fatalf("ServerList order = %+v, want alpha mu zeta", got)
 	}
 }
+
+func TestServerDeferredParses(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "mcp.json")
+	content := `{"servers":{"a":{"command":"x","deferred":true},"b":{"command":"x","deferred":false},"c":{"command":"x"}}}`
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b, c := cfg.Servers["a"], cfg.Servers["b"], cfg.Servers["c"]
+	if a.Deferred == nil || !*a.Deferred {
+		t.Fatalf("a.Deferred = %v, want true", a.Deferred)
+	}
+	if b.Deferred == nil || *b.Deferred {
+		t.Fatalf("b.Deferred = %v, want false", b.Deferred)
+	}
+	if c.Deferred != nil {
+		t.Fatalf("c.Deferred = %v, want nil", c.Deferred)
+	}
+}
+
+func TestConfigKeyIncludesDeferred(t *testing.T) {
+	t.Parallel()
+	yes := true
+	no := false
+	base := Server{Command: "x"}
+	def := Server{Command: "x", Deferred: &yes}
+	off := Server{Command: "x", Deferred: &no}
+	if configKey(base) == configKey(def) {
+		t.Fatal("nil and true deferred share a key")
+	}
+	if configKey(def) == configKey(off) {
+		t.Fatal("true and false deferred share a key")
+	}
+	if configKey(base) != configKey(Server{Command: "x"}) {
+		t.Fatal("nil/nil keys differ")
+	}
+}
+
+func TestDeferredLoaderNote(t *testing.T) {
+	if got := DeferredLoaderNote(nil); got != "" {
+		t.Fatalf("none: want empty, got %q", got)
+	}
+	got := DeferredLoaderNote([]string{"a", "b"})
+	want := "Some tools of these MCP servers may be loaded on demand: a, b. If a tool you need from them is not in your tool list, call tool_search with a keyword or the server name.\n"
+	if got != want {
+		t.Fatalf("note = %q, want %q", got, want)
+	}
+}

@@ -256,7 +256,7 @@ func toolsForAgentConfig(ctx context.Context, cfg RuntimeAgentConfig, runtime Ru
 	agentTools = append(agentTools, webSearchTools...)
 	toolsets := []tool.Toolset{}
 	hasRegistries, hasSettings := false, false
-	var mountedMCPNames []string
+	var mountedMCPNames, mayDeferMCP []string
 	for _, key := range keys {
 		switch key {
 		case "fs":
@@ -264,6 +264,7 @@ func toolsForAgentConfig(ctx context.Context, cfg RuntimeAgentConfig, runtime Ru
 		case "mcp":
 			// Explicit opt-in: only the servers named in cfg.MCPServers
 			// (matched case-insensitively against handle Name) are mounted.
+			var mounted []*mcpcfg.Handle
 			for _, h := range filterMCPHandles(resolvedMCPHandles, cfg.MCPServers) {
 				// A read-only agent only gets servers the operator declared
 				// read_only in mcp_config.json (see agent/read_only.go).
@@ -271,9 +272,11 @@ func toolsForAgentConfig(ctx context.Context, cfg RuntimeAgentConfig, runtime Ru
 					log.Printf("agent %q is read_only: MCP server %q is not mounted (declare \"read_only\": true on it in mcp_config.json if its tools change nothing)", cfg.Name, h.Name)
 					continue
 				}
-				toolsets = append(toolsets, h.Toolset)
+				mounted = append(mounted, h)
 				mountedMCPNames = append(mountedMCPNames, h.Name)
 			}
+			toolsets = append(toolsets, mcpToolsets(mounted, runtime.MCPDeferredBudget)...)
+			mayDeferMCP = mcpMayDeferNames(mounted, runtime.MCPDeferredBudget)
 		case "Skill":
 			if resolvedSkillTS != nil {
 				runtime.reach.add("skills.rules", cfg.Name)
@@ -418,6 +421,9 @@ func toolsForAgentConfig(ctx context.Context, cfg RuntimeAgentConfig, runtime Ru
 	}
 	if p := mcpcfg.BuildLoaderProtocol(mountedMCPNames); p != "" {
 		instructionParts = append(instructionParts, p)
+		if n := mcpcfg.DeferredLoaderNote(mayDeferMCP); n != "" {
+			instructionParts = append(instructionParts, n)
+		}
 	}
 
 	// Mount remote A2A peers selected by cfg.A2AAgents. The config file is
