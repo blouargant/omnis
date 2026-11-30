@@ -346,9 +346,9 @@ type lazyTransport struct {
 	inputs   []Input
 	resolver *InputResolver
 
-	once sync.Once
-	real mcp.Transport
-	err  error
+	once     sync.Once
+	resolved Server
+	err      error
 }
 
 func newLazyTransport(s Server, inputs []Input, r *InputResolver) *lazyTransport {
@@ -370,12 +370,18 @@ func (l *lazyTransport) Connect(ctx context.Context) (mcp.Connection, error) {
 			l.err = err
 			return
 		}
-		l.real, l.err = buildTransport(resolved)
+		l.resolved = resolved
 	})
 	if l.err != nil {
 		return nil, l.err
 	}
-	return l.real.Connect(ctx)
+	// Resolution and the dependency gate ran once; only the transport (and,
+	// for stdio, the process) is rebuilt on each connect.
+	real, err := buildTransport(l.resolved)
+	if err != nil {
+		return nil, err
+	}
+	return real.Connect(ctx)
 }
 
 // ensureServerDeps enforces a server's declared `requires:` before its first
