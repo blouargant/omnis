@@ -20,6 +20,10 @@ const (
 	// maxModelImageBase64 bounds the base64 length of an image sent to a
 	// model (4.5 MiB).
 	maxModelImageBase64 = 4718592
+	// maxModelImagePixels bounds the declared size of an image we agree to
+	// decode (64 Mpx), so a tiny file claiming huge dimensions cannot make
+	// the decoder allocate gigabytes.
+	maxModelImagePixels = 64_000_000
 
 	noteFormat   = "not sent to the model (format)"
 	noteTooLarge = "not sent to the model (too large)"
@@ -46,6 +50,10 @@ func modelImage(path, mime string) (data []byte, outMIME string, note string, er
 	if format != "gif" && cfg.Width <= maxModelImageDim && cfg.Height <= maxModelImageDim &&
 		base64.StdEncoding.EncodedLen(len(raw)) <= maxModelImageBase64 {
 		return raw, "image/" + format, "", nil
+	}
+
+	if int64(cfg.Width)*int64(cfg.Height) > maxModelImagePixels {
+		return nil, "", noteTooLarge, nil
 	}
 
 	for _, c := range []struct{ ext, mime string }{{"png", "image/png"}, {"jpg", "image/jpeg"}} {
@@ -143,8 +151,13 @@ func writeFileAtomic(path string, data []byte) error {
 func scaleToFit(img image.Image, max int) image.Image {
 	b := img.Bounds()
 	w, h := b.Dx(), b.Dy()
-	src := image.NewRGBA(image.Rect(0, 0, w, h))
-	draw.Draw(src, src.Bounds(), img, b.Min, draw.Src)
+	var src *image.RGBA
+	if rgba, ok := img.(*image.RGBA); ok {
+		src = rgba.SubImage(b).(*image.RGBA) // shares Pix; Pix[0] is the (Min) pixel
+	} else {
+		src = image.NewRGBA(image.Rect(0, 0, w, h))
+		draw.Draw(src, src.Bounds(), img, b.Min, draw.Src)
+	}
 	if w <= max && h <= max {
 		return src
 	}

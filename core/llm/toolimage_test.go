@@ -3,6 +3,8 @@ package llm
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/binary"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/gif"
@@ -134,5 +136,26 @@ func TestModelImageNoisyPNGFallsBackToJPEG(t *testing.T) {
 	}
 	if _, err := jpeg.Decode(bytes.NewReader(data)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestModelImageRefusesHugeDeclaredSize(t *testing.T) {
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 1, 1))); err != nil {
+		t.Fatal(err)
+	}
+	b := buf.Bytes()
+	binary.BigEndian.PutUint32(b[16:], 40000)
+	binary.BigEndian.PutUint32(b[20:], 40000)
+	binary.BigEndian.PutUint32(b[29:], crc32.ChecksumIEEE(b[12:29]))
+	p := filepath.Join(t.TempDir(), "huge.png")
+	os.WriteFile(p, b, 0o644)
+	start := time.Now()
+	data, _, note, err := modelImage(p, "image/png")
+	if err != nil || len(data) != 0 || note != "not sent to the model (too large)" {
+		t.Fatalf("data=%d note=%q err=%v", len(data), note, err)
+	}
+	if time.Since(start) > 2*time.Second {
+		t.Fatal("too slow: image was probably decoded")
 	}
 }
