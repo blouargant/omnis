@@ -13,9 +13,10 @@ type AutoVerdict struct {
 }
 
 // AutoJudge decides whether a call that would otherwise prompt may run in auto
-// mode. why is the gate's or hook's reason for wanting confirmation. An error
-// means "could not judge".
-type AutoJudge func(tc adk.ToolContext, toolName string, args map[string]any, cwd, why string) (AutoVerdict, error)
+// mode. why is the gate's or hook's reason for wanting confirmation; ann is the
+// tool's MCP annotations (nil when it has none), shown to the judge as the
+// server's unverified claims. An error means "could not judge".
+type AutoJudge func(tc adk.ToolContext, toolName string, args map[string]any, cwd, why string, ann *ToolAnnotations) (AutoVerdict, error)
 
 // AutoBlockMessage is the tool output returned when auto mode blocks a call.
 func AutoBlockMessage(tool, reason string) string {

@@ -238,10 +238,14 @@ func hookToolCallbacks(engine *hooks.Reloader, reg *askuser.Registry, state *hoo
 				return map[string]any{
 					"output": fmt.Sprintf(hookBlockPrefix+" %s: "+hookDontAskMarker+": the hook asked for confirmation", t.Name()),
 				}, nil
+			case mode == permissions.ModeAuto && perm.Judge != nil && permissions.IsDestructive(permissions.AnnotationsOf(t)):
+				// A tool its server declares destructive is never left to the
+				// judge: fall through to the user's card (refused below when
+				// nobody can answer).
 			case mode == permissions.ModeAuto && perm.Judge != nil && (nonInteractive() || !perm.Modes.AutoEscalated(sid)):
 				// Same counters as the gate's auto path, so hook and gate
 				// verdicts escalate to the user together.
-				if v, jerr := perm.Judge(tc, t.Name(), args, cwd, reason); jerr == nil {
+				if v, jerr := perm.Judge(tc, t.Name(), args, cwd, reason, permissions.AnnotationsOf(t)); jerr == nil {
 					if v.Allow {
 						perm.Modes.AutoAllowed(sid)
 						state.RecordOutcome(sid, t.Name(), false)

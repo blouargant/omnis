@@ -40,9 +40,9 @@ func newModeFixture(t *testing.T, cfgJSON string, judge AutoJudge) *modeFixture 
 	f.judged = &n
 	var j AutoJudge
 	if judge != nil {
-		j = func(tc adk.ToolContext, tool string, args map[string]any, cwd, why string) (AutoVerdict, error) {
+		j = func(tc adk.ToolContext, tool string, args map[string]any, cwd, why string, ann *ToolAnnotations) (AutoVerdict, error) {
 			n++
-			return judge(tc, tool, args, cwd, why)
+			return judge(tc, tool, args, cwd, why, ann)
 		}
 	}
 	g, err := NewGate(PluginConfig{Source: src, Asker: f.asker, Modes: f.modes, AutoJudge: j,
@@ -98,7 +98,7 @@ func TestGatePlanIgnoresToolGrant(t *testing.T) {
 }
 
 func TestGateAutoAllow(t *testing.T) {
-	f := newModeFixture(t, `{"permissions":{}}`, func(adk.ToolContext, string, map[string]any, string, string) (AutoVerdict, error) {
+	f := newModeFixture(t, `{"permissions":{}}`, func(adk.ToolContext, string, map[string]any, string, string, *ToolAnnotations) (AutoVerdict, error) {
 		return AutoVerdict{Allow: true}, nil
 	})
 	f.modes.Set("s", ModeAuto)
@@ -107,7 +107,7 @@ func TestGateAutoAllow(t *testing.T) {
 	}
 }
 
-func blockJudge(adk.ToolContext, string, map[string]any, string, string) (AutoVerdict, error) {
+func blockJudge(adk.ToolContext, string, map[string]any, string, string, *ToolAnnotations) (AutoVerdict, error) {
 	return AutoVerdict{Reason: "deletes outside the workdir"}, nil
 }
 
@@ -121,7 +121,7 @@ func TestGateAutoBlock(t *testing.T) {
 }
 
 func TestGateAutoErrorAsks(t *testing.T) {
-	f := newModeFixture(t, `{"permissions":{}}`, func(adk.ToolContext, string, map[string]any, string, string) (AutoVerdict, error) {
+	f := newModeFixture(t, `{"permissions":{}}`, func(adk.ToolContext, string, map[string]any, string, string, *ToolAnnotations) (AutoVerdict, error) {
 		return AutoVerdict{}, errors.New("boom")
 	})
 	f.modes.Set("s", ModeAuto)
@@ -184,7 +184,7 @@ func TestGateClearanceBeforeJudge(t *testing.T) {
 	cl := NewClearances()
 	judged := 0
 	g, _ := NewGate(PluginConfig{Source: src, Asker: &scriptAsker{}, Modes: modes, Clearances: cl,
-		AutoJudge: func(adk.ToolContext, string, map[string]any, string, string) (AutoVerdict, error) {
+		AutoJudge: func(adk.ToolContext, string, map[string]any, string, string, *ToolAnnotations) (AutoVerdict, error) {
 			judged++
 			return AutoVerdict{}, nil
 		}})
