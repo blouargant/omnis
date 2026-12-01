@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -27,8 +28,12 @@ import (
 
 // AppTurnPrefix heads a message an app sends for the user ("[App
 // <server>/<tool>] …"), so the turn is recognised as not the user's own words
-// (memory provenance, the auto-mode judge).
+// (memory provenance, the auto-mode judge). Matched with appTurnRE, which
+// requires the server/tool pair: a user typing "[App store] …" keeps their
+// words.
 const AppTurnPrefix = "[App "
+
+var appTurnRE = regexp.MustCompile(`^\[App [^/\]\s]+/[^\]\s]+\] `)
 
 // appToolName is the tool name an app call is checked and hooked under — the
 // one an agent's call of the same MCP tool carries.
@@ -50,16 +55,14 @@ func SetSessionSquadResolver(f func(sessionID string) string) {
 	sessionSquadResolver.Store(&f)
 }
 
-// appSquad is the squad instance whose gate decides a session's app calls:
-// the generation the session is pinned to (never pins), else the current one.
+// appSquad is the squad instance whose gate decides a session's app calls,
+// from the generation the session is pinned to (never pins). An unpinned
+// session — archived, deleted or unknown — has none: its apps may not call.
 func (m *Manager) appSquad(sessionID string) *SquadInstance {
 	if m == nil {
 		return nil
 	}
 	inst := m.Peek(sessionID)
-	if inst == nil {
-		inst = m.Current()
-	}
 	if inst == nil {
 		return nil
 	}
@@ -109,7 +112,10 @@ func (m *Manager) CheckAppToolCall(ctx context.Context, sessionID, server, tool 
 		return false, "no session"
 	}
 	sq := m.appSquad(sessionID)
-	if sq == nil || sq.PermGate == nil {
+	if sq == nil {
+		return false, "session not active"
+	}
+	if sq.PermGate == nil {
 		return false, "this session has no agent squad to check the call against"
 	}
 	if args == nil {
@@ -119,7 +125,7 @@ func (m *Manager) CheckAppToolCall(ctx context.Context, sessionID, server, tool 
 	cwd := fstools.CwdFor(ctx, sessionID)
 	reg := m.askRegistry()
 
-	ok, cleared, why := m.runAppPreHooks(ctx, sessionID, server, name, args, cwd, reg)
+	ok, cleared, why := m.runAppPreHooks(ctx, sq.PermGate, sessionID, server, tool, args, cwd, reg)
 	if !ok {
 		return false, why
 	}
@@ -139,7 +145,13 @@ func (m *Manager) CheckAppToolCall(ctx context.Context, sessionID, server, tool 
 // runAppPreHooks runs the PreToolUse hooks for an app call. ok=false refuses
 // the call (reason says why); cleared reports a hook allow or an approved
 // escalation, which skips only the gate's default ask.
-func (m *Manager) runAppPreHooks(ctx context.Context, sid, server, name string, args map[string]any, cwd string, reg *askuser.Registry) (ok, cleared bool, reason string) {
+//
+// The attempt/consecutive counters are kept under "app:<server>/<tool>", apart
+// from an agent's calls of the same tool, so a page's refused retries never
+// push an agent's hook escalation (the hook input still names the MCP tool).
+func (m *Manager) runAppPreHooks(ctx context.Context, gate *permissions.Gate, sid, server, tool string, args map[string]any, cwd string, reg *askuser.Registry) (ok, cleared bool, reason string) {
+	name := appToolName(server, tool)
+	counterKey := appCacheKey(server) + "/" + tool
 	engine := m.hooksEngine()
 	if engine == nil {
 		return true, false, ""
@@ -149,7 +161,7 @@ func (m *Manager) runAppPreHooks(ctx context.Context, sid, server, name string, 
 		return true, false, ""
 	}
 	infra := m.infra
-	attempt, consecutive := infra.HookState.Attempt(sid, name, args)
+	attempt, consecutive := infra.HookState.Attempt(sid, counterKey, args)
 	in := hooks.Input{
 		SessionID:    sid,
 		Cwd:          cwd,
@@ -167,28 +179,30 @@ func (m *Manager) runAppPreHooks(ctx context.Context, sid, server, name string, 
 		if why == "" {
 			why = "a PreToolUse hook asked for confirmation"
 		}
-		switch infra.PermModes.Effective(sid) {
+		switch gate.EffectiveMode(sid) {
 		case permissions.ModeBypass:
-			infra.HookState.RecordOutcome(sid, name, false)
+			infra.HookState.RecordOutcome(sid, counterKey, false)
 			return true, true, ""
 		case permissions.ModeDontAsk:
-			infra.HookState.RecordOutcome(sid, name, true)
+			infra.HookState.RecordOutcome(sid, counterKey, true)
 			return false, false, fmt.Sprintf(hookBlockPrefix+" %s: "+hookDontAskMarker+": the hook asked for confirmation", name)
 		}
 		// No auto-mode judge here: there is no agent turn to judge.
 		if !canEscalate(reg) {
-			infra.HookState.RecordOutcome(sid, name, true)
+			infra.HookState.RecordOutcome(sid, counterKey, true)
 			return false, false, fmt.Sprintf(hookBlockPrefix+" %s: %s ("+hookUnattendedMarker+", so the escalation is refused)", name, why)
 		}
 		allowed := askHookPermission(ctx, reg, sid, name, why)
-		infra.HookState.RecordOutcome(sid, name, !allowed)
+		// The user answered a card: auto mode's block counters start over.
+		infra.PermModes.ResetAuto(sid)
+		infra.HookState.RecordOutcome(sid, counterKey, !allowed)
 		if !allowed {
 			return false, false, fmt.Sprintf(hookBlockPrefix+" %s: %s "+hookDeclinedSuffix, name, why)
 		}
 		return true, true, ""
 	}
 
-	infra.HookState.RecordOutcome(sid, name, out.Blocked())
+	infra.HookState.RecordOutcome(sid, counterKey, out.Blocked())
 	if out.Blocked() {
 		why := out.Reason
 		if why == "" {
@@ -199,9 +213,12 @@ func (m *Manager) runAppPreHooks(ctx context.Context, sid, server, name string, 
 	return true, out.Decision == hooks.DecisionAllow, ""
 }
 
-// RunAppPostHooks runs the PostToolUse hooks after an app's tool call. Their
-// outcome is not fed back to the page.
-func (m *Manager) RunAppPostHooks(ctx context.Context, sessionID, server, tool string, args map[string]any, result map[string]any) {
+// RunAppPostHooks runs the PostToolUse hooks after an app's tool call and
+// reports a hook block. On the agent path a block appends its reason to the
+// tool output; here the caller (the app RPC route) must instead return an
+// error result to the View — isError with "[BLOCKED BY HOOK] <reason>" — and
+// not the raw result.
+func (m *Manager) RunAppPostHooks(ctx context.Context, sessionID, server, tool string, args map[string]any, result map[string]any) (blocked bool, reason string) {
 	engine := m.hooksEngine()
 	if engine == nil {
 		return
@@ -209,10 +226,10 @@ func (m *Manager) RunAppPostHooks(ctx context.Context, sessionID, server, tool s
 	name := appToolName(server, tool)
 	cfg := engine.Snapshot()
 	if len(cfg.Match(hooks.PostToolUse, name)) == 0 {
-		return
+		return false, ""
 	}
 	cwd := fstools.CwdFor(ctx, sessionID)
-	cfg.Run(ctx, hooks.PostToolUse, name, hooks.Input{
+	out := cfg.Run(ctx, hooks.PostToolUse, name, hooks.Input{
 		SessionID:    sessionID,
 		Cwd:          cwd,
 		ToolName:     name,
@@ -220,6 +237,14 @@ func (m *Manager) RunAppPostHooks(ctx context.Context, sessionID, server, tool s
 		ToolResponse: result,
 		AgentName:    appCacheKey(server),
 	}, cwd, hookDefaultTimeout)
+	if !out.Blocked() {
+		return false, ""
+	}
+	reason = out.Reason
+	if reason == "" {
+		reason = "blocked by PostToolUse hook"
+	}
+	return true, reason
 }
 
 // appContextMaxBytes caps one app's model context.

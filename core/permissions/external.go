@@ -49,10 +49,7 @@ func (g *Gate) CheckExternal(ctx context.Context, sessionID, cacheKey, toolName 
 	}
 	input := flattenArgs(args)
 	snap := g.cfg.Source.Snapshot()
-	mode := snap.Permissions.DefaultMode
-	if g.cfg.Modes != nil {
-		mode = g.cfg.Modes.EffectiveWith(sessionID, mode)
-	}
+	mode := g.modeFor(snap, sessionID)
 	v := snap.CheckArgsVerdictMode(toolName, args, cwd, mode)
 	if v.Decision == DecisionDeny {
 		return false, v.Reason
@@ -85,7 +82,11 @@ func (g *Gate) CheckExternal(ctx context.Context, sessionID, cacheKey, toolName 
 	if ask == nil {
 		return false, "nobody can confirm this call"
 	}
-	switch ask(input, askReason) {
+	outcome := ask(input, askReason)
+	// The user answered a card: auto mode's block counters start over, as
+	// after an agent's card.
+	g.cfg.Modes.ResetAuto(sessionID)
+	switch outcome {
 	case OutcomeAllowOnce:
 		g.cache.add(sessionID, probeKey)
 		return true, "allowed once by the user"
@@ -112,4 +113,21 @@ func (g *Gate) persist(toolName, input, cwd string) {
 	if g.cfg.OnPersist != nil {
 		g.cfg.OnPersist()
 	}
+}
+
+// EffectiveMode is the session's permission mode as this gate decides it: the
+// session's override, else the gate's live snapshot's defaultMode.
+func (g *Gate) EffectiveMode(sessionID string) Mode {
+	if g == nil || g.cfg.Source == nil {
+		return ModeDefault
+	}
+	return g.modeFor(g.cfg.Source.Snapshot(), sessionID)
+}
+
+func (g *Gate) modeFor(snap *Config, sessionID string) Mode {
+	mode := snap.Permissions.DefaultMode
+	if g.cfg.Modes != nil {
+		mode = g.cfg.Modes.EffectiveWith(sessionID, mode)
+	}
+	return mode
 }

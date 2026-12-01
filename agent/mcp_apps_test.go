@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -26,7 +27,7 @@ type appFixture struct {
 	infra  *Infrastructure
 	gate   *permissions.Gate
 	modes  *permissions.ModeStore
-	judged int
+	judged atomic.Int32
 
 	mu     sync.Mutex
 	asked  []askuser.Question
@@ -66,7 +67,7 @@ func newAppFixture(t *testing.T, perms string) *appFixture {
 		Modes:       f.modes,
 		SessionFunc: realSessionID,
 		AutoJudge: func(adk.ToolContext, string, map[string]any, string, string, *permissions.ToolAnnotations) (permissions.AutoVerdict, error) {
-			f.judged++
+			f.judged.Add(1)
 			return permissions.AutoVerdict{Allow: true}, nil
 		},
 	})
@@ -84,6 +85,9 @@ func newAppFixture(t *testing.T, perms string) *appFixture {
 		DefaultSquadName: {Name: DefaultSquadName, PermGate: gate, PermSource: gate.Source},
 	}}
 	f.m = NewManager(f.infra, inst)
+	// Live sessions are pinned; an unpinned one is archived/deleted/unknown.
+	f.m.Pin("s1")
+	f.m.Pin("s2")
 	return f
 }
 
@@ -151,8 +155,8 @@ func TestAppCallAutoAsks(t *testing.T) {
 	if ok, _ := f.m.CheckAppToolCall(context.Background(), "s1", "srv", "t", nil); ok {
 		t.Fatal("denied card must refuse")
 	}
-	if f.judged != 0 {
-		t.Fatalf("auto judge called %d times for an app call", f.judged)
+	if n := f.judged.Load(); n != 0 {
+		t.Fatalf("auto judge called %d times for an app call", n)
 	}
 	if n := len(f.questions()); n != 1 {
 		t.Fatalf("auto must ask the user, got %d cards", n)
@@ -344,5 +348,124 @@ func TestAppPrefixIsInjected(t *testing.T) {
 	}
 	if !strings.Contains(injected, "[App srv/t]") {
 		t.Fatalf("app message not filed as injected: %q", injected)
+	}
+}
+
+// writeHook installs a single hook command for event/matcher on the fixture.
+func writeHook(t *testing.T, f *appFixture, event, matcher, command string) {
+	t.Helper()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "hooks.json")
+	cfg := map[string]any{"hooks": map[string]any{event: []any{map[string]any{
+		"matcher": matcher,
+		"hooks":   []any{map[string]any{"type": "command", "command": command}},
+	}}}}
+	data, _ := json.Marshal(cfg)
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := hooks.NewReloader(path, nil)
+	if err := r.Refresh(); err != nil {
+		t.Fatal(err)
+	}
+	f.infra.hooks.reloader = r
+}
+
+func hookDecision(d string) string {
+	return `echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"` + d + `","permissionDecisionReason":"hook says ` + d + `"}}'`
+}
+
+func TestAppCallUnpinnedSessionRefused(t *testing.T) {
+	setNotDestructive(t, false)
+	f := newAppFixture(t, `{"permissions":{"allow":["mcp__srv__t"]}}`)
+	ok, reason := f.m.CheckAppToolCall(context.Background(), "gone", "srv", "t", nil)
+	if ok || reason != "session not active" {
+		t.Fatalf("unpinned session: ok=%v reason=%q", ok, reason)
+	}
+}
+
+func TestAppCallHookAllowClearsDefaultAsk(t *testing.T) {
+	setNotDestructive(t, false)
+	f := newAppFixture(t, `{"permissions":{}}`)
+	writeHook(t, f, "PreToolUse", "mcp__srv__t", hookDecision("allow"))
+	if ok, r := f.m.CheckAppToolCall(context.Background(), "s1", "srv", "t", nil); !ok {
+		t.Fatalf("hook allow should clear the default ask: %q", r)
+	}
+	if n := len(f.questions()); n != 0 {
+		t.Fatalf("hook allow showed %d cards", n)
+	}
+}
+
+func TestAppCallHookAskFollowsMode(t *testing.T) {
+	setNotDestructive(t, false)
+	f := newAppFixture(t, `{"permissions":{"allow":["mcp__srv__t"]}}`)
+	writeHook(t, f, "PreToolUse", "mcp__srv__t", hookDecision("ask"))
+	f.modes.Set("s1", permissions.ModeBypass)
+	if ok, r := f.m.CheckAppToolCall(context.Background(), "s1", "srv", "t", nil); !ok {
+		t.Fatalf("hook ask in bypass must allow: %q", r)
+	}
+	f.modes.Set("s2", permissions.ModeDontAsk)
+	if ok, _ := f.m.CheckAppToolCall(context.Background(), "s2", "srv", "t", nil); ok {
+		t.Fatal("hook ask in dontAsk must refuse")
+	}
+	if n := len(f.questions()); n != 0 {
+		t.Fatalf("no card expected, got %d", n)
+	}
+}
+
+func TestAppCallCardResetsAutoCounters(t *testing.T) {
+	setNotDestructive(t, false)
+	f := newAppFixture(t, `{"permissions":{}}`)
+	f.modes.Set("s1", permissions.ModeAuto)
+	for i := 0; i < 3; i++ {
+		f.modes.AutoBlocked("s1")
+	}
+	if !f.modes.AutoEscalated("s1") {
+		t.Fatal("setup: auto should be escalated")
+	}
+	f.answer = choiceOnce
+	if ok, _ := f.m.CheckAppToolCall(context.Background(), "s1", "srv", "t", nil); !ok {
+		t.Fatal("card answer should allow")
+	}
+	if f.modes.AutoEscalated("s1") {
+		t.Fatal("an app card answer must reset the auto counters")
+	}
+}
+
+func TestAppHookCountersSeparateFromAgents(t *testing.T) {
+	setNotDestructive(t, false)
+	f := newAppFixture(t, `{"permissions":{"allow":["mcp__srv__t"]}}`)
+	writeHook(t, f, "PreToolUse", "mcp__srv__t", "exit 2")
+	args := map[string]any{"x": 1}
+	for i := 0; i < 3; i++ {
+		f.m.CheckAppToolCall(context.Background(), "s1", "srv", "t", args)
+	}
+	attempt, consecutive := f.infra.HookState.Attempt("s1", "mcp__srv__t", args)
+	if attempt != 1 || consecutive != 0 {
+		t.Fatalf("app attempts leaked into the agent's counters: attempt=%d consecutive=%d", attempt, consecutive)
+	}
+}
+
+func TestAppPostHooksBlock(t *testing.T) {
+	f := newAppFixture(t, `{"permissions":{}}`)
+	writeHook(t, f, "PostToolUse", "mcp__srv__t", "echo bad result >&2; exit 2")
+	blocked, reason := f.m.RunAppPostHooks(context.Background(), "s1", "srv", "t", nil, map[string]any{"ok": true})
+	if !blocked || !strings.Contains(reason, "bad result") {
+		t.Fatalf("PostToolUse block: blocked=%v reason=%q", blocked, reason)
+	}
+	writeHook(t, f, "PostToolUse", "mcp__srv__t", "exit 0")
+	if blocked, _ := f.m.RunAppPostHooks(context.Background(), "s1", "srv", "t", nil, nil); blocked {
+		t.Fatal("a passing hook must not block")
+	}
+}
+
+func TestAppPrefixNeedsServerAndTool(t *testing.T) {
+	user, _ := splitUserWords([]string{"[App store] is down again", "[App srv/t]no space"}, "")
+	if len(user) != 2 {
+		t.Fatalf("user's own [App …] text taken as injected: %v", user)
+	}
+	_, inj := splitUserWords([]string{"[App my-srv/do_it] hello"}, "")
+	if inj == "" {
+		t.Fatal("well-formed app prefix not filed as injected")
 	}
 }
