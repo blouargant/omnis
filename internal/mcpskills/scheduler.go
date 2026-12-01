@@ -61,15 +61,17 @@ type Scheduler struct {
 	closed  bool
 }
 
-// NewScheduler returns a scheduler reading the configured servers and the
-// owner candidates on every use. now is the clock (time.Now in production).
+// NewScheduler returns a scheduler reading the configured servers (names
+// sharing a cache dir reduced to the first, DistinctServers) and the owner
+// candidates on every use. now is the clock (time.Now in production).
 func NewScheduler(src Source, servers func() []string, owners func() []string, now func() time.Time) *Scheduler {
 	if now == nil {
 		now = time.Now
 	}
 	ctx, cancel := context.WithCancel(context.Background())
+	distinct := func() []string { return DistinctServers(servers()) }
 	return &Scheduler{
-		src: src, servers: servers, owners: owners, now: now,
+		src: src, servers: distinct, owners: owners, now: now,
 		newTicker: func(d time.Duration) (<-chan time.Time, func()) {
 			t := time.NewTicker(d)
 			return t.C, t.Stop

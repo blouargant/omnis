@@ -3,6 +3,7 @@ package agent
 import (
 	"log"
 	"strings"
+	"sync"
 
 	mcpcfg "github.com/blouargant/omnis/internal/mcp"
 	"github.com/blouargant/omnis/internal/mcpskills"
@@ -25,8 +26,8 @@ func agentSkillOptions(cfg RuntimeAgentConfig, keys []string, instruction string
 	}
 	// Read on demand (rate-limited by the toolset): a skill synced after the
 	// agent was built must hide its local copy too.
-	o.HideFunc = func() []string {
-		var out []string
+	hiders := func() map[string]string { // original name → server skill
+		out := map[string]string{}
 		for _, s := range servers {
 			entries, err := mcpskills.Installed(s)
 			if err != nil {
@@ -34,14 +35,34 @@ func agentSkillOptions(cfg RuntimeAgentConfig, keys []string, instruction string
 			}
 			for _, e := range entries {
 				if e.OriginalName != "" {
-					out = append(out, e.OriginalName)
+					if _, ok := out[e.OriginalName]; !ok {
+						out[e.OriginalName] = e.LocalName
+					}
 				}
 			}
 		}
 		return out
 	}
+	o.HideFunc = func() []string {
+		var out []string
+		for n := range hiders() {
+			out = append(out, n)
+		}
+		return out
+	}
+	agentName := cfg.Name
+	o.OnHidden = func(name string) {
+		if _, done := hiddenSkillLogged.LoadOrStore(agentName+"\x00"+name, true); done {
+			return
+		}
+		log.Printf("agent %q: local skill %q hidden by MCP server skill %q", agentName, name, hiders()[name])
+	}
 	return o
 }
+
+// hiddenSkillLogged remembers the (agent, local skill) pairs already logged
+// as hidden by a server skill.
+var hiddenSkillLogged sync.Map
 
 // mountedSkillServers names, in the agent's mcp_servers order, the servers
 // whose skills the agent sees: it has the Skill and mcp groups, the server
@@ -63,9 +84,21 @@ func mountedSkillServers(cfg RuntimeAgentConfig, keys []string) []string {
 		log.Printf("agent %q: MCP server skills not loaded: %v", cfg.Name, err)
 		return nil
 	}
+	configured := mcpcfg.ConfiguredHTTPServers(mc)
+	names := make([]string, 0, len(configured))
+	for _, s := range configured {
+		names = append(names, s.Name)
+	}
+	// Servers sharing a cache dir: only the first (sorted) has skills.
+	distinct := map[string]bool{}
+	for _, n := range mcpskills.DistinctServers(names) {
+		distinct[n] = true
+	}
 	byName := map[string]mcpcfg.Server{}
-	for _, s := range mcpcfg.ConfiguredHTTPServers(mc) {
-		byName[strings.ToLower(s.Name)] = s
+	for _, s := range configured {
+		if distinct[s.Name] {
+			byName[strings.ToLower(s.Name)] = s
+		}
 	}
 	var out []string
 	seen := map[string]bool{}

@@ -29,14 +29,14 @@ type hiddenNames struct {
 	last map[string]bool
 }
 
-func newHidingSkillsFS(base fs.FS, hide []string, fn func() []string) fs.FS {
+func newHidingSkillsFS(base fs.FS, hide []string, fn func() []string, onHidden func(string)) fs.FS {
 	h := &hiddenNames{static: map[string]bool{}, fn: fn}
 	for _, n := range hide {
 		if n = strings.TrimSpace(n); n != "" {
 			h.static[n] = true
 		}
 	}
-	return filteredSkillsFS{base: base, keep: func(n string) bool { return !h.has(n) }}
+	return filteredSkillsFS{base: base, keep: func(n string) bool { return !h.has(n) }, onDrop: onHidden}
 }
 
 func (h *hiddenNames) has(name string) bool {

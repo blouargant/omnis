@@ -6,8 +6,11 @@ package mcpskills
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"log"
 	"path/filepath"
+	"sort"
 	"strings"
+	"sync"
 
 	"github.com/blouargant/omnis/internal/paths"
 )
@@ -59,4 +62,31 @@ func ServerDir(server string) string {
 		s = "_"
 	}
 	return filepath.Join(CacheRoot(), s)
+}
+
+// collisionLogged remembers the skipped server names already logged.
+var collisionLogged sync.Map
+
+// DistinctServers returns names sorted, keeping only the first of the names
+// that share a cache dir (ServerDir): two such servers would share one cache.
+// Each skipped name is logged once per process.
+func DistinctServers(names []string) []string {
+	sorted := append([]string(nil), names...)
+	sort.Strings(sorted)
+	kept := map[string]string{}
+	out := make([]string, 0, len(sorted))
+	for _, n := range sorted {
+		dir := ServerDir(n)
+		if first, ok := kept[dir]; ok {
+			if first != n {
+				if _, dup := collisionLogged.LoadOrStore(n+"\x00"+first, true); !dup {
+					log.Printf("mcpskills: server %q shares the skill cache dir of %q: its skills are not synced", n, first)
+				}
+			}
+			continue
+		}
+		kept[dir] = n
+		out = append(out, n)
+	}
+	return out
 }

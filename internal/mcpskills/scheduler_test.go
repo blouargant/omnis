@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -412,5 +413,27 @@ func TestSchedulerServerNotPooledRetriesNextTick(t *testing.T) {
 	waitIdle(t, s, "forge")
 	if st := s.Status()[0]; st.LastError != "" || st.LastSync.IsZero() {
 		t.Fatalf("status = %+v", st)
+	}
+}
+
+// Two server names that map to the same cache dir would share one cache: the
+// first in sorted order is kept, the others are skipped.
+func TestDistinctServers(t *testing.T) {
+	got := DistinctServers([]string{"forge", "docs", "Forge", "forge!", "for ge"})
+	if want := []string{"Forge", "docs", "for ge"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("DistinctServers = %v, want %v", got, want)
+	}
+}
+
+func TestSchedulerSkipsCollidingServers(t *testing.T) {
+	setHome(t)
+	s, _ := testScheduler(newCountingSource(), []string{"forge", "Forge"}, []string{""}, &fakeClock{t: time.Now()})
+	defer s.Close()
+	st := s.Status()
+	if len(st) != 1 || st[0].Server != "Forge" {
+		t.Fatalf("Status = %+v", st)
+	}
+	if _, err := s.SyncNow(context.Background(), "forge", ""); !errors.Is(err, ErrUnknownServer) {
+		t.Fatalf("SyncNow(skipped) err = %v", err)
 	}
 }

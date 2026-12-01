@@ -1294,7 +1294,17 @@ func loadClaudePlugins(out *RuntimeSettings, cfg runtimeConfigFile, modelsCfg mo
 	for k, v := range modelsCfg.ClaudeModelMap {
 		modelMap[strings.ToLower(strings.TrimSpace(k))] = strings.ToLower(strings.TrimSpace(v))
 	}
-	cat := newPluginCatalog(plugins, func(n string) bool { return !disabled[n] }, modelMap, out.Models, pluginMCPServers(cfg))
+	mcpByPlugin := pluginMCPServers(cfg)
+	discovered := map[string]bool{}
+	for _, p := range plugins {
+		discovered[strings.ToLower(p.Name)] = true
+	}
+	for plugin := range cfg.PluginMCPServers {
+		if k := strings.ToLower(strings.TrimSpace(plugin)); !discovered[k] {
+			log.Printf("claude plugins: plugin_mcp_servers names plugin %q, which was not discovered; ignored", k)
+		}
+	}
+	cat := newPluginCatalog(plugins, func(n string) bool { return !disabled[n] }, modelMap, out.Models, mcpByPlugin)
 
 	taken := map[string]bool{}
 	for _, a := range out.Agents {

@@ -1,11 +1,14 @@
 package agent
 
 import (
+	"bytes"
 	"context"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 
 	"google.golang.org/adk/v2/model"
@@ -160,4 +163,37 @@ func TestPermissionScanIgnoresMCPSkillCache(t *testing.T) {
 
 func startsWithDotDot(rel string) bool {
 	return len(rel) >= 3 && rel[:3] == ".."+string(filepath.Separator)
+}
+
+// Two configured servers whose names share a cache dir: only the first in
+// sorted order gives its skills.
+func TestMountedSkillServersSkipsCollidingNames(t *testing.T) {
+	layer := mcpSkillsLayer(t)
+	if err := os.WriteFile(filepath.Join(layer, "mcp_config.json"), []byte(`{"servers": {
+		"aiforge": {"type": "http", "url": "https://forge.example/mcp"},
+		"AI_forge": {"type": "http", "url": "https://other.example/mcp"},
+		"ai-forge": {"type": "http", "url": "https://third.example/mcp"}
+	}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg := RuntimeAgentConfig{Name: "x", Tools: []string{"mcp", "Skill"}, MCPServers: []string{"ai-forge", "AI_forge"}}
+	if got, want := mountedSkillServers(cfg, cfg.Tools), []string{"AI_forge"}; !slices.Equal(got, want) {
+		t.Fatalf("mounted = %v, want %v", got, want)
+	}
+}
+
+// A local skill hidden by a server skill's original name is logged once per
+// (agent, name), however many requests list the skills.
+func TestHiddenLocalSkillLoggedOnce(t *testing.T) {
+	mcpSkillsLayer(t)
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	cfg := RuntimeAgentConfig{Name: "hide-log-agent", Tools: []string{"mcp", "Skill"}, MCPServers: []string{"aiforge"}}
+	agentListedSkills(t, cfg)
+	agentListedSkills(t, cfg)
+	line := `agent "hide-log-agent": local skill "iaparc" hidden by MCP server skill "aiforge-iaparc"`
+	if n := strings.Count(buf.String(), line); n != 1 {
+		t.Fatalf("log count = %d, log:\n%s", n, buf.String())
+	}
 }

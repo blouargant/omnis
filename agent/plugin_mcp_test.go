@@ -147,3 +147,21 @@ func TestPluginNoteMentionsMCPTools(t *testing.T) {
 		t.Error("an unmapped plugin agent's instruction must not carry the sentence")
 	}
 }
+
+// A plugin_mcp_servers key naming no discovered plugin (a typo) is logged,
+// never a failed config.
+func TestPluginMCPServersUnknownPluginLogged(t *testing.T) {
+	sys, _ := pluginResolveEnv(t, `{"agents": ["leader"], "router_squad": "none",
+		"plugin_mcp_servers": {"dmeo": ["aiforge"], "demo": ["aiforge"]}}`, "")
+	logs := captureLog(t)
+	writeAiforgeMCP(t, sys)
+	if _, err := ResolveRuntimeSettings(Options{}); err != nil {
+		t.Fatalf("an unknown plugin must never fail the config: %v", err)
+	}
+	if !strings.Contains(logs.String(), `plugin_mcp_servers names plugin "dmeo"`) {
+		t.Errorf("the unknown plugin must be logged, got:\n%s", logs.String())
+	}
+	if strings.Contains(logs.String(), `names plugin "demo"`) {
+		t.Errorf("a discovered plugin must not be logged:\n%s", logs.String())
+	}
+}

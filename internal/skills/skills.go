@@ -69,6 +69,9 @@ type ToolsetOptions struct {
 	// synced after the toolset was built); read at most every
 	// hideCacheTTL. Nil = none.
 	HideFunc func() []string
+	// OnHidden is called with the name of each local skill Hide or HideFunc
+	// keeps out of a skill listing (on every listing: the caller dedups).
+	OnHidden func(name string)
 }
 
 // ToolsetFor builds the skill toolset of one agent. skillNames filters the
@@ -111,7 +114,7 @@ func newSkillSource(skillNames []string, o ToolsetOptions) (resilientSource, fun
 		local = newFilteredSkillsFS(local, skillNames)
 	}
 	if len(o.Hide) != 0 || o.HideFunc != nil {
-		local = newHidingSkillsFS(local, o.Hide, o.HideFunc)
+		local = newHidingSkillsFS(local, o.Hide, o.HideFunc, o.OnHidden)
 	}
 	fsys := local
 	fromExtra := func(string) bool { return false }
@@ -227,6 +230,11 @@ func (r resilientSource) LoadResource(ctx context.Context, name, resourcePath st
 	if !ok {
 		return nil, fmt.Errorf("%w: %q must be a relative path inside the skill directory", skill.ErrInvalidResourcePath, resourcePath)
 	}
+	if hasDotSegment(rel) {
+		// Dot-files (a server skill's .mcp-skill.json sidecar) are not
+		// resources.
+		return nil, fmt.Errorf("%w: %q", skill.ErrResourceNotFound, rel)
+	}
 	f, err := r.fsys.Open(path.Join(name, rel))
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -241,8 +249,20 @@ func (r resilientSource) LoadResource(ctx context.Context, name, resourcePath st
 	return f, nil
 }
 
+// hasDotSegment reports whether a clean relative path has a component
+// starting with '.'.
+func hasDotSegment(rel string) bool {
+	for _, seg := range strings.Split(rel, "/") {
+		if strings.HasPrefix(seg, ".") {
+			return true
+		}
+	}
+	return false
+}
+
 // ListResources lists every file of the skill under subpath ("" or "." = the
-// whole skill), relative to the skill root, excluding SKILL.md itself.
+// whole skill), relative to the skill root, excluding SKILL.md itself and
+// dot-files.
 func (r resilientSource) ListResources(ctx context.Context, name, subpath string) ([]string, error) {
 	if err := r.validSkillDir(ctx, name); err != nil {
 		return nil, err
@@ -252,6 +272,9 @@ func (r resilientSource) ListResources(ctx context.Context, name, subpath string
 		rel, ok := cleanResourcePath(subpath)
 		if !ok {
 			return nil, fmt.Errorf("%w: %q must be a relative path inside the skill directory", skill.ErrInvalidResourcePath, subpath)
+		}
+		if hasDotSegment(rel) {
+			return nil, fmt.Errorf("%w: %q", skill.ErrResourceNotFound, rel)
 		}
 		start = rel
 	}
@@ -269,6 +292,12 @@ func (r resilientSource) ListResources(ctx context.Context, name, subpath string
 	err = fs.WalkDir(skillFS, start, func(p string, d fs.DirEntry, werr error) error {
 		if werr != nil {
 			return werr
+		}
+		if p != start && strings.HasPrefix(d.Name(), ".") {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil // dot-files are not resources
 		}
 		if !d.IsDir() && p != "SKILL.md" {
 			out = append(out, p)
@@ -289,6 +318,8 @@ func (r resilientSource) ListResources(ctx context.Context, name, subpath string
 type filteredSkillsFS struct {
 	base fs.FS
 	keep func(name string) bool
+	// onDrop, when set, is told each root entry keep refuses.
+	onDrop func(name string)
 }
 
 func newFilteredSkillsFS(base fs.FS, skillNames []string) fs.FS {
@@ -305,7 +336,7 @@ func newFilteredSkillsFS(base fs.FS, skillNames []string) fs.FS {
 func (f filteredSkillsFS) Open(name string) (fs.File, error) {
 	clean := path.Clean(name)
 	if clean == "." {
-		return &filteredRootDir{base: f.base, keep: f.keep}, nil
+		return &filteredRootDir{base: f.base, keep: f.keep, onDrop: f.onDrop}, nil
 	}
 	// Only allow access inside a permitted top-level directory.
 	top := clean
@@ -322,6 +353,7 @@ func (f filteredSkillsFS) Open(name string) (fs.File, error) {
 type filteredRootDir struct {
 	base    fs.FS
 	keep    func(name string) bool
+	onDrop  func(name string)
 	entries []fs.DirEntry
 	pos     int
 	loaded  bool
@@ -337,8 +369,13 @@ func (d *filteredRootDir) ReadDir(n int) ([]fs.DirEntry, error) {
 	if !d.loaded {
 		all, _ := fs.ReadDir(d.base, ".")
 		for _, e := range all {
-			if e.IsDir() && d.keep(e.Name()) {
+			if !e.IsDir() {
+				continue
+			}
+			if d.keep(e.Name()) {
 				d.entries = append(d.entries, e)
+			} else if d.onDrop != nil {
+				d.onDrop(e.Name())
 			}
 		}
 		d.loaded = true
