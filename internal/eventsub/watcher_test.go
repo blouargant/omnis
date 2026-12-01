@@ -844,3 +844,39 @@ func TestDeliveredBatchPersistsLastEventAtWithSameCursor(t *testing.T) {
 	waitFor(t, func() bool { return len(r.d.delivered()) == 1 })
 	waitFor(t, func() bool { st, _ := r.stored(t, sub.ID); return !st.LastEventAt.IsZero() })
 }
+
+// Edit changes a subscription's fields and restarts its loop with them, so a
+// later persist of the loop never writes the old copy back.
+func TestEditRestartsLoopWithNewFields(t *testing.T) {
+	r := newRig(t, func(i int, req mcp.PollRequest) (mcp.PollResult, error) {
+		if i == 0 {
+			return mcp.PollResult{Cursor: strp("c1")}, nil
+		}
+		return mcp.PollResult{Cursor: strp("c2"), Events: []mcp.Event{ev("e1", "job_run", "done")}}, nil
+	}, nil)
+	s := baseSub(KindStanding)
+	s.Cursor = strp("c0")
+	s.Instructions = "old"
+	added, err := r.w.Add(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.p.next(t) // first loop poll (no events)
+	r.clk.waitTimers(t, 1)
+	got, err := r.w.Edit("alice", added.ID, func(x *Subscription) { x.Instructions = "new" })
+	if err != nil || got.Instructions != "new" {
+		t.Fatalf("Edit = %+v, %v", got, err)
+	}
+	r.p.next(t) // the restarted loop polls at once
+	waitFor(t, func() bool { return len(r.d.delivered()) == 1 })
+	if b := r.d.delivered()[0]; b.Sub.Instructions != "new" {
+		t.Fatalf("delivered with %q", b.Sub.Instructions)
+	}
+	waitFor(t, func() bool { st, _ := r.stored(t, added.ID); return st.Cursor != nil && *st.Cursor == "c2" })
+	if st, _ := r.stored(t, added.ID); st.Instructions != "new" {
+		t.Fatalf("stored instructions %q", st.Instructions)
+	}
+	if _, err := r.w.Edit("alice", "nope", func(*Subscription) {}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown id: %v", err)
+	}
+}

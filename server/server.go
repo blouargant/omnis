@@ -21,6 +21,7 @@ import (
 	"github.com/blouargant/omnis/internal/askuser"
 	"github.com/blouargant/omnis/internal/budget"
 	"github.com/blouargant/omnis/internal/compress"
+	"github.com/blouargant/omnis/internal/eventsub"
 	goalpkg "github.com/blouargant/omnis/internal/goal"
 	"github.com/blouargant/omnis/internal/hooks"
 	mcpcfg "github.com/blouargant/omnis/internal/mcp"
@@ -110,6 +111,11 @@ type serverDeps struct {
 	// the infrastructure). Backs the /api/schedules routes; its fire callback
 	// (scheduleFire) is started once from main.go.
 	Scheduler *scheduler.Scheduler
+	// Events runs the MCP event subscriptions (process-wide, also on the
+	// infrastructure for the agent tools); EventSource is the MCP pool it
+	// polls. Nil ⇒ the event-subscription routes answer 503.
+	Events      *eventsub.Watcher
+	EventSource eventSource
 	// PushEvents broadcasts push notifications to open /events SSE connections.
 	PushEvents *sessionPushBroadcaster
 	// rootCtx is the server's root context; used to scope watcher goroutines.
@@ -786,6 +792,9 @@ func newEngine(d serverDeps) *gin.Engine {
 		if d.Scheduler != nil {
 			d.Scheduler.RemoveLoopsForSession(id)
 		}
+		if d.Events != nil {
+			d.Events.RemoveForSession(ownerOfSession(d, id), id)
+		}
 		if d.PushMgr != nil {
 			d.PushMgr.Stop(id)
 		}
@@ -975,6 +984,11 @@ func newEngine(d serverDeps) *gin.Engine {
 	auth.POST("/sessions/:id/recap", handleRecap(d))
 	// Scheduled prompts: /loop (in-memory, session-bound) and /schedule (durable
 	// routines). See server/scheduler.go.
+	// MCP event subscriptions (standing, owner-scoped). See server/events.go.
+	auth.GET("/event-subscriptions", handleListEventSubscriptions(d))
+	auth.POST("/event-subscriptions", handleCreateEventSubscription(d))
+	auth.PATCH("/event-subscriptions/:id", handleUpdateEventSubscription(d))
+	auth.DELETE("/event-subscriptions/:id", handleDeleteEventSubscription(d))
 	auth.GET("/schedules", handleListSchedules(d))
 	auth.POST("/schedules", handleCreateSchedule(d))
 	auth.PATCH("/schedules/:id", handleUpdateSchedule(d))
@@ -1079,6 +1093,7 @@ func newEngine(d serverDeps) *gin.Engine {
 	registerMCPRoutes(auth.Group("/mcp"))
 	// Per-user MCP OAuth: list, sign in ahead of time, sign out.
 	auth.GET("/mcp/oauth", handleOAuthList(d))
+	auth.GET("/mcp/:server/events", handleListServerEvents(d))
 	auth.POST("/mcp/oauth/:server/start", handleOAuthStartAhead(d))
 	auth.DELETE("/mcp/oauth/:server", handleOAuthSignOut(d))
 	registerA2ARoutes(auth.Group("/a2a"))

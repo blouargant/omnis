@@ -134,9 +134,14 @@ func fenced(label, text string) string {
 // not write: a cross-session message (server/mailbox_push.go), a spawned
 // session's result (server/spawn.go formatSpawnResultNotice) and background
 // task notifications (internal/bg FormatNotification), an inbound A2A call
-// (A2ATurnPrefix). Earlier such turns are
-// in the recorded history as user-role messages; they are not the user.
-var injectedPrefixes = []string{"[mailbox]", "[Spawned session ", "[Background ", "[Monitor ", A2ATurnPrefix}
+// (A2ATurnPrefix), an MCP event delivery (EventTurnPrefix). Earlier such
+// turns are in the recorded history as user-role messages; they are not the
+// user.
+var injectedPrefixes = []string{"[mailbox]", "[Spawned session ", "[Background ", "[Monitor ", A2ATurnPrefix, EventTurnPrefix}
+
+// EventTurnPrefix heads the text of a turn delivering MCP events
+// (server/events.go eventPrompt).
+const EventTurnPrefix = "[Event] "
 
 // A2ATurnPrefix heads the text of an inbound A2A turn (server/a2a_server.go),
 // so the turn is recognised as not the user's once it is in the history.

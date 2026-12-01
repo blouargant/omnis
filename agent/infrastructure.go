@@ -20,6 +20,7 @@ import (
 	"github.com/blouargant/omnis/internal/binpath"
 	"github.com/blouargant/omnis/internal/budget"
 	"github.com/blouargant/omnis/internal/configedit"
+	"github.com/blouargant/omnis/internal/eventsub"
 	"github.com/blouargant/omnis/internal/goal"
 	"github.com/blouargant/omnis/internal/hooks"
 	"github.com/blouargant/omnis/internal/hookstate"
@@ -125,6 +126,11 @@ type Infrastructure struct {
 	// handles at build time and releases them when Close is called, so a
 	// hot-reload that only changes one server doesn't restart the others.
 	MCPPool *mcpcfg.Pool
+
+	// Events is the process-wide MCP event-subscription watcher. Set by the
+	// server after BuildInfrastructure (nil on CLI/TUI, which mount no event
+	// subscriptions); its tools read it at call time.
+	Events *eventsub.Watcher
 
 	// SignIns holds the pending per-user MCP OAuth sign-ins (asked on
 	// AskUserRegistry). The server's start/callback routes resolve them; a

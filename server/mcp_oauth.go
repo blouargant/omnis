@@ -298,6 +298,10 @@ func (d serverDeps) afterSignIn(server, owner string) {
 
 // notifyAuthChanged sends mcp_auth_changed to owner's browsers.
 func (d serverDeps) notifyAuthChanged(server, owner, state string) {
+	// A sign-in wakes the owner's event subscriptions waiting for it.
+	if state == mcpcfg.OAuthConnected && d.Events != nil {
+		d.Events.Resume(owner, server)
+	}
 	if d.PushEvents == nil {
 		return
 	}

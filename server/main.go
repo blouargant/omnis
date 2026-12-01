@@ -526,6 +526,10 @@ func run() error {
 		mcp.SetOAuthRootResolver(userRoot)
 		defer mcp.SetOAuthRootResolver(nil)
 	}
+	// MCP event subscriptions: one process-wide watcher polling the owners'
+	// subscriptions (resumed from their stores) and delivering events as turns.
+	startEventWatcher(&deps, infra.MCPPool, loadEventStores(cookie != nil))
+	defer deps.Events.Close()
 	// Tell the web UI when an agent tool writes a collection memory.
 	defer installMemoryChangeHook(deps)()
 

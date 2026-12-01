@@ -183,7 +183,7 @@ func installMemoryChangeHook(d serverDeps) func() {
 // loops, spawned tasks and durable-question resumes keep write access.
 func memoryReadOnlyFor(kind string) bool {
 	switch kind {
-	case "mailbox", "a2a", "spawn_result", "background":
+	case "mailbox", "a2a", "spawn_result", "background", "event":
 		return true
 	}
 	return false
@@ -197,7 +197,7 @@ func memoryReadOnlyFor(kind string) bool {
 // durable-question resumes keep their cards.
 func signInDisabledFor(kind string) bool {
 	switch kind {
-	case "mailbox", "background", "spawn_result", "schedule", "loop", "a2a":
+	case "mailbox", "background", "spawn_result", "schedule", "loop", "a2a", "event":
 		return true
 	}
 	return false

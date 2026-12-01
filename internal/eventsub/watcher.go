@@ -305,6 +305,40 @@ func (w *Watcher) setPausedLocked(owner, id string, paused bool) (removed bool, 
 	return false, nil
 }
 
+// Edit applies f to a subscription of owner (its ID, Owner and Kind are kept)
+// and restarts its loop, if it has one, with the new fields: the running loop
+// holds its own copy and would otherwise write the old one back.
+func (w *Watcher) Edit(owner, id string, f func(*Subscription)) (Subscription, error) {
+	w.mu.Lock()
+	if w.closed {
+		w.mu.Unlock()
+		return Subscription{}, errClosed
+	}
+	st := w.storeFor(owner)
+	s, ok, err := st.Get(id)
+	if err == nil && !ok {
+		err = ErrNotFound
+	}
+	if err != nil {
+		w.mu.Unlock()
+		return Subscription{}, err
+	}
+	keepID, keepOwner, keepKind := s.ID, s.Owner, s.Kind
+	f(&s)
+	s.ID, s.Owner, s.Kind = keepID, keepOwner, keepKind
+	if err := st.Put(s); err != nil {
+		w.mu.Unlock()
+		return Subscription{}, err
+	}
+	if w.loops[loopKey(owner, id)] != nil {
+		w.stopLoopLocked(owner, id)
+		w.startLoopLocked(s, 0)
+	}
+	w.mu.Unlock()
+	w.changed(owner)
+	return s, nil
+}
+
 // RemoveForSession removes owner's chat subscriptions bound to sessionID.
 func (w *Watcher) RemoveForSession(owner, sessionID string) {
 	for _, s := range w.List(owner) {
