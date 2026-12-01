@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -395,6 +397,63 @@ func TestSingleUserSignInResumesSubscriptions(t *testing.T) {
 	signedIn.Unlock()
 	d.notifyAuthChanged("iaparc", "", mcpcfg.OAuthConnected)
 	waitUntil(t, func() bool { return status() == eventsub.StatusActive })
+}
+
+// PATCH {paused:false} on a subscription stuck in needs_sign_in retries it at
+// once (the manual way out of the state).
+func TestUnpauseRouteRetriesStuckSubscription(t *testing.T) {
+	src := &fakeEventSource{servers: []string{"iaparc"}}
+	var mu sync.Mutex
+	fail := true
+	src.poll = func(i int, req mcpcfg.PollRequest) (mcpcfg.PollResult, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if fail {
+			return mcpcfg.PollResult{}, fmt.Errorf("mcp iaparc: %w", mcpcfg.ErrNeedsSignIn)
+		}
+		return mcpcfg.PollResult{Cursor: strPtr("c1"), NextPollMs: 60000}, nil
+	}
+	r, d, _ := newEventTestEngine(t, src)
+	owner := sessions.UserID()
+	sub, err := d.Events.Add(eventsub.Subscription{Owner: owner, Server: "iaparc", Event: "workload.status",
+		Kind: eventsub.KindStanding, Cursor: strPtr("c0")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	status := func() eventsub.Status {
+		s, _ := findSubscription(d, owner, sub.ID)
+		return s.Status
+	}
+	waitUntil(t, func() bool { return status() == eventsub.StatusNeedsSignIn })
+	mu.Lock()
+	fail = false
+	mu.Unlock()
+	if w := serve(r, bearer("PATCH", "/api/event-subscriptions/"+sub.ID, `{"paused":false}`)); w.Code != http.StatusOK {
+		t.Fatalf("PATCH = %d %s", w.Code, w.Body)
+	}
+	waitUntil(t, func() bool { return status() == eventsub.StatusActive })
+}
+
+// A subscriptions file recorded under another user (the configured user
+// changed) is named in the routes' error, with what to do about it.
+func TestEventRoutesExplainForeignStore(t *testing.T) {
+	src := &fakeEventSource{servers: []string{"iaparc"}}
+	r, _, _ := newEventTestEngine(t, src)
+	path := filepath.Join(userRoot(""), "event_subscriptions.json")
+	if err := os.WriteFile(path, []byte(`{"owner":"someone-else","subscriptions":[]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	want := fmt.Sprintf("belongs to %q, configured user is %q: rename or remove it", "someone-else", sessions.UserID())
+	for _, w := range []*httptest.ResponseRecorder{
+		serve(r, bearer("GET", "/api/event-subscriptions", "")),
+		serve(r, bearer("POST", "/api/event-subscriptions", `{"server":"iaparc","event":"workload.status"}`)),
+	} {
+		var body struct{ Error string }
+		_ = json.Unmarshal(w.Body.Bytes(), &body)
+		if w.Code != http.StatusConflict || !strings.Contains(body.Error, want) {
+			t.Errorf("= %d %s", w.Code, w.Body)
+		}
+	}
 }
 
 func TestEventSubscriptionRoutes(t *testing.T) {

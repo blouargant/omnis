@@ -216,6 +216,8 @@ func eventError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, eventsub.ErrTooMany):
 		c.JSON(http.StatusConflict, gin.H{"error": fmt.Sprintf("at most %d event subscriptions", eventsub.MaxPerOwner)})
+	case errors.Is(err, eventsub.ErrForeignOwner):
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 	case errors.Is(err, eventsub.ErrNotFound):
 		c.JSON(http.StatusNotFound, gin.H{"error": "subscription not found"})
 	case errors.Is(err, mcpcfg.ErrEventsUnsupported):
@@ -264,7 +266,11 @@ func handleListEventSubscriptions(d serverDeps) gin.HandlerFunc {
 		if !eventsReady(c, d) {
 			return
 		}
-		subs := d.Events.List(ownerFor(c))
+		subs, err := d.Events.ListErr(ownerFor(c))
+		if err != nil {
+			eventError(c, err)
+			return
+		}
 		if subs == nil {
 			subs = []eventsub.Subscription{}
 		}

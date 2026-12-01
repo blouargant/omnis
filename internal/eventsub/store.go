@@ -23,6 +23,19 @@ const (
 // ErrTooMany is returned when inserting past MaxPerOwner.
 var ErrTooMany = errors.New("eventsub: too many subscriptions")
 
+// ErrForeignOwner is matched (errors.Is) by the error of a store whose file
+// was recorded under another owner — typically the configured single user
+// changed.
+var ErrForeignOwner = errors.New("eventsub: subscriptions file of another user")
+
+type foreignOwnerError struct{ path, recorded, owner string }
+
+func (e *foreignOwnerError) Error() string {
+	return fmt.Sprintf("%s belongs to %q, configured user is %q: rename or remove it", e.path, e.recorded, e.owner)
+}
+
+func (e *foreignOwnerError) Is(target error) bool { return target == ErrForeignOwner }
+
 type Kind string
 
 const (
@@ -128,7 +141,7 @@ func (s *Store) read() (fileData, error) {
 		return fileData{}, fmt.Errorf("eventsub: read %s: %w", s.path, err)
 	}
 	if f.Owner != "" && f.Owner != s.owner {
-		return fileData{}, fmt.Errorf("eventsub: %s belongs to %q, not %q", s.path, f.Owner, s.owner)
+		return fileData{}, &foreignOwnerError{path: s.path, recorded: f.Owner, owner: s.owner}
 	}
 	return f, nil
 }
@@ -258,7 +271,7 @@ func LoadAll(home string, cookieMode bool, singleOwner string, segment func(logi
 			return nil, nil
 		}
 		if _, err := st.List(); err != nil {
-			log.Printf("eventsub: skipping %s: %v", home, err)
+			log.Printf("eventsub: event subscriptions not loaded: %v", err)
 			return nil, nil
 		}
 		return []*Store{st}, nil

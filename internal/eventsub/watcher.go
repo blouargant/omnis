@@ -384,14 +384,19 @@ func (w *Watcher) Resume(owner, server string) {
 
 // List returns owner's subscriptions (nil on a read error, logged).
 func (w *Watcher) List(owner string) []Subscription {
-	w.mu.Lock()
-	st := w.storeFor(owner)
-	w.mu.Unlock()
-	list, err := st.List()
+	list, err := w.ListErr(owner)
 	if err != nil {
 		log.Printf("eventsub: %v", err)
 	}
 	return list
+}
+
+// ListErr returns owner's subscriptions and the store's read error.
+func (w *Watcher) ListErr(owner string) ([]Subscription, error) {
+	w.mu.Lock()
+	st := w.storeFor(owner)
+	w.mu.Unlock()
+	return st.List()
 }
 
 // Close stops every loop and waits for them.

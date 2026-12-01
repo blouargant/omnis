@@ -1,9 +1,11 @@
 package eventsub
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -199,5 +201,29 @@ func TestConcurrentHandlesSameFile(t *testing.T) {
 	l, err := StoreIn(root, "o").List()
 	if err != nil || len(l) != n {
 		t.Fatalf("%d %v", len(l), err)
+	}
+}
+
+// A store recorded under another owner (the configured single user changed)
+// says so plainly, at boot and on every read.
+func TestForeignOwnerStoreHint(t *testing.T) {
+	home := t.TempDir()
+	if err := StoreIn(home, "alice").Put(Subscription{ID: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	const want = `event_subscriptions.json belongs to "alice", configured user is "bob": rename or remove it`
+	_, err := StoreIn(home, "bob").List()
+	if err == nil || !strings.Contains(err.Error(), want) || !errors.Is(err, ErrForeignOwner) {
+		t.Fatalf("List: %v", err)
+	}
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	defer log.SetOutput(os.Stderr)
+	st, err := LoadAll(home, false, "bob", seg)
+	if err != nil || len(st) != 0 {
+		t.Fatalf("LoadAll: %v %v", st, err)
+	}
+	if n := strings.Count(buf.String(), want); n != 1 {
+		t.Fatalf("boot log (%d hints): %s", n, buf.String())
 	}
 }
