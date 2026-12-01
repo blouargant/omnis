@@ -37,7 +37,7 @@ type pendingOut struct {
 func startPending(t *testing.T, s *mcpcfg.SignIns, owner, server, state string) (string, chan pendingOut) {
 	t.Helper()
 	paths := make(chan string, 1)
-	ctx, cancel := context.WithCancel(mcpcfg.WithToolCallSignIn(context.Background()))
+	ctx, cancel := context.WithCancel(mcpcfg.ToolCallContextForTest(context.Background()))
 	t.Cleanup(cancel)
 	ctx = mcpcfg.WithSignInNotify(ctx, func(p string) { paths <- p })
 	out := make(chan pendingOut, 1)
@@ -465,7 +465,7 @@ func TestStartAheadReturnsStartPath(t *testing.T) {
 		mu.Lock()
 		gotOwner, gotServer = owner, server
 		mu.Unlock()
-		res, err := d.SignIns.Fetcher(owner, server, "", "")(mcpcfg.WithToolCallSignIn(ctx), &auth.AuthorizationArgs{URL: testAuthorizeURL + "st-a"})
+		res, err := d.SignIns.Fetcher(owner, server, "", "")(mcpcfg.ToolCallContextForTest(ctx), &auth.AuthorizationArgs{URL: testAuthorizeURL + "st-a"})
 		if err != nil {
 			return err
 		}
@@ -579,7 +579,7 @@ func TestStartAheadAnnouncesOnce(t *testing.T) {
 	defer d.PushEvents.unsubscribeAll(events)
 	prev := oauthConnect
 	oauthConnect = func(p *mcpcfg.Pool, ctx context.Context, server, owner string) error {
-		res, err := d.SignIns.Fetcher(owner, server, "", "")(mcpcfg.WithToolCallSignIn(ctx), &auth.AuthorizationArgs{URL: testAuthorizeURL + "st-o"})
+		res, err := d.SignIns.Fetcher(owner, server, "", "")(mcpcfg.ToolCallContextForTest(ctx), &auth.AuthorizationArgs{URL: testAuthorizeURL + "st-o"})
 		if err != nil {
 			return err
 		}

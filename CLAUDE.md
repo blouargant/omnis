@@ -2040,12 +2040,20 @@ the surfaces. No `auth` ⇒ byte-identical to before.
 - **Sign-in only inside a tool call.** An oauth server with no usable token
   exposes a placeholder tool `connect_<server>` (optional `reason` param, so it
   is not parameterless — GLM streaming risk). Calling it, or any tool whose call
-  gets 401, runs the sign-in (`mcp.WithToolCallSignIn`, `CheckSignInAllowed`):
-  a card (ask-user kind `oauth`, server name + description in `Item.Source`,
-  start link `/api/mcp/oauth/start?id=…`) and the call waits. Outside a tool call
-  (listing for the model, background context) or non-interactive
-  (`OMNIS_NON_INTERACTIVE`) it refuses, so an unattended run never hangs on a
-  login. **The permission for the placeholder is call-scoped**: the gate
+  gets 401, runs the sign-in (the call is marked by `beginToolCall`, checked by
+  `checkSignIn`): a card (ask-user kind `oauth`, server name + description in
+  `Item.Source`, start link `/api/mcp/oauth/start?id=…`) and the call waits.
+  Outside a tool call (listing for the model, background context),
+  non-interactive (`OMNIS_NON_INTERACTIVE`), or in an **unattended server turn**
+  it refuses with "Sign in to <server> first", so such a run never hangs on a
+  login. Unattended = the context carries `mcp.WithoutSignIn`, planted by
+  `injectedTurnContext` ([server/mailbox_push.go](server/mailbox_push.go),
+  `injectOpts.NoSignIn`, decided by `signInDisabledFor`) for scheduled routines
+  and loops (`injectScheduledTurn`), mailbox messages, background-task
+  notifications and spawned sessions' result notices, and by `a2aTurnContext`
+  for inbound A2A calls; a spawned task's own turn and a durable-question resume
+  keep their cards. `mcp.ToolCallContextForTest` is only a test seam for the
+  server's route tests. **The permission for the placeholder is call-scoped**: the gate
   recognises it by a **code marker** on the tool (a method, never a name rule —
   a name rule would auto-allow real MCP tools named `connect_*`), allows it
   unless an explicit deny/ask rule matches. The card's own sign-in permission

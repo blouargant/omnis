@@ -155,6 +155,7 @@ func runSpawnedTask(d serverDeps, childID, childLabel, parentID, userID, task st
 		d.PushMgr.injectTurnOpts(d.rootCtx, d, parentID, userOrDefault(userID), injectOpts{
 			AnswerPrompt: notice, RouterPrompt: notice, SSEEvent: "mailbox_push",
 			MemoryReadOnly: memoryReadOnlyFor("spawn_result"),
+			NoSignIn:       signInDisabledFor("spawn_result"),
 		})
 	}()
 }

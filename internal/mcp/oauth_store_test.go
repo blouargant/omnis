@@ -33,8 +33,8 @@ func TestTokenStoreRoundTrip(t *testing.T) {
 	if st.Mode().Perm() != 0o600 {
 		t.Fatalf("mode %v", st.Mode().Perm())
 	}
-	if !OAuthTokensIn(dir).Servers()["gh"] {
-		t.Fatal("Servers should report gh")
+	if _, _, ok := OAuthTokensIn(dir).Load("gh", "https://a/mcp"); !ok {
+		t.Fatal("a fresh store should load gh")
 	}
 	if err := OAuthTokensIn(dir).Delete("gh"); err != nil {
 		t.Fatal(err)

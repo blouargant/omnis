@@ -39,7 +39,7 @@ func TestLoopbackFetcher(t *testing.T) {
 		t.Fatalf("redirect changed: %q then %q", redirect, again)
 	}
 
-	ctx := WithToolCallSignIn(context.Background())
+	ctx := inToolCall(context.Background())
 	done := make(chan fetchOut, 1)
 	go func() {
 		r, err := lb.Fetcher("github")(ctx, &auth.AuthorizationArgs{URL: authURLWithState("good")})
@@ -94,7 +94,7 @@ func TestLoopbackFetcherHonoursContext(t *testing.T) {
 	if _, err := lb.RedirectURI(); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(WithToolCallSignIn(context.Background()))
+	ctx, cancel := context.WithCancel(inToolCall(context.Background()))
 	done := make(chan error, 1)
 	go func() {
 		_, err := lb.Fetcher("github")(ctx, &auth.AuthorizationArgs{URL: authURLWithState("s")})
@@ -129,7 +129,7 @@ func TestLoopbackCallbackErrorDeclines(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() {
-		_, err := lb.Fetcher("github")(WithToolCallSignIn(context.Background()), &auth.AuthorizationArgs{URL: authURLWithState("s")})
+		_, err := lb.Fetcher("github")(inToolCall(context.Background()), &auth.AuthorizationArgs{URL: authURLWithState("s")})
 		done <- err
 	}()
 	var resp *http.Response
@@ -158,7 +158,7 @@ func TestLoopbackCloseReleasesFetchers(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() {
-		_, err := lb.Fetcher("github")(WithToolCallSignIn(context.Background()), &auth.AuthorizationArgs{URL: authURLWithState("s")})
+		_, err := lb.Fetcher("github")(inToolCall(context.Background()), &auth.AuthorizationArgs{URL: authURLWithState("s")})
 		done <- err
 	}()
 	time.Sleep(20 * time.Millisecond)
@@ -182,7 +182,7 @@ func TestLoopbackFetcherExpires(t *testing.T) {
 	if _, err := lb.RedirectURI(); err != nil {
 		t.Fatal(err)
 	}
-	_, err := lb.Fetcher("srv")(WithToolCallSignIn(context.Background()), &auth.AuthorizationArgs{URL: authURLWithState("s")})
+	_, err := lb.Fetcher("srv")(inToolCall(context.Background()), &auth.AuthorizationArgs{URL: authURLWithState("s")})
 	if !errors.Is(err, ErrSignInExpired) {
 		t.Fatalf("err = %v, want ErrSignInExpired", err)
 	}

@@ -19,6 +19,7 @@ import (
 	fstools "github.com/blouargant/omnis/core/tools"
 	"github.com/blouargant/omnis/internal/bg"
 	"github.com/blouargant/omnis/internal/compress"
+	mcpcfg "github.com/blouargant/omnis/internal/mcp"
 	"github.com/blouargant/omnis/internal/sessions"
 	"github.com/blouargant/omnis/internal/teammates"
 )
@@ -400,6 +401,7 @@ func (pm *pushManager) inject(ctx context.Context, d serverDeps, sessionID, user
 	pm.injectTurnOpts(ctx, d, sessionID, userID, injectOpts{
 		AnswerPrompt: answer, RouterPrompt: message, SSEEvent: "mailbox_push", ReplyTo: from,
 		MemoryReadOnly: memoryReadOnlyFor("mailbox"),
+		NoSignIn:       signInDisabledFor("mailbox"),
 	})
 }
 
@@ -422,6 +424,7 @@ func (pm *pushManager) injectNotification(ctx context.Context, d serverDeps, ses
 	pm.injectTurnOpts(ctx, d, sessionID, userID, injectOpts{
 		AnswerPrompt: text, RouterPrompt: text, SSEEvent: "task_notification",
 		MemoryReadOnly: memoryReadOnlyFor("background"),
+		NoSignIn:       signInDisabledFor("background"),
 	})
 }
 
@@ -433,9 +436,20 @@ func (pm *pushManager) injectNotification(ctx context.Context, d serverDeps, ses
 // result (e.g. a spawned task delivering its result back to the originating
 // session) can, without re-reading the transcript.
 func (pm *pushManager) injectTurn(ctx context.Context, d serverDeps, sessionID, userID, prompt, sseEvent string) string {
-	// replyTo="" — these paths (background tasks, scheduler, spawned tasks) have no
-	// cross-session sender to reply to, so the backstop is inert.
-	return pm.injectTurnRouted(ctx, d, sessionID, userID, prompt, prompt, sseEvent, "")
+	// No ReplyTo — these paths (spawned tasks, scheduler) have no cross-session
+	// sender to reply to, so the backstop is inert.
+	return pm.injectTurnOpts(ctx, d, sessionID, userID, injectOpts{
+		AnswerPrompt: prompt, RouterPrompt: prompt, SSEEvent: sseEvent,
+	})
+}
+
+// injectScheduledTurn is injectTurn for a scheduled routine or a /loop run:
+// unattended, so it never raises an MCP OAuth sign-in card.
+func (pm *pushManager) injectScheduledTurn(ctx context.Context, d serverDeps, sessionID, userID, prompt string) string {
+	return pm.injectTurnOpts(ctx, d, sessionID, userID, injectOpts{
+		AnswerPrompt: prompt, RouterPrompt: prompt, SSEEvent: "schedule_run",
+		NoSignIn: signInDisabledFor("schedule"),
+	})
 }
 
 // recordInjectedUsage accumulates one model call's usage for a background/injected
@@ -525,6 +539,9 @@ type injectOpts struct {
 	// (agent.WithMemoryReadOnly): set for turns the user did not start (see
 	// memoryReadOnlyFor).
 	MemoryReadOnly bool
+	// NoSignIn runs the turn without MCP OAuth sign-in cards
+	// (mcp.WithoutSignIn): set for unattended turns (see signInDisabledFor).
+	NoSignIn bool
 }
 
 // skipInjected reports whether an injected turn must not run: the session is
@@ -576,6 +593,24 @@ func (pm *pushManager) abortInjected(sessionID string, o injectOpts, reason stri
 func turnContext(ctx context.Context, d serverDeps, sessionID, userID string) context.Context {
 	ctx = events.WithRootSession(ctx, sessionID)
 	return fstools.WithShellEnv(ctx, d.shellEnvFor(userID))
+}
+
+// injectedTurnContext applies an injected turn's guards to ctx: a read-only
+// collection memory, the injected-text label for the auto-mode judge, and no
+// MCP OAuth sign-in card for an unattended turn.
+func injectedTurnContext(ctx context.Context, o injectOpts, hidden bool) context.Context {
+	if o.MemoryReadOnly || hidden {
+		ctx = toolkitagent.WithMemoryReadOnly(ctx)
+	}
+	if o.MemoryReadOnly {
+		// Content-bearing unattended kinds: the auto-mode classifier must not
+		// treat the injected text as the user's words.
+		ctx = toolkitagent.WithInjectedTurn(ctx, o.AnswerPrompt)
+	}
+	if o.NoSignIn {
+		ctx = mcpcfg.WithoutSignIn(ctx)
+	}
+	return ctx
 }
 
 // injectTurnOpts is the body of injectTurnRouted, taking its inputs as an
@@ -636,15 +671,7 @@ func (pm *pushManager) injectTurnOpts(ctx context.Context, d serverDeps, session
 		reseedIfCold(ctx, d.Manager, userID, sessionID, meta.Squad)
 	}
 
-	ctx = turnContext(ctx, d, sessionID, userID)
-	if o.MemoryReadOnly || meta.Hidden {
-		ctx = toolkitagent.WithMemoryReadOnly(ctx)
-	}
-	if o.MemoryReadOnly {
-		// Content-bearing unattended kinds: the auto-mode classifier must not
-		// treat the injected text as the user's words.
-		ctx = toolkitagent.WithInjectedTurn(ctx, o.AnswerPrompt)
-	}
+	ctx = injectedTurnContext(turnContext(ctx, d, sessionID, userID), o, meta.Hidden)
 
 	// Arm the per-turn spend ceiling for this injected turn too. A spawned task or
 	// a scheduled routine runs unattended, so an unbounded one is worse here than

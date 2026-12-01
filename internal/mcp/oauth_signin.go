@@ -71,9 +71,11 @@ type signInNotifyKey struct{}
 // the call returns keeps those from ever raising a card.
 type toolCallScope struct{ live atomic.Bool }
 
-// WithToolCallSignIn marks ctx as a tool call, where a sign-in may be asked.
-// The mark never expires; code that owns the call's end uses beginToolCall.
-func WithToolCallSignIn(ctx context.Context) context.Context {
+// ToolCallContextForTest marks ctx as a tool call for good. It is a test seam
+// for other packages' tests (the server's sign-in route tests drive a Fetcher
+// directly); production code marks a call with beginToolCall, whose scope ends
+// when the call returns.
+func ToolCallContextForTest(ctx context.Context) context.Context {
 	ctx, _ = beginToolCall(ctx)
 	return ctx
 }
@@ -101,13 +103,27 @@ func signInNotify(ctx context.Context) func(string) {
 	return fn
 }
 
-// CheckSignInAllowed reports whether a sign-in may be asked from ctx: only
-// inside a tool call, and only when someone can answer.
-func CheckSignInAllowed(ctx context.Context) error {
-	return checkSignIn(ctx, "")
+type noSignInKey struct{}
+
+// WithoutSignIn marks ctx as an unattended turn (a scheduled routine, a /loop,
+// a mailbox message, a background-task notification, a spawned task's result,
+// an inbound A2A call): nobody is watching it, so a sign-in card would wait
+// forever. A tool call under it refuses with the non-interactive error instead.
+func WithoutSignIn(ctx context.Context) context.Context {
+	return context.WithValue(ctx, noSignInKey{}, true)
 }
 
+func signInDisabled(ctx context.Context) bool {
+	v, _ := ctx.Value(noSignInKey{}).(bool)
+	return v
+}
+
+// checkSignIn reports whether a sign-in may be asked from ctx: never in an
+// unattended turn, only inside a tool call, and only when someone can answer.
 func checkSignIn(ctx context.Context, server string) error {
+	if signInDisabled(ctx) {
+		return nonInteractiveError(server)
+	}
 	if !toolCallSignIn(ctx) {
 		return ErrSignInOutsideToolCall
 	}

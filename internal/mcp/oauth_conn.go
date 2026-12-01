@@ -334,7 +334,7 @@ func (o *oauthServer) callTool(ctx context.Context, params *mcp.CallToolParams) 
 }
 
 // connect opens owner's session, signing in when needed. ctx must allow a
-// sign-in (WithToolCallSignIn).
+// sign-in (beginToolCall).
 func (o *oauthServer) connect(ctx context.Context, owner string) error {
 	if o.pool.oauthEnv() == nil {
 		return errOAuthUnavailable

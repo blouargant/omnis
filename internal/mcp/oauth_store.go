@@ -230,21 +230,6 @@ func (s *OAuthTokenStore) Delete(server string) error {
 	return writeJSONAtomic(s.path, f)
 }
 
-// Servers reports which server names have a token.
-func (s *OAuthTokenStore) Servers() map[string]bool {
-	mu := lockFor(s.path)
-	mu.Lock()
-	defer mu.Unlock()
-	out := map[string]bool{}
-	f, _ := s.read()
-	for name, res := range f.Servers {
-		if len(res) > 0 {
-			out[name] = true
-		}
-	}
-	return out
-}
-
 // ---- clients ----
 
 type clientFile struct {

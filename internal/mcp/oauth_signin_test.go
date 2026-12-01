@@ -73,18 +73,18 @@ func TestFetcherRefusesOutsideToolCall(t *testing.T) {
 	if n := len(reg.Pending("s1")); n != 0 {
 		t.Fatalf("%d questions registered", n)
 	}
-	if err := CheckSignInAllowed(context.Background()); !errors.Is(err, ErrSignInOutsideToolCall) {
-		t.Fatalf("CheckSignInAllowed = %v", err)
+	if err := checkSignIn(context.Background(), ""); !errors.Is(err, ErrSignInOutsideToolCall) {
+		t.Fatalf("checkSignIn = %v", err)
 	}
-	if err := CheckSignInAllowed(WithToolCallSignIn(context.Background())); err != nil {
-		t.Fatalf("CheckSignInAllowed in tool call = %v", err)
+	if err := checkSignIn(inToolCall(context.Background()), ""); err != nil {
+		t.Fatalf("checkSignIn in tool call = %v", err)
 	}
 }
 
 func TestFetcherNonInteractive(t *testing.T) {
 	t.Setenv("OMNIS_NON_INTERACTIVE", "1")
 	s, reg := newTestSignIns()
-	ctx := WithToolCallSignIn(context.Background())
+	ctx := inToolCall(context.Background())
 	_, err := s.Fetcher("alice", "github", "s1", "")(ctx, &auth.AuthorizationArgs{URL: authURLWithState("st")})
 	if !errors.Is(err, ErrNonInteractive) {
 		t.Fatalf("err = %v, want ErrNonInteractive", err)
@@ -95,14 +95,14 @@ func TestFetcherNonInteractive(t *testing.T) {
 	if n := len(reg.Pending("s1")); n != 0 {
 		t.Fatalf("%d questions registered", n)
 	}
-	if err := CheckSignInAllowed(ctx); !errors.Is(err, ErrNonInteractive) {
-		t.Fatalf("CheckSignInAllowed = %v", err)
+	if err := checkSignIn(ctx, ""); !errors.Is(err, ErrNonInteractive) {
+		t.Fatalf("checkSignIn = %v", err)
 	}
 }
 
 func TestSignInHappyPath(t *testing.T) {
 	s, reg := newTestSignIns()
-	ctx := WithToolCallSignIn(context.Background())
+	ctx := inToolCall(context.Background())
 	out := runFetch(ctx, s.Fetcher("alice", "github", "s1", "GitHub tools"), "st-1")
 
 	q := waitQuestions(t, reg, "s1", 1)[0]
@@ -139,7 +139,7 @@ func TestSignInHappyPath(t *testing.T) {
 
 func TestStartWrongOwnerAndSingleUse(t *testing.T) {
 	s, reg := newTestSignIns()
-	ctx, cancel := context.WithCancel(WithToolCallSignIn(context.Background()))
+	ctx, cancel := context.WithCancel(inToolCall(context.Background()))
 	defer cancel()
 	runFetch(ctx, s.Fetcher("alice", "github", "s1", ""), "st")
 	id := idFromLink(t, waitQuestions(t, reg, "s1", 1)[0].Link)
@@ -159,7 +159,7 @@ func TestStartWrongOwnerAndSingleUse(t *testing.T) {
 
 func TestCompleteWrongOwner(t *testing.T) {
 	s, reg := newTestSignIns()
-	ctx, cancel := context.WithCancel(WithToolCallSignIn(context.Background()))
+	ctx, cancel := context.WithCancel(inToolCall(context.Background()))
 	defer cancel()
 	out := runFetch(ctx, s.Fetcher("alice", "github", "s1", ""), "st")
 	waitQuestions(t, reg, "s1", 1)
@@ -181,7 +181,7 @@ func TestCompleteWrongOwner(t *testing.T) {
 
 func TestCompleteStateSingleUse(t *testing.T) {
 	s, reg := newTestSignIns()
-	ctx := WithToolCallSignIn(context.Background())
+	ctx := inToolCall(context.Background())
 	out := runFetch(ctx, s.Fetcher("alice", "github", "s1", ""), "st")
 	waitQuestions(t, reg, "s1", 1)
 	if _, err := s.Complete("st", "c", "", "alice"); err != nil {
@@ -257,7 +257,7 @@ func TestPendingExpires(t *testing.T) {
 	s, _ := newTestSignIns()
 	clock := newFakeClock(s)
 	paths := make(chan string, 1)
-	ctx := WithSignInNotify(WithToolCallSignIn(context.Background()), func(p string) { paths <- p })
+	ctx := WithSignInNotify(inToolCall(context.Background()), func(p string) { paths <- p })
 	out := runFetch(ctx, s.Fetcher("alice", "github", "s1", ""), "st")
 	id := idFromLink(t, <-paths)
 	clock.waitTimers(t, 1)
@@ -277,7 +277,7 @@ func TestPendingExpires(t *testing.T) {
 func TestQuestionModeNoDeadlineBeforeStart(t *testing.T) {
 	s, reg := newTestSignIns()
 	clock := newFakeClock(s)
-	out := runFetch(WithToolCallSignIn(context.Background()), s.Fetcher("alice", "github", "s1", ""), "st")
+	out := runFetch(inToolCall(context.Background()), s.Fetcher("alice", "github", "s1", ""), "st")
 	id := idFromLink(t, waitQuestions(t, reg, "s1", 1)[0].Link)
 	clock.Advance(time.Hour)
 	if _, err := s.Start(id, "alice"); err != nil {
@@ -295,7 +295,7 @@ func TestQuestionModeNoDeadlineBeforeStart(t *testing.T) {
 func TestQuestionModeExpiresAfterStart(t *testing.T) {
 	s, reg := newTestSignIns()
 	clock := newFakeClock(s)
-	out := runFetch(WithToolCallSignIn(context.Background()), s.Fetcher("alice", "github", "s1", ""), "st")
+	out := runFetch(inToolCall(context.Background()), s.Fetcher("alice", "github", "s1", ""), "st")
 	id := idFromLink(t, waitQuestions(t, reg, "s1", 1)[0].Link)
 	if _, err := s.Start(id, "alice"); err != nil {
 		t.Fatal(err)
@@ -314,7 +314,7 @@ func TestQuestionModeExpiresAfterStart(t *testing.T) {
 // A non-cancelled answer that is not a sign-in ends the wait as a decline.
 func TestSignInStrayAnswerDeclines(t *testing.T) {
 	s, reg := newTestSignIns()
-	out := runFetch(WithToolCallSignIn(context.Background()), s.Fetcher("alice", "github", "s1", ""), "st")
+	out := runFetch(inToolCall(context.Background()), s.Fetcher("alice", "github", "s1", ""), "st")
 	q := waitQuestions(t, reg, "s1", 1)[0]
 	if err := reg.Resolve("s1", q.ID, askuser.Answer{Text: "hello"}); err != nil {
 		t.Fatal(err)
@@ -327,7 +327,7 @@ func TestSignInStrayAnswerDeclines(t *testing.T) {
 // A waiter whose first caller was cancelled starts its own sign-in.
 func TestWaiterRestartsAfterFirstCancelled(t *testing.T) {
 	s, reg := newTestSignIns()
-	base := WithToolCallSignIn(context.Background())
+	base := inToolCall(context.Background())
 	firstCtx, cancelFirst := context.WithCancel(base)
 	first := runFetch(firstCtx, s.Fetcher("alice", "github", "s1", ""), "st-1")
 	firstQ := waitQuestions(t, reg, "s1", 1)[0]
@@ -364,7 +364,7 @@ func TestWaiterRestartsAfterFirstCancelled(t *testing.T) {
 
 func TestSignInCancelled(t *testing.T) {
 	s, reg := newTestSignIns()
-	out := runFetch(WithToolCallSignIn(context.Background()), s.Fetcher("alice", "github", "s1", ""), "st")
+	out := runFetch(inToolCall(context.Background()), s.Fetcher("alice", "github", "s1", ""), "st")
 	q := waitQuestions(t, reg, "s1", 1)[0]
 	if err := reg.Resolve("s1", q.ID, askuser.Answer{Cancelled: true}); err != nil {
 		t.Fatal(err)
@@ -384,7 +384,7 @@ func TestSignInCancelled(t *testing.T) {
 
 func TestSignInContextCancel(t *testing.T) {
 	s, reg := newTestSignIns()
-	ctx, cancel := context.WithCancel(WithToolCallSignIn(context.Background()))
+	ctx, cancel := context.WithCancel(inToolCall(context.Background()))
 	out := runFetch(ctx, s.Fetcher("alice", "github", "s1", ""), "st")
 	waitQuestions(t, reg, "s1", 1)
 	cancel()
@@ -396,7 +396,7 @@ func TestSignInContextCancel(t *testing.T) {
 
 func TestOneSignInPerOwnerServer(t *testing.T) {
 	s, reg := newTestSignIns()
-	ctx := WithToolCallSignIn(context.Background())
+	ctx := inToolCall(context.Background())
 	first := runFetch(ctx, s.Fetcher("alice", "github", "s1", ""), "st-1")
 	waitQuestions(t, reg, "s1", 1)
 	second := runFetch(ctx, s.Fetcher("alice", "github", "s1", ""), "st-2")
@@ -427,7 +427,7 @@ func TestSignInNotifyNoQuestion(t *testing.T) {
 	s, reg := newTestSignIns()
 	var mu sync.Mutex
 	var paths []string
-	ctx := WithSignInNotify(WithToolCallSignIn(context.Background()), func(p string) {
+	ctx := WithSignInNotify(inToolCall(context.Background()), func(p string) {
 		mu.Lock()
 		paths = append(paths, p)
 		mu.Unlock()
@@ -470,7 +470,7 @@ func TestSignInNotifyNoQuestion(t *testing.T) {
 
 func TestFetcherRejectsURLWithoutState(t *testing.T) {
 	s, _ := newTestSignIns()
-	_, err := s.Fetcher("alice", "github", "s1", "")(WithToolCallSignIn(context.Background()), &auth.AuthorizationArgs{URL: "https://idp.example/authorize"})
+	_, err := s.Fetcher("alice", "github", "s1", "")(inToolCall(context.Background()), &auth.AuthorizationArgs{URL: "https://idp.example/authorize"})
 	if err == nil {
 		t.Fatal("want an error for a URL without state")
 	}
@@ -481,7 +481,7 @@ func TestFetcherRejectsURLWithoutState(t *testing.T) {
 func TestExpiredSignInDoesNotBlockNew(t *testing.T) {
 	s, reg := newTestSignIns()
 	clock := newFakeClock(s)
-	ctx, cancel := context.WithCancel(WithToolCallSignIn(context.Background()))
+	ctx, cancel := context.WithCancel(inToolCall(context.Background()))
 	defer cancel()
 	notified := make(chan string, 1)
 	runFetch(WithSignInNotify(ctx, func(p string) { notified <- p }), s.Fetcher("alice", "github", "s1", ""), "old")
@@ -505,7 +505,7 @@ func TestDeclineEndsSignIn(t *testing.T) {
 	for _, mode := range []string{"question", "notify"} {
 		t.Run(mode, func(t *testing.T) {
 			s, reg := newTestSignIns()
-			ctx := WithToolCallSignIn(context.Background())
+			ctx := inToolCall(context.Background())
 			notified := make(chan string, 1)
 			if mode == "notify" {
 				ctx = WithSignInNotify(ctx, func(p string) { notified <- p })
@@ -547,7 +547,7 @@ func TestDeclineEndsSignIn(t *testing.T) {
 // state alone (256-bit, single use) authenticates it.
 func TestCompleteAndDeclineWithoutOwner(t *testing.T) {
 	s, reg := newTestSignIns()
-	ctx := WithToolCallSignIn(context.Background())
+	ctx := inToolCall(context.Background())
 	out := runFetch(ctx, s.Fetcher("alice", "github", "s1", ""), "st")
 	waitQuestions(t, reg, "s1", 1)
 	server, owner, err := s.CompleteAny("st", "c", "iss")
@@ -571,5 +571,27 @@ func TestCompleteAndDeclineWithoutOwner(t *testing.T) {
 	}
 	if _, err := s.DeclineAny("st2"); !errors.Is(err, ErrUnknownSignIn) {
 		t.Fatalf("second DeclineAny: %v", err)
+	}
+}
+
+// inToolCall marks ctx as a tool call for the whole test.
+func inToolCall(ctx context.Context) context.Context { return ToolCallContextForTest(ctx) }
+
+// An unattended turn (scheduled routine, mailbox, background notification,
+// spawn result, A2A) never raises a sign-in card, even inside a tool call:
+// nobody is watching it, so it refuses with the non-interactive error.
+func TestWithoutSignInRefuses(t *testing.T) {
+	s, reg := newTestSignIns()
+	ctx := WithoutSignIn(inToolCall(context.Background()))
+	_, err := s.Fetcher("alice", "github", "s1", "")(ctx, &auth.AuthorizationArgs{URL: authURLWithState("st")})
+	if !errors.Is(err, ErrNonInteractive) {
+		t.Fatalf("err = %v, want ErrNonInteractive", err)
+	}
+	if n := len(reg.Pending("s1")); n != 0 {
+		t.Fatalf("%d questions registered", n)
+	}
+	// A normal (attended) tool call is still allowed to ask.
+	if err := checkSignIn(inToolCall(context.Background()), "github"); err != nil {
+		t.Fatalf("attended tool call refused: %v", err)
 	}
 }

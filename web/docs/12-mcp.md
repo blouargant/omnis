@@ -93,9 +93,12 @@ variable name first). `scopes` narrows what the server advertises. In
 server, a **Connect to <server>** card appears in the chat and the turn waits;
 open the sign-in page, approve, and the turn resumes by itself. You can also
 sign in ahead of time from the **Connectors** card of the environment panel or
-from Settings -> MCP, and **Sign out** there. A sign-in is only offered during a
-turn you started: a scheduled or background run that needs a login simply
-reports that the server is not connected. The card waits as long as you like; once you
+from Settings -> MCP, and **Sign out** there. A sign-in card is only shown in a turn
+someone can answer. A scheduled routine, a `/loop` run, a message from another
+session, a background-task notification, a spawned session's result and an
+inbound A2A call never show one: the tool call fails with "Sign in to
+<server> first", so sign in once (from the Connectors card) and those runs then
+use your token. The card waits as long as you like; once you
 open the sign-in page you have 10 minutes to finish it.
 
 **Each user has their own connection.** In a shared deployment one user's token
