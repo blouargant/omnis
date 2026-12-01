@@ -2231,12 +2231,14 @@ Automation / with `/watch` and each batch of events runs instructions in a
     unless the agent passes `once=false`.
   - **Statuses**: `active`, `paused`, `needs_sign_in` / `needs_input` (resume on
     the user's sign-in / answer — the watcher listens for the resume token),
-    `unsupported` (server without events or with bad arguments: no retry),
-    `error` (exponential backoff 5 s → 5 min, `last_error` shown), `expired`
-    (chat, 7 days; removed at the next sweep). The poll interval is the server's
+    `unsupported` (only JSON-RPC -32601, `mcp.ErrEventsUnsupported`: the server has
+    no events; no retry), `error` (any other failure, including a server
+    rejecting the arguments with another JSON-RPC error: backoff 5 s → 5 min,
+    `last_error` shown; the create route answers 502), `expired` (chat, 7
+    days; removed at boot or when its loop next wakes). The poll interval is the server's
     `nextPollMs`, clamped to ≥ 1 s (default 5 s).
   - **A chat subscription is bound to its session**: the list shows it with a
-    link, the user may delete it, but cannot edit/pause it (the agent owns it).
+    link, the user may delete it, but the UI offers delete only (PATCH can still pause it; the agent owns it).
 - **Web UI** ([web/event-subs.js](web/event-subs.js): `parseWatchCommand`,
   `subscriptionSummary`, `argumentFields`, tested by
   `web/tests/event_subs.test.mjs`; `renderEventSubs` in
@@ -2248,9 +2250,10 @@ Automation / with `/watch` and each batch of events runs instructions in a
   chat one) and an add form (server → `GET /api/mcp/:server/events` → event;
   argument fields from `inputSchema`: enum ⇒ select, array of enum ⇒
   checkboxes, number/text/boolean, anything else JSON, plus a raw JSON box;
-  match rows; instructions; squad; collection). The form is built once and
-  **not** re-rendered on `event_subscriptions_changed`, so a half-filled form
-  survives a delivery; only the list is. `/watch <server> <event> [json]:
+  match rows; instructions; squad; collection). The form is built once and kept
+  (its DOM node is re-attached by `renderAutomation`), and
+  `event_subscriptions_changed` re-renders only the list, so a half-filled form
+  survives a delivery or a schedule refresh. `/watch <server> <event> [json]:
   <instructions>` is in the `automation` slash section and **reserved**
   (`usercommands.ReservedNames`); bare `/watch` opens Settings → Automation.
   `event_delivered {subscription_id, session_id}` shows a toast.

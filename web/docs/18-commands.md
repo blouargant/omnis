@@ -107,9 +107,9 @@ Things to know:
   input you have not given), the subscription shows **sign-in needed** /
   **input needed** and resumes once you do.
 - At most **50** subscriptions per user.
-- A server that does not publish events, or does not accept the arguments, is
-  reported as **unsupported**; a failing server is retried with a growing delay
-  and shown as **error** with its message.
+- A server that does not support events at all is reported as **unsupported**;
+  any other failure (including arguments the server rejects) is retried with a
+  growing delay and shown as **error** with its message.
 - If the server drops events before omnis read them, a chat subscription is told
   so (and should re-read the state); a standing one records "events may have
   been missed" instead of opening an empty session.

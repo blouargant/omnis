@@ -1402,7 +1402,7 @@ const BASE_PATH = window.BASE_PATH || "";
         <div class="sched-row-head">
           <span class="sched-kind sched-kind-${escHtml(j.kind)}">${escHtml(j.kind)}</span>
           <code class="sched-spec">${escHtml(j.spec)}</code>
-          <span class="sched-prompt" title="${escHtml(j.prompt || "")}">${escHtml(schedOneLine(j.prompt))}</span>
+          <span class="sched-prompt" data-tip="${escHtml(j.prompt || "")}">${escHtml(schedOneLine(j.prompt))}</span>
           <span class="sched-state ${j.enabled ? "on" : "off"}">${escHtml(j.enabled ? tr("set.sched.active") : tr("set.sched.paused"))}</span>
         </div>
         <div class="sched-row-meta">
@@ -1435,6 +1435,9 @@ const BASE_PATH = window.BASE_PATH || "";
 
   async function renderAutomation() {
     registriesHubRefresh = null;
+    // Keep the (possibly half-filled) event-subscription add form across the re-render.
+    const keptAdd = bodyEl.querySelector("#evsub-add");
+    if (keptAdd && keptAdd.dataset.built) evState.addNode = keptAdd;
     // Snapshot which rows have their run-history / edit panels open so a re-render
     // (a run firing via the schedule_run SSE, an edit save, a per-run delete)
     // restores them instead of collapsing everything the user had expanded.
@@ -1592,7 +1595,7 @@ const BASE_PATH = window.BASE_PATH || "";
   // by agents, standing ones made here or with /watch) and an add form. The list
   // is re-rendered on event_subscriptions_changed; the form is not, so a
   // half-filled form survives a delivery.
-  const evState = { subs: [], servers: [], events: [], server: "", event: "", squads: [], collections: [], formBuilt: false };
+  const evState = { subs: [], servers: [], events: [], server: "", event: "", squads: [], collections: [], formBuilt: false, addNode: null };
 
   async function evApi(path, opts) {
     return fetch(BASE_PATH + "/api/event-subscriptions" + path,
@@ -1619,8 +1622,8 @@ const BASE_PATH = window.BASE_PATH || "";
           <span class="sched-kind sched-kind-${standing ? "schedule" : "loop"}">${escHtml(tr(standing ? "set.evsub.standing" : "set.evsub.chat"))}</span>
           <code class="sched-spec">${escHtml(s.server)}/${escHtml(s.event)}</code>
           ${filter ? `<span class="evsub-filter">${escHtml(filter)}</span>` : ""}
-          <span class="sched-prompt" title="${escHtml(detail)}">${escHtml(schedOneLine(detail))}</span>
-          <span class="sched-state ${s.status === "active" ? "on" : "off"} ${bad ? "evsub-bad" : ""}" ${s.last_error ? `title="${escHtml(s.last_error)}"` : ""}>${escHtml(evStatusLabel(s.status))}</span>
+          <span class="sched-prompt" data-tip="${escHtml(detail)}">${escHtml(schedOneLine(detail))}</span>
+          <span class="sched-state ${s.status === "active" ? "on" : "off"} ${bad ? "evsub-bad" : ""}">${escHtml(evStatusLabel(s.status))}</span>
         </div>
         <div class="sched-row-meta">
           <span>${escHtml(tr("set.evsub.lastEvent"))}: ${escHtml(when)}</span>
@@ -1657,7 +1660,8 @@ const BASE_PATH = window.BASE_PATH || "";
 
   async function loadEventSubs() {
     const r = await evApi("");
-    if (!r.ok) return false; // 503: this server runs no event watcher
+    if (r.status === 503) return false; // this server runs no event watcher
+    if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.error || ("error " + r.status)); }
     const j = await r.json();
     evState.subs = Array.isArray(j.subscriptions) ? j.subscriptions : [];
     evState.servers = Array.isArray(j.servers) ? j.servers : [];
@@ -1671,7 +1675,7 @@ const BASE_PATH = window.BASE_PATH || "";
 
   function evFieldHTML(f) {
     const label = `${escHtml(f.name)}${f.required ? " *" : ""}`;
-    const tip = f.description ? ` title="${escHtml(f.description)}"` : "";
+    const tip = f.description ? ` data-tip="${escHtml(f.description)}"` : "";
     let input;
     if (f.kind === "select") {
       input = `<select data-arg="${escHtml(f.name)}" data-kind="select"><option value=""></option>${f.options.map(o => `<option value="${escHtml(o)}">${escHtml(o)}</option>`).join("")}</select>`;
@@ -1760,6 +1764,7 @@ const BASE_PATH = window.BASE_PATH || "";
     // Squads and collections are optional pickers: an unreachable list leaves the default.
     try { const r = await fetch(BASE_PATH + "/api/squads", { headers: authHeaders() }); if (r.ok) { const j = await r.json(); evState.squads = Array.isArray(j.squads) ? j.squads.map(x => x.name) : []; } } catch (_) {}
     try { const r = await fetch(BASE_PATH + "/api/collections", { headers: authHeaders() }); if (r.ok) { const j = await r.json(); evState.collections = Array.isArray(j.collections) ? j.collections.map(x => x.name).filter(n => n && n.toLowerCase() !== "general") : []; } } catch (_) {}
+    box.dataset.built = "1";
     box.innerHTML = `
       <h4>${escHtml(tr("set.evsub.addTitle"))}</h4>
       <label>${escHtml(tr("set.evsub.server"))}
@@ -1826,8 +1831,11 @@ const BASE_PATH = window.BASE_PATH || "";
     const sec = bodyEl.querySelector("#evsub-section");
     if (!sec) return;
     let ok = false;
-    try { ok = await loadEventSubs(); } catch (_) { ok = false; }
-    if (!ok || !bodyEl.contains(sec)) return;
+    let err = "";
+    try { ok = await loadEventSubs(); } catch (e) { err = String(e.message || e); }
+    if (!bodyEl.contains(sec)) return;
+    if (err) { sec.hidden = false; sec.innerHTML = `<h3>${escHtml(tr("set.evsub.heading"))}</h3><p class="settings-error">${escHtml(err)}</p>`; return; }
+    if (!ok) return;
     sec.hidden = false;
     sec.innerHTML = `
       <h3>${escHtml(tr("set.evsub.heading"))} <span class="sched-count" id="evsub-count">${evState.subs.length}</span></h3>
@@ -1861,7 +1869,9 @@ const BASE_PATH = window.BASE_PATH || "";
         await refreshEventSubs();
       } catch (err) { setStatus(String(err), "error"); }
     });
-    if (evState.servers.length) await buildEventForm();
+    if (evState.addNode && evState.servers.length) {
+      sec.querySelector("#evsub-add").replaceWith(evState.addNode);
+    } else if (evState.servers.length) await buildEventForm();
     else sec.querySelector("#evsub-add").innerHTML = `<p class="settings-hint">${escHtml(tr("set.evsub.noServers"))}</p>`;
   }
 
