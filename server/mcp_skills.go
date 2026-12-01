@@ -55,6 +55,10 @@ func handleSyncMCPSkills(d serverDeps) gin.HandlerFunc {
 			c.JSON(http.StatusOK, gin.H{"skills": skills})
 		case errors.Is(err, mcpskills.ErrUnknownServer):
 			c.JSON(http.StatusNotFound, gin.H{"error": "unknown MCP server"})
+		case errors.Is(err, mcpcfg.ErrNeedsSignIn):
+			c.JSON(http.StatusConflict, gin.H{"error": "Sign in to " + server + " first"})
+		case errors.Is(err, mcpcfg.ErrNeedsInput):
+			c.JSON(http.StatusConflict, gin.H{"error": server + " needs an input value first"})
 		case errors.Is(err, mcpcfg.ErrSkillsUnsupported):
 			c.JSON(http.StatusConflict, gin.H{"error": server + " does not publish skills"})
 		default:

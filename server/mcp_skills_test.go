@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -86,6 +87,25 @@ func TestSkillsRoutes(t *testing.T) {
 		t.Fatalf("failed sync = %d %s", w.Code, w.Body)
 	}
 	<-src.called
+
+	// A caller who only needs to sign in or answer an input gets 409 and a
+	// fixed text naming the server (nothing the server sent).
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{fmt.Errorf("mcp forge: secret detail: %w", mcpcfg.ErrNeedsSignIn), "Sign in to forge first"},
+		{fmt.Errorf("mcp forge: secret detail: %w", mcpcfg.ErrNeedsInput), "forge needs an input value first"},
+	} {
+		src.mu.Lock()
+		src.err = tc.err
+		src.mu.Unlock()
+		w = doAs(r, "ta", "POST", "/api/mcp/forge/skills/sync")
+		if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), tc.want) || strings.Contains(w.Body.String(), "secret") {
+			t.Fatalf("%v: = %d %s", tc.err, w.Code, w.Body)
+		}
+		<-src.called
+	}
 
 	src.mu.Lock()
 	src.err = mcpcfg.ErrSkillsUnsupported

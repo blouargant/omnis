@@ -61,6 +61,9 @@ var (
 	// ErrNeedsInput: a header of the server uses an ${input:} the owner has
 	// not answered yet.
 	ErrNeedsInput = errors.New("mcp: an input of the server's headers must be answered first")
+	// ErrServerNotPooled: no HTTP server of that name is in the pool (not
+	// configured, or no agent instance has acquired it yet).
+	ErrServerNotPooled = errors.New("mcp: server not in the pool")
 )
 
 // EventType is one event type a server publishes (events/list).
@@ -204,10 +207,16 @@ func (p *Pool) eventsTarget(server string) (eventsTarget, error) {
 		}
 	}
 	if best == nil {
-		return eventsTarget{}, fmt.Errorf("mcp: no HTTP server named %q", server)
+		return eventsTarget{}, notPooledError(server)
 	}
 	return eventsTarget{srv: best.srv, inputs: best.inputs, oauth: best.handle.oauth}, nil
 }
+
+// notPooledError names the server and matches ErrServerNotPooled.
+type notPooledError string
+
+func (e notPooledError) Error() string        { return fmt.Sprintf("mcp: no HTTP server named %q", string(e)) }
+func (e notPooledError) Is(target error) bool { return target == ErrServerNotPooled }
 
 // expandCached replaces every ${input:} of text with owner's cached answer;
 // a missing answer is ErrNeedsInput (never asked here).

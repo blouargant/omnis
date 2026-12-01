@@ -3,6 +3,7 @@ package mcpskills
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
@@ -379,5 +380,37 @@ func TestSchedulerNoOwnerRetriesNextTick(t *testing.T) {
 	ticks <- clk.now()
 	if got := waitCall(t, src); got != "forge/alice" {
 		t.Fatalf("sync = %q", got)
+	}
+}
+
+// A server not in the MCP pool yet (the CLI/TUI build their instance after
+// the scheduler could run) is retried at the next tick, not an hour later,
+// with a fixed status text.
+func TestSchedulerServerNotPooledRetriesNextTick(t *testing.T) {
+	setHome(t)
+	src := newCountingSource()
+	src.ownerEr[""] = fmt.Errorf("wrapped: %w", mcp.ErrServerNotPooled)
+	clk := &fakeClock{t: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)}
+	s, ticks := testScheduler(src, []string{"forge"}, []string{""}, clk)
+	defer s.Close()
+
+	s.Start(context.Background())
+	waitCall(t, src)
+	waitIdle(t, s, "forge")
+	if got := s.Status()[0].LastError; got != "The server is not loaded yet" {
+		t.Fatalf("LastError = %q", got)
+	}
+
+	src.mu.Lock()
+	delete(src.ownerEr, "")
+	src.mu.Unlock()
+	clk.add(time.Minute)
+	ticks <- clk.now()
+	if got := waitCall(t, src); got != "forge/" {
+		t.Fatalf("sync = %q", got)
+	}
+	waitIdle(t, s, "forge")
+	if st := s.Status()[0]; st.LastError != "" || st.LastSync.IsZero() {
+		t.Fatalf("status = %+v", st)
 	}
 }

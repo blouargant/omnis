@@ -253,7 +253,8 @@ func (s *Scheduler) record(server string, err error) {
 	defer s.mu.Unlock()
 	st := s.stateLocked(server)
 	now := s.now()
-	if errors.Is(err, errNoOwner) {
+	if errors.Is(err, errNoOwner) || errors.Is(err, mcp.ErrServerNotPooled) {
+		// Nothing was asked of the server: retry at the next tick.
 		st.lastError = statusError(err)
 		return
 	}
@@ -275,6 +276,8 @@ func statusError(err error) string {
 	switch {
 	case errors.Is(err, errNoOwner):
 		return "No user has a credential for this server yet"
+	case errors.Is(err, mcp.ErrServerNotPooled):
+		return "The server is not loaded yet"
 	case errors.Is(err, mcp.ErrNeedsSignIn):
 		return "Sign in to the server to sync its skills"
 	case errors.Is(err, mcp.ErrNeedsInput):
