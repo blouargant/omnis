@@ -34,10 +34,14 @@ const (
 	// appRPCMaxBody caps a View request body (rpc, context).
 	appRPCMaxBody = 64 << 10
 	// appRPCRate is the most requests one View (session, call) may make per
-	// second, shared by every browser showing it.
+	// second (rpc and context together), shared by every browser showing it.
 	appRPCRate = 10
 	// appResourceTTL is how long a UI resource read is reused.
 	appResourceTTL = 5 * time.Minute
+	// The UI resource cache keeps at most this many pages and bytes of HTML;
+	// past either, the oldest entries are evicted.
+	appResourceCacheMax      = 64
+	appResourceCacheMaxBytes = 32 << 20
 
 	appsProxyPage   = "/mcp-app-proxy.html"
 	appsProxyScript = "/mcp-app-proxy.js"
@@ -183,18 +187,33 @@ func (h *appsHost) cached(key string) (mcpcfg.UIResource, bool) {
 	return c.res, true
 }
 
+// store caches res under key, then evicts expired entries and, oldest first,
+// whatever exceeds appResourceCacheMax entries or appResourceCacheMaxBytes of
+// HTML (the newest entry is always kept).
 func (h *appsHost) store(key string, res mcpcfg.UIResource) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if len(h.cache) > 256 {
-		now := h.now()
+	now := h.now()
+	h.cache[key] = appCachedResource{res: res, at: now}
+	total := 0
+	for k, c := range h.cache {
+		if now.Sub(c.at) >= appResourceTTL {
+			delete(h.cache, k)
+			continue
+		}
+		total += len(c.res.HTML)
+	}
+	for len(h.cache) > 1 && (len(h.cache) > appResourceCacheMax || total > appResourceCacheMaxBytes) {
+		oldest := ""
+		var at time.Time
 		for k, c := range h.cache {
-			if now.Sub(c.at) >= appResourceTTL {
-				delete(h.cache, k)
+			if k != key && (oldest == "" || c.at.Before(at)) {
+				oldest, at = k, c.at
 			}
 		}
+		total -= len(h.cache[oldest].res.HTML)
+		delete(h.cache, oldest)
 	}
-	h.cache[key] = appCachedResource{res: res, at: h.now()}
 }
 
 // checkAppsOrigin validates apps_origin against omnis's own origin. The apps
@@ -599,6 +618,11 @@ func handleAppContext(d serverDeps) gin.HandlerFunc {
 		}
 		meta, call, ok := loadViewCall(c, d, req.Call, true)
 		if !ok {
+			return
+		}
+		// Same per-(session, call) budget as the rpc route.
+		if !d.Apps.allow(meta.ID + "\x00" + req.Call) {
+			c.JSON(http.StatusTooManyRequests, gin.H{"error": "too many requests"})
 			return
 		}
 		if d.Manager != nil && d.Manager.Infra() != nil {
