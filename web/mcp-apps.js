@@ -47,15 +47,17 @@
   }
 
   // csp is a ready policy string, or the server's object (sealed mode) / null.
+  // A string is trusted to come from buildCSP: it is only attribute-escaped here.
+  // The meta goes at the very start of the document (after an optional BOM,
+  // whitespace and <!doctype>), never "inside <head>": searching for <head> can
+  // be fooled by a comment or script text, and any script before the meta would
+  // run unconstrained. The HTML parser moves a leading <meta> into the head.
   function injectCSP(html, csp) {
     var policy = typeof csp === "string" ? csp : buildCSP(csp, "sealed");
     var meta = '<meta http-equiv="Content-Security-Policy" content="' + escAttr(policy) + '">';
     html = String(html);
-    var m = /<head(\s[^>]*)?>/i.exec(html);
-    if (m) return html.slice(0, m.index + m[0].length) + meta + html.slice(m.index + m[0].length);
-    var h = /<html(\s[^>]*)?>/i.exec(html);
-    if (h) return html.slice(0, h.index + h[0].length) + "<head>" + meta + "</head>" + html.slice(h.index + h[0].length);
-    return "<head>" + meta + "</head>" + html;
+    var pre = /^\uFEFF?\s*(?:<!doctype[^>]*>\s*)?/i.exec(html)[0];
+    return pre + meta + html.slice(pre.length);
   }
 
   function isObj(v) { return v !== null && typeof v === "object" && !Array.isArray(v); }
@@ -78,7 +80,7 @@
     if (!hasId) return no("neither a method nor an id");
     var hasResult = d.result !== undefined, hasError = d.error !== undefined;
     if (hasResult === hasError) return no("a response carries exactly one of result and error");
-    if (hasError && !(isObj(d.error) && typeof d.error.code === "number" && typeof d.error.message === "string")) {
+    if (hasError && !(isObj(d.error) && Number.isInteger(d.error.code) && typeof d.error.message === "string")) {
       return no("malformed error object");
     }
     return { ok: true, kind: "response" };
@@ -124,7 +126,7 @@
     var input, hasInput = false, inputSent = false;
     var result, hasResult = false, resultSent = false;
     var cancelReason, cancelled = false, cancelSent = false;
-    var nextId = 1, pendingTeardown = null;
+    var nextId = 1, pendingTeardown = null, initAnswered = false, teardownPromise = null;
 
     var initTimer = setT(function () {
       initTimer = null;
@@ -163,6 +165,11 @@
       if (v.kind === "request") {
         if (msg.method === "ping") { emit({ jsonrpc: "2.0", id: msg.id, result: {} }); return true; }
         if (msg.method === "ui/initialize") {
+          if (initAnswered) {
+            emit({ jsonrpc: "2.0", id: msg.id, error: { code: -32600, message: "already initialized" } });
+            return true;
+          }
+          initAnswered = true;
           var r = typeof opts.initializeResult === "function" ? opts.initializeResult(msg.params) : opts.initializeResult;
           emit({ jsonrpc: "2.0", id: msg.id, result: r || { protocolVersion: PROTOCOL_VERSION } });
           return true;
@@ -170,7 +177,7 @@
         return false;
       }
       if (msg.method === "ui/notifications/initialized") {
-        if (lc.state === "loading") {
+        if (lc.state === "loading" && initAnswered) {
           lc.state = "initialized";
           if (initTimer) { clearT(initTimer); initTimer = null; }
           flush();
@@ -181,7 +188,7 @@
     };
 
     lc.toolInput = function (args) {
-      if (hasInput || lc.state === "closed") return;
+      if (hasInput || cancelled || lc.state === "closed") return;
       hasInput = true; input = args === undefined ? {} : args;
       flush();
     };
@@ -190,6 +197,9 @@
       hasResult = true; result = res;
       flush();
     };
+    // A cancel is queued like the rest. With an input already known the View gets
+    // tool-input then tool-cancelled; with none yet it gets tool-cancelled only,
+    // and a later toolInput is ignored (input never follows cancelled).
     lc.cancel = function (reason) {
       if (cancelled || resultSent || lc.state === "closed") return;
       cancelled = true; cancelReason = reason;
@@ -199,10 +209,11 @@
     // Asks the View to tear down and waits for its answer, at most 1 s. Always
     // resolves; the lifecycle is closed afterwards.
     lc.teardown = function (reason) {
+      if (teardownPromise) return teardownPromise;
       if (lc.state === "closed") return Promise.resolve();
       if (initTimer) { clearT(initTimer); initTimer = null; }
       if (lc.state === "loading") { lc.state = "closed"; return Promise.resolve(); }
-      return new Promise(function (resolve) {
+      teardownPromise = new Promise(function (resolve) {
         var timer = null, finished = false;
         function done() {
           if (finished) return;
@@ -216,6 +227,7 @@
         emit({ jsonrpc: "2.0", id: pendingTeardown.id, method: "ui/resource-teardown", params: { reason: reason } });
         timer = setT(done, opts.teardownMs || TEARDOWN_WAIT_MS);
       });
+      return teardownPromise;
     };
 
     return lc;

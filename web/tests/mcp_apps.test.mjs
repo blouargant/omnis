@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+import { readFileSync } from "node:fs";
 
 const require = createRequire(import.meta.url);
 const A = require("../mcp-apps.js");
@@ -65,8 +66,7 @@ test("output is one line without < or \" (proxy-compatible) and hostile domains 
 
 test("injectCSP puts the meta first in <head>", () => {
   const out = A.injectCSP("<!doctype html><html><head><title>x</title></head><body></body></html>", { connect: ["https://a.example.com"] });
-  const i = out.indexOf("<head>") + "<head>".length;
-  assert.ok(out.slice(i).startsWith('<meta http-equiv="Content-Security-Policy" content="'));
+  assert.ok(out.slice(out.indexOf("<!doctype html>") + "<!doctype html>".length).startsWith('<meta http-equiv="Content-Security-Policy" content="'));
   assert.match(out, /connect-src https:\/\/a\.example\.com/);
 });
 
@@ -76,9 +76,8 @@ test("injectCSP handles head attributes, missing head, header lookalikes", () =>
   assert.ok(out.indexOf(meta) < out.indexOf("<title>"));
   out = A.injectCSP("<html><body><header>h</header></body></html>", null);
   assert.ok(out.indexOf(meta) < out.indexOf("<body>"));
-  assert.match(out, /<head>.*<\/head>/s);
   out = A.injectCSP("<p>fragment</p>", null);
-  assert.ok(out.startsWith("<head>" + meta));
+  assert.ok(out.startsWith(meta));
   assert.ok(out.endsWith("<p>fragment</p>"));
 });
 
@@ -289,4 +288,89 @@ test("hostContext", () => {
 
 test("constants", () => {
   assert.equal(A.PROTOCOL_VERSION, "2026-01-26");
+});
+
+const META = '<meta http-equiv="Content-Security-Policy"';
+
+function injectionCases(inject) {
+  let out = inject("<!-- <head> --><html><head><title>t</title></head></html>");
+  assert.ok(out.startsWith(META), "comment containing <head>");
+  out = inject("<script>alert(1)</script><head></head>");
+  assert.ok(out.indexOf(META) < out.indexOf("<script>"), "script before head");
+  out = inject('<script>var s = "<head>";</script>');
+  assert.ok(out.indexOf(META) < out.indexOf("<script>"), "<head> in a script string");
+  out = inject("\uFEFF  <!DOCTYPE html>\n<html><head></head></html>");
+  assert.ok(out.startsWith("\uFEFF  <!DOCTYPE html>" + META) || /^\uFEFF\s*<!DOCTYPE html>\s*<meta http-equiv/.test(out), "doctype stays first");
+  assert.ok(out.indexOf("<!DOCTYPE") < out.indexOf(META));
+  assert.ok(out.indexOf(META) < out.indexOf("<html>"));
+}
+
+test("injectCSP never searches for <head>: meta goes first, after an optional doctype", () => {
+  injectionCases((h) => A.injectCSP(h, null));
+});
+
+test("mcp-app-proxy.js withCSP follows the same rule", () => {
+  const src = readFileSync(new URL("../mcp-app-proxy.js", import.meta.url), "utf8");
+  const m = /function withCSP\(html, csp\) \{[\s\S]*?\n  \}\n/.exec(src);
+  assert.ok(m, "withCSP found");
+  const withCSP = new Function("buildCSP", "escAttr", m[0] + "return withCSP;")(() => "default-src 'none'", (x) => x);
+  injectionCases((h) => withCSP(h, null));
+});
+
+test("lifecycle: initialized before ui/initialize is ignored; a repeated initialize is an error", () => {
+  const { lc, sent } = harness({ initializeResult: { protocolVersion: "2026-01-26" } });
+  lc.toolInput({});
+  lc.onMessage({ jsonrpc: "2.0", method: "ui/notifications/initialized" });
+  assert.equal(lc.state, "loading");
+  assert.equal(sent.length, 0);
+  lc.onMessage({ jsonrpc: "2.0", id: 1, method: "ui/initialize", params: {} });
+  lc.onMessage({ jsonrpc: "2.0", id: 2, method: "ui/initialize", params: {} });
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].id, 2);
+  assert.equal(sent[1].error.code, -32600);
+  assert.equal(lc.state, "loading");
+  lc.onMessage({ jsonrpc: "2.0", method: "ui/notifications/initialized" });
+  assert.equal(lc.state, "initialized");
+  lc.onMessage({ jsonrpc: "2.0", id: 3, method: "ui/initialize", params: {} });
+  assert.equal(sent.at(-1).error.code, -32600);
+  assert.equal(lc.state, "initialized");
+});
+
+test("lifecycle: cancel before any input sends cancelled only; input never follows cancelled", () => {
+  const { lc, sent, init } = harness();
+  lc.cancel("failed");
+  lc.toolInput({ late: true });
+  init();
+  sent.shift();
+  assert.deepEqual(sent.map((m) => m.method), ["ui/notifications/tool-cancelled"]);
+  lc.toolInput({ later: true });
+  assert.equal(sent.length, 1);
+});
+
+test("lifecycle: a second teardown shares the pending one", async () => {
+  const { lc, sent, init, fire } = harness();
+  init();
+  sent.length = 0;
+  const a = lc.teardown("x");
+  const b = lc.teardown("y");
+  assert.equal(a, b);
+  assert.equal(sent.length, 1);
+  fire(1000);
+  await a;
+  await lc.teardown("z");
+  assert.equal(sent.length, 1);
+});
+
+test("acceptsOnlyOwnFrame pins the opaque origin of a sealed frame", () => {
+  const w = {};
+  assert.equal(A.acceptsOnlyOwnFrame({ source: w, origin: "null" }, w, "null"), true);
+  assert.equal(A.acceptsOnlyOwnFrame({ source: w, origin: "https://evil" }, w, "null"), false);
+  assert.equal(A.acceptsOnlyOwnFrame({ source: w, origin: undefined }, w, "null"), false);
+});
+
+test("validateMessage: error code must be an integer", () => {
+  for (const code of [1.5, NaN, Infinity]) {
+    assert.equal(A.validateMessage({ jsonrpc: "2.0", id: 1, error: { code, message: "m" } }).ok, false);
+  }
+  assert.equal(A.validateMessage({ jsonrpc: "2.0", id: 1, error: { code: -32600, message: "m" } }).ok, true);
 });

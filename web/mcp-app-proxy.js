@@ -51,11 +51,13 @@
     return String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   }
 
+  // The meta goes at the very start (after an optional BOM, whitespace and
+  // <!doctype>), never "inside <head>": a <head> inside a comment or script text
+  // would otherwise let script run before the policy applies.
   function withCSP(html, csp) {
     var meta = '<meta http-equiv="Content-Security-Policy" content="' + escAttr(buildCSP(csp)) + '">';
-    var m = /<head(\s[^>]*)?>/i.exec(html);
-    if (m) return html.slice(0, m.index + m[0].length) + meta + html.slice(m.index + m[0].length);
-    return "<head>" + meta + "</head>" + html;
+    var pre = /^\uFEFF?\s*(?:<!doctype[^>]*>\s*)?/i.exec(html)[0];
+    return pre + meta + html.slice(pre.length);
   }
 
   // Only clipboard writes may ever be granted to a View.
