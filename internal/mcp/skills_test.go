@@ -188,3 +188,30 @@ func TestConfiguredHTTPServers(t *testing.T) {
 		t.Fatal("nil config")
 	}
 }
+
+// A listing that still has a cursor after the page cap is partial: it must be
+// an error, or a caller would prune skills that were merely not listed.
+func TestListSkillsPageCapIsAnError(t *testing.T) {
+	n := 0
+	s := newSkillsServer(t, func(method string, params map[string]any) (int, string, int) {
+		n++
+		return 0, `{"skills":[{"uri":"skill://a` + itoa(n) + `/SKILL.md","frontmatter":{},"resources":[]}],"nextCursor":"c` + itoa(n) + `"}`, 0
+	})
+	got, err := skillsPool(t, s).ListSkills(evCtx(t), "sk", "")
+	if err == nil {
+		t.Fatalf("no error, %d skills", len(got))
+	}
+	if got != nil {
+		t.Fatalf("partial result returned: %d skills", len(got))
+	}
+}
+
+// A server repeating its cursor would loop: also a partial listing.
+func TestListSkillsRepeatedCursorIsAnError(t *testing.T) {
+	s := newSkillsServer(t, func(method string, params map[string]any) (int, string, int) {
+		return 0, `{"skills":[],"nextCursor":"same"}`, 0
+	})
+	if _, err := skillsPool(t, s).ListSkills(evCtx(t), "sk", ""); err == nil {
+		t.Fatal("no error")
+	}
+}

@@ -67,7 +67,12 @@ func (p *Pool) skillsCall(ctx context.Context, server, owner, method string, par
 func (p *Pool) ListSkills(ctx context.Context, server, owner string) ([]ServerSkill, error) {
 	var out []ServerSkill
 	var cursor string
-	for page := 0; page < skillsMaxListPages; page++ {
+	for page := 0; ; page++ {
+		if page == skillsMaxListPages {
+			// A partial listing must not look complete: a caller pruning
+			// what is not listed would delete skills that still exist.
+			return nil, fmt.Errorf("mcp %s: skills/list: more than %d pages", server, skillsMaxListPages)
+		}
 		params := map[string]any{}
 		if cursor != "" {
 			params["cursor"] = cursor
@@ -100,12 +105,14 @@ func (p *Pool) ListSkills(ctx context.Context, server, owner string) ([]ServerSk
 			}
 			out = append(out, sk)
 		}
-		if res.NextCursor == "" || res.NextCursor == cursor {
-			break
+		if res.NextCursor == "" {
+			return out, nil
+		}
+		if res.NextCursor == cursor {
+			return nil, fmt.Errorf("mcp %s: skills/list: the server repeated cursor %q", server, cursor)
 		}
 		cursor = res.NextCursor
 	}
-	return out, nil
 }
 
 // ReadSkillFile reads one file (resources/read): the first content block,
