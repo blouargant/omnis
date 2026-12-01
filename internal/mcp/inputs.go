@@ -249,6 +249,30 @@ func inputCacheKey(ctx context.Context, id string) string {
 	return fn(sessionIDFromContext(ctx)) + "\x00" + id
 }
 
+// inputCacheKeyFor is inputCacheKey for an owner named explicitly (a request
+// made outside any turn, such as a background events poll).
+func inputCacheKeyFor(owner, id string) string {
+	ownerMu.RLock()
+	fn := ownerResolver
+	ownerMu.RUnlock()
+	if fn == nil {
+		return id
+	}
+	return owner + "\x00" + id
+}
+
+// cachedFor returns owner's answer already given for input id, without asking.
+func (r *InputResolver) cachedFor(owner, id string) (string, bool) {
+	if r == nil {
+		return "", false
+	}
+	key := inputCacheKeyFor(owner, id)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	v, ok := r.cache[key]
+	return v, ok
+}
+
 // resolveServerTemplates returns a copy of s with every "${input:id}"
 // reference in any string field replaced by the user's answer. The
 // inputs slice is searched to look up the matching Input declaration;

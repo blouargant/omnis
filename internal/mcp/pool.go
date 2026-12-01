@@ -56,7 +56,9 @@ type Pool struct {
 type poolEntry struct {
 	handle   *Handle
 	refcount int
-	seq      uint64 // creation order (newest = highest)
+	seq      uint64  // creation order (newest = highest)
+	srv      Server  // the configuration it was built from (events.go)
+	inputs   []Input // its Config's input declarations
 }
 
 // NewPool returns an empty pool. The optional resolver enables
@@ -92,7 +94,7 @@ func (p *Pool) Acquire(s Server, inputs []Input) (*Handle, error) {
 		o.cached = cached
 		h := &Handle{Name: s.Name, Toolset: cached, Cached: cached, ReadOnly: s.ReadOnly, Deferred: s.Deferred, key: key, oauth: o}
 		p.seq++
-		p.entries[key] = &poolEntry{handle: h, refcount: 1, seq: p.seq}
+		p.entries[key] = &poolEntry{handle: h, refcount: 1, seq: p.seq, srv: s, inputs: inputs}
 		return h, nil
 	}
 	transport, err := p.buildPooledTransport(s, inputs)
@@ -113,7 +115,7 @@ func (p *Pool) Acquire(s Server, inputs []Input) (*Handle, error) {
 	cached = newCachedToolset(s.Name, newServerToolset(s.Name, client, transport))
 	h := &Handle{Name: s.Name, Toolset: cached, Cached: cached, ReadOnly: s.ReadOnly, Deferred: s.Deferred, key: key}
 	p.seq++
-	p.entries[key] = &poolEntry{handle: h, refcount: 1, seq: p.seq}
+	p.entries[key] = &poolEntry{handle: h, refcount: 1, seq: p.seq, srv: s, inputs: inputs}
 	return h, nil
 }
 

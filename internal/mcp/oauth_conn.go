@@ -1149,6 +1149,41 @@ func (a *ownerAuth) savedSource() oauth2.TokenSource {
 	return a.persisting(base, e.Client, e.Scopes)
 }
 
+// storedAccessToken returns owner's access token for a request made outside
+// any tool call (an events poll): the token of owner's open connection when
+// there is one, else the stored token, refreshed when it expired (bounded by
+// the OAuth HTTP client's timeout). It never signs anyone in: no token, or a
+// refresh the authorization server refused, is ErrNeedsSignIn.
+func (o *oauthServer) storedAccessToken(owner string) (string, error) {
+	var ts oauth2.TokenSource
+	o.mu.Lock()
+	oc := o.owners[owner]
+	o.mu.Unlock()
+	if oc != nil {
+		oc.auth.mu.Lock()
+		ts = oc.auth.ts
+		oc.auth.mu.Unlock()
+	}
+	if ts == nil {
+		ts = (&ownerAuth{o: o, owner: owner, sem: make(chan struct{}, 1)}).savedSource()
+	}
+	if ts == nil {
+		return "", ErrNeedsSignIn
+	}
+	tok, err := ts.Token()
+	if err != nil {
+		var re *oauth2.RetrieveError
+		if errors.As(err, &re) {
+			return "", ErrNeedsSignIn
+		}
+		return "", fmt.Errorf("refreshing the access token failed: %w", err)
+	}
+	if tok == nil || tok.AccessToken == "" {
+		return "", ErrNeedsSignIn
+	}
+	return tok.AccessToken, nil
+}
+
 // secretFor returns the secret of the client a stored token was issued to: the
 // configured one, or the one registered in the shared client store.
 func (a *ownerAuth) secretFor(gc *grantClient) string {
