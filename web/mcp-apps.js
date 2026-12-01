@@ -1,0 +1,231 @@
+// MCP Apps host bridge logic (SEP-1865, spec 2026-01-26): CSP building, JSON-RPC
+// message validation and the View lifecycle state machine. Pure — no DOM, no
+// postMessage; the app card (Task 5) feeds it messages and supplies `send`.
+// Loaded in the browser (window.MCPApps) and by the node tests (module.exports).
+(function () {
+  "use strict";
+
+  var PROTOCOL_VERSION = "2026-01-26";
+  var INIT_TIMEOUT_MS = 10000;
+  var TEARDOWN_WAIT_MS = 1000;
+  var INLINE_MAX_HEIGHT = 640;
+
+  // The spec's CSP for a resource that declares none, verbatim.
+  var DEFAULT_CSP = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' data:; connect-src 'none';";
+
+  // Domains arrive validated by the server; re-checked here because the policy
+  // goes into an attribute (and mcp-app-proxy.js drops any policy containing a
+  // newline, '<' or '"').
+  function domains(v) {
+    return Array.isArray(v) ? v.filter(function (d) { return typeof d === "string" && /^https?:\/\/[^\s;,'"<>]+$/.test(d); }) : [];
+  }
+
+  // csp: {connect, resource, frame, base_uri} arrays or null. mode: "sealed"
+  // (srcdoc, opaque origin: 'self' means nothing) or "proxy" (a real origin:
+  // 'self' allowed for scripts/styles/images/media, as in the spec default).
+  // Never 'self' in connect-src.
+  function buildCSP(csp, mode) {
+    if (!csp || typeof csp !== "object") return DEFAULT_CSP;
+    var self = mode === "proxy" ? "'self' " : "";
+    var res = domains(csp.resource).join(" ");
+    var connect = domains(csp.connect).join(" ") || "'none'";
+    var frame = domains(csp.frame).join(" ") || "'none'";
+    var base = domains(csp.base_uri).join(" ") || "'none'";
+    function src(first) { return (first + (res ? " " + res : "")).trim(); }
+    return "default-src 'none'; script-src " + src(self + "'unsafe-inline'") +
+      "; style-src " + src(self + "'unsafe-inline'") +
+      "; img-src " + src(self + "data:") +
+      "; font-src " + (res || "'none'") +
+      "; media-src " + src(self + "data:") +
+      "; connect-src " + connect +
+      "; frame-src " + frame +
+      "; object-src 'none'; base-uri " + base;
+  }
+
+  function escAttr(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  // csp is a ready policy string, or the server's object (sealed mode) / null.
+  function injectCSP(html, csp) {
+    var policy = typeof csp === "string" ? csp : buildCSP(csp, "sealed");
+    var meta = '<meta http-equiv="Content-Security-Policy" content="' + escAttr(policy) + '">';
+    html = String(html);
+    var m = /<head(\s[^>]*)?>/i.exec(html);
+    if (m) return html.slice(0, m.index + m[0].length) + meta + html.slice(m.index + m[0].length);
+    var h = /<html(\s[^>]*)?>/i.exec(html);
+    if (h) return html.slice(0, h.index + h[0].length) + "<head>" + meta + "</head>" + html.slice(h.index + h[0].length);
+    return "<head>" + meta + "</head>" + html;
+  }
+
+  function isObj(v) { return v !== null && typeof v === "object" && !Array.isArray(v); }
+  function validId(id) { return typeof id === "string" || (typeof id === "number" && isFinite(id)); }
+
+  // JSON-RPC 2.0 shape check. -> {ok:true, kind} | {ok:false, error}
+  function validateMessage(d) {
+    function no(error) { return { ok: false, error: error }; }
+    if (!isObj(d)) return no("message is not an object");
+    if (d.jsonrpc !== "2.0") return no('jsonrpc must be "2.0"');
+    var hasId = Object.prototype.hasOwnProperty.call(d, "id");
+    if (hasId && !validId(d.id)) return no("id must be a string or a number");
+    if (d.method !== undefined) {
+      if (typeof d.method !== "string" || d.method === "") return no("method must be a non-empty string");
+      if (d.result !== undefined || d.error !== undefined) return no("a call cannot carry result or error");
+      if (d.params !== undefined && typeof d.params !== "object") return no("params must be an object or an array");
+      if (d.params === null) return no("params must be an object or an array");
+      return { ok: true, kind: hasId ? "request" : "notification" };
+    }
+    if (!hasId) return no("neither a method nor an id");
+    var hasResult = d.result !== undefined, hasError = d.error !== undefined;
+    if (hasResult === hasError) return no("a response carries exactly one of result and error");
+    if (hasError && !(isObj(d.error) && typeof d.error.code === "number" && typeof d.error.message === "string")) {
+      return no("malformed error object");
+    }
+    return { ok: true, kind: "response" };
+  }
+
+  // Only the card's own frame may talk to the host; expectedOrigin (proxy mode)
+  // additionally pins the sender's origin.
+  function acceptsOnlyOwnFrame(event, frameWindow, expectedOrigin) {
+    if (!event || !frameWindow || event.source !== frameWindow) return false;
+    if (expectedOrigin !== undefined && event.origin !== expectedOrigin) return false;
+    return true;
+  }
+
+  // opts: {theme, locale, timeZone, displayMode, tool, variables}
+  function hostContext(opts) {
+    opts = opts || {};
+    var c = {
+      theme: opts.theme,
+      styles: { variables: opts.variables || {} },
+      displayMode: opts.displayMode,
+      availableDisplayModes: ["inline", "fullscreen"],
+      locale: opts.locale,
+      timeZone: opts.timeZone,
+      platform: "web",
+    };
+    if (opts.displayMode === "inline") c.containerDimensions = { maxHeight: INLINE_MAX_HEIGHT };
+    if (opts.tool) c.toolInfo = { tool: opts.tool };
+    return c;
+  }
+
+  // The View lifecycle: loading -> initialized -> closed. The host sends nothing
+  // to the View before `ui/notifications/initialized` (the initialize response
+  // aside); tool-input/-result/-cancelled queue until then, input always first.
+  //   send(msg): delivers a JSON-RPC object to the View.
+  //   opts: initializeResult (object or () => object, the ui/initialize result),
+  //         onInitTimeout (called once if not initialized after 10 s),
+  //         setTimeout/clearTimeout (injectable clock), initTimeoutMs, teardownMs.
+  function createLifecycle(send, opts) {
+    opts = opts || {};
+    var setT = opts.setTimeout || function (fn, ms) { return setTimeout(fn, ms); };
+    var clearT = opts.clearTimeout || function (t) { clearTimeout(t); };
+    var lc = { state: "loading", timedOut: false };
+    var input, hasInput = false, inputSent = false;
+    var result, hasResult = false, resultSent = false;
+    var cancelReason, cancelled = false, cancelSent = false;
+    var nextId = 1, pendingTeardown = null;
+
+    var initTimer = setT(function () {
+      initTimer = null;
+      if (lc.state !== "loading") return;
+      lc.timedOut = true;
+      if (typeof opts.onInitTimeout === "function") opts.onInitTimeout();
+    }, opts.initTimeoutMs || INIT_TIMEOUT_MS);
+
+    function emit(msg) { if (lc.state !== "closed") send(msg); }
+
+    function flush() {
+      if (lc.state !== "initialized") return;
+      if (hasInput && !inputSent) {
+        inputSent = true;
+        emit({ jsonrpc: "2.0", method: "ui/notifications/tool-input", params: { arguments: input } });
+      }
+      if (cancelled && !cancelSent && !resultSent) {
+        cancelSent = true;
+        emit({ jsonrpc: "2.0", method: "ui/notifications/tool-cancelled", params: { reason: cancelReason } });
+      } else if (hasResult && inputSent && !resultSent && !cancelSent) {
+        resultSent = true;
+        emit({ jsonrpc: "2.0", method: "ui/notifications/tool-result", params: result });
+      }
+    }
+
+    // Returns true when the message was part of the lifecycle and consumed here.
+    lc.onMessage = function (msg) {
+      if (lc.state === "closed" && !pendingTeardown) return false;
+      var v = validateMessage(msg);
+      if (!v.ok) return false;
+      if (v.kind === "response") {
+        if (pendingTeardown && msg.id === pendingTeardown.id) { pendingTeardown.done(); return true; }
+        return false;
+      }
+      if (lc.state === "closed") return false;
+      if (v.kind === "request") {
+        if (msg.method === "ping") { emit({ jsonrpc: "2.0", id: msg.id, result: {} }); return true; }
+        if (msg.method === "ui/initialize") {
+          var r = typeof opts.initializeResult === "function" ? opts.initializeResult(msg.params) : opts.initializeResult;
+          emit({ jsonrpc: "2.0", id: msg.id, result: r || { protocolVersion: PROTOCOL_VERSION } });
+          return true;
+        }
+        return false;
+      }
+      if (msg.method === "ui/notifications/initialized") {
+        if (lc.state === "loading") {
+          lc.state = "initialized";
+          if (initTimer) { clearT(initTimer); initTimer = null; }
+          flush();
+        }
+        return true;
+      }
+      return false;
+    };
+
+    lc.toolInput = function (args) {
+      if (hasInput || lc.state === "closed") return;
+      hasInput = true; input = args === undefined ? {} : args;
+      flush();
+    };
+    lc.toolResult = function (res) {
+      if (hasResult || lc.state === "closed") return;
+      hasResult = true; result = res;
+      flush();
+    };
+    lc.cancel = function (reason) {
+      if (cancelled || resultSent || lc.state === "closed") return;
+      cancelled = true; cancelReason = reason;
+      flush();
+    };
+
+    // Asks the View to tear down and waits for its answer, at most 1 s. Always
+    // resolves; the lifecycle is closed afterwards.
+    lc.teardown = function (reason) {
+      if (lc.state === "closed") return Promise.resolve();
+      if (initTimer) { clearT(initTimer); initTimer = null; }
+      if (lc.state === "loading") { lc.state = "closed"; return Promise.resolve(); }
+      return new Promise(function (resolve) {
+        var timer = null, finished = false;
+        function done() {
+          if (finished) return;
+          finished = true;
+          if (timer) clearT(timer);
+          pendingTeardown = null;
+          lc.state = "closed";
+          resolve();
+        }
+        pendingTeardown = { id: "teardown-" + nextId++, done: done };
+        emit({ jsonrpc: "2.0", id: pendingTeardown.id, method: "ui/resource-teardown", params: { reason: reason } });
+        timer = setT(done, opts.teardownMs || TEARDOWN_WAIT_MS);
+      });
+    };
+
+    return lc;
+  }
+
+  var api = {
+    PROTOCOL_VERSION: PROTOCOL_VERSION,
+    buildCSP: buildCSP, injectCSP: injectCSP, validateMessage: validateMessage,
+    createLifecycle: createLifecycle, acceptsOnlyOwnFrame: acceptsOnlyOwnFrame, hostContext: hostContext,
+  };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  if (typeof window !== "undefined") window.MCPApps = api;
+})();

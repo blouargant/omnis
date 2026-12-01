@@ -1,0 +1,292 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const A = require("../mcp-apps.js");
+
+const DEFAULT_CSP = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' data:; connect-src 'none';";
+
+function directive(policy, name) {
+  const d = policy.split(";").map((s) => s.trim()).find((s) => s.startsWith(name + " "));
+  return d ? d.slice(name.length + 1).split(/\s+/) : null;
+}
+
+test("CSP default is the spec's, verbatim, in both modes", () => {
+  assert.equal(A.buildCSP(null, "proxy"), DEFAULT_CSP);
+  assert.equal(A.buildCSP(undefined, "sealed"), DEFAULT_CSP);
+});
+
+test("declared domains land in the right directives", () => {
+  const p = A.buildCSP({
+    connect: ["https://api.example.com"], resource: ["https://cdn.example.com", "https://*.fonts.example.com"],
+    frame: ["https://embed.example.com"], base_uri: ["https://base.example.com"],
+  }, "proxy");
+  assert.deepEqual(directive(p, "connect-src"), ["https://api.example.com"]);
+  assert.deepEqual(directive(p, "frame-src"), ["https://embed.example.com"]);
+  assert.deepEqual(directive(p, "base-uri"), ["https://base.example.com"]);
+  for (const d of ["script-src", "style-src", "img-src", "media-src", "font-src"]) {
+    assert.ok(directive(p, d).includes("https://cdn.example.com"), d);
+  }
+  assert.deepEqual(directive(p, "font-src"), ["https://cdn.example.com", "https://*.fonts.example.com"]);
+  assert.deepEqual(directive(p, "default-src"), ["'none'"]);
+  assert.deepEqual(directive(p, "object-src"), ["'none'"]);
+});
+
+test("empty declared lists close connect, frame and base-uri", () => {
+  const p = A.buildCSP({}, "sealed");
+  assert.deepEqual(directive(p, "connect-src"), ["'none'"]);
+  assert.deepEqual(directive(p, "frame-src"), ["'none'"]);
+  assert.deepEqual(directive(p, "base-uri"), ["'none'"]);
+  assert.deepEqual(directive(p, "font-src"), ["'none'"]);
+});
+
+test("'self' never in connect-src; only in proxy mode elsewhere", () => {
+  const csp = { connect: ["https://a.example.com"], resource: ["https://r.example.com"] };
+  for (const mode of ["sealed", "proxy"]) {
+    assert.ok(!directive(A.buildCSP(csp, mode), "connect-src").includes("'self'"));
+    assert.ok(!directive(A.buildCSP(null, mode), "connect-src").includes("'self'"));
+  }
+  assert.ok(!A.buildCSP(csp, "sealed").includes("'self'"));
+  const p = A.buildCSP(csp, "proxy");
+  for (const d of ["script-src", "style-src", "img-src", "media-src"]) assert.ok(directive(p, d).includes("'self'"), d);
+  assert.ok(!directive(p, "font-src").includes("'self'"));
+});
+
+test("output is one line without < or \" (proxy-compatible) and hostile domains are dropped", () => {
+  const p = A.buildCSP({
+    connect: ["https://ok.example.com", "https://x.com; script-src *", "https://a.com\"><script>", "javascript:alert(1)", "https://a b.com", 5],
+    resource: ["http://r.example.com"],
+  }, "proxy");
+  assert.doesNotMatch(p, /[\r\n<"]/);
+  assert.deepEqual(directive(p, "connect-src"), ["https://ok.example.com"]);
+  assert.ok(!p.includes("javascript:"));
+});
+
+test("injectCSP puts the meta first in <head>", () => {
+  const out = A.injectCSP("<!doctype html><html><head><title>x</title></head><body></body></html>", { connect: ["https://a.example.com"] });
+  const i = out.indexOf("<head>") + "<head>".length;
+  assert.ok(out.slice(i).startsWith('<meta http-equiv="Content-Security-Policy" content="'));
+  assert.match(out, /connect-src https:\/\/a\.example\.com/);
+});
+
+test("injectCSP handles head attributes, missing head, header lookalikes", () => {
+  const meta = '<meta http-equiv="Content-Security-Policy"';
+  let out = A.injectCSP('<html><head lang="en"><title>t</title></head></html>', null);
+  assert.ok(out.indexOf(meta) < out.indexOf("<title>"));
+  out = A.injectCSP("<html><body><header>h</header></body></html>", null);
+  assert.ok(out.indexOf(meta) < out.indexOf("<body>"));
+  assert.match(out, /<head>.*<\/head>/s);
+  out = A.injectCSP("<p>fragment</p>", null);
+  assert.ok(out.startsWith("<head>" + meta));
+  assert.ok(out.endsWith("<p>fragment</p>"));
+});
+
+test("injectCSP accepts a ready policy string and escapes the attribute", () => {
+  const out = A.injectCSP("<head></head>", "default-src 'none'");
+  assert.ok(out.includes('content="default-src \'none\'"'));
+  const bad = A.injectCSP("<head></head>", 'x"><script>');
+  assert.ok(!bad.includes("<script>"));
+});
+
+test("validateMessage: well-formed shapes", () => {
+  assert.deepEqual(A.validateMessage({ jsonrpc: "2.0", id: 1, method: "ping" }), { ok: true, kind: "request" });
+  assert.deepEqual(A.validateMessage({ jsonrpc: "2.0", id: "a", method: "x", params: {} }), { ok: true, kind: "request" });
+  assert.deepEqual(A.validateMessage({ jsonrpc: "2.0", method: "ui/notifications/initialized" }), { ok: true, kind: "notification" });
+  assert.deepEqual(A.validateMessage({ jsonrpc: "2.0", id: 1, result: {} }), { ok: true, kind: "response" });
+  assert.deepEqual(A.validateMessage({ jsonrpc: "2.0", id: 1, error: { code: -32601, message: "no" } }), { ok: true, kind: "response" });
+});
+
+test("validateMessage: malformed shapes rejected", () => {
+  const bad = [
+    null, undefined, 3, "x", [], {},
+    { id: 1, method: "x" },
+    { jsonrpc: "1.0", id: 1, method: "x" },
+    { jsonrpc: "2.0" },
+    { jsonrpc: "2.0", method: 5 },
+    { jsonrpc: "2.0", method: "" },
+    { jsonrpc: "2.0", id: null, method: "x" },
+    { jsonrpc: "2.0", id: {}, method: "x" },
+    { jsonrpc: "2.0", id: 1, method: "x", params: 5 },
+    { jsonrpc: "2.0", id: 1 },
+    { jsonrpc: "2.0", id: 1, result: {}, error: { code: 1, message: "m" } },
+    { jsonrpc: "2.0", id: 1, error: { code: "1", message: "m" } },
+    { jsonrpc: "2.0", id: 1, error: "boom" },
+    { jsonrpc: "2.0", id: 1, method: "x", result: {} },
+  ];
+  for (const m of bad) {
+    const r = A.validateMessage(m);
+    assert.equal(r.ok, false, JSON.stringify(m));
+    assert.equal(typeof r.error, "string");
+  }
+});
+
+function harness(opts) {
+  const sent = [];
+  const timers = [];
+  const o = Object.assign({
+    setTimeout: (fn, ms) => { const t = { fn, ms, cleared: false }; timers.push(t); return t; },
+    clearTimeout: (t) => { if (t) t.cleared = true; },
+  }, opts || {});
+  const lc = A.createLifecycle((m) => sent.push(m), o);
+  const fire = (ms) => timers.filter((t) => t.ms === ms && !t.cleared).forEach((t) => { t.cleared = true; t.fn(); });
+  const init = () => {
+    lc.onMessage({ jsonrpc: "2.0", id: 1, method: "ui/initialize", params: {} });
+    lc.onMessage({ jsonrpc: "2.0", method: "ui/notifications/initialized" });
+  };
+  return { lc, sent, fire, init };
+}
+
+test("lifecycle: nothing is sent before initialized; queued then flushed input-first", () => {
+  const { lc, sent, init } = harness({ initializeResult: { protocolVersion: "2026-01-26" } });
+  assert.equal(lc.state, "loading");
+  lc.toolResult({ content: [] });
+  lc.toolInput({ a: 1 });
+  assert.equal(sent.length, 0);
+  lc.onMessage({ jsonrpc: "2.0", id: 1, method: "ui/initialize", params: {} });
+  // the initialize response is the only thing allowed before `initialized`
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0], { jsonrpc: "2.0", id: 1, result: { protocolVersion: "2026-01-26" } });
+  assert.equal(lc.state, "loading");
+  lc.onMessage({ jsonrpc: "2.0", method: "ui/notifications/initialized" });
+  assert.equal(lc.state, "initialized");
+  assert.deepEqual(sent.slice(1).map((m) => m.method), ["ui/notifications/tool-input", "ui/notifications/tool-result"]);
+  assert.deepEqual(sent[1].params, { arguments: { a: 1 } });
+  assert.deepEqual(sent[2].params, { content: [] });
+  assert.ok(sent.slice(1).every((m) => m.id === undefined && m.jsonrpc === "2.0"));
+  void init;
+});
+
+test("lifecycle: result before input is reordered, input at most once", () => {
+  const { lc, sent, init } = harness();
+  init();
+  sent.length = 0;
+  lc.toolResult({ content: [{ type: "text", text: "r" }] });
+  assert.equal(sent.length, 0, "result held until the input is known");
+  lc.toolInput({ q: 1 });
+  lc.toolInput({ q: 2 });
+  assert.deepEqual(sent.map((m) => m.method), ["ui/notifications/tool-input", "ui/notifications/tool-result"]);
+  assert.deepEqual(sent[0].params, { arguments: { q: 1 } });
+  lc.toolResult({ content: [] });
+  assert.equal(sent.length, 2, "result also at most once");
+});
+
+test("lifecycle: input then result after initialized go out immediately", () => {
+  const { lc, sent, init } = harness();
+  init();
+  sent.length = 0;
+  lc.toolInput({});
+  assert.equal(sent.length, 1);
+  lc.toolResult({ content: [] });
+  assert.equal(sent.length, 2);
+});
+
+test("lifecycle: cancel is queued, sends tool-cancelled, drops a later result", () => {
+  const { lc, sent, init } = harness();
+  lc.toolInput({});
+  lc.cancel("user stopped");
+  assert.equal(sent.length, 0);
+  init();
+  sent.shift(); // the initialize response
+  assert.deepEqual(sent.map((m) => m.method), ["ui/notifications/tool-input", "ui/notifications/tool-cancelled"]);
+  assert.deepEqual(sent[1].params, { reason: "user stopped" });
+  lc.toolResult({ content: [] });
+  assert.equal(sent.length, 2);
+});
+
+test("lifecycle: ping is answered, unknown requests are left to the caller", () => {
+  const { lc, sent } = harness();
+  assert.equal(lc.onMessage({ jsonrpc: "2.0", id: 7, method: "ping" }), true);
+  assert.deepEqual(sent[0], { jsonrpc: "2.0", id: 7, result: {} });
+  assert.equal(lc.onMessage({ jsonrpc: "2.0", id: 8, method: "tools/call", params: {} }), false);
+  assert.equal(lc.onMessage({ jsonrpc: "2.0", method: "ui/notifications/size-changed", params: {} }), false);
+});
+
+test("teardown resolves on the View's answer", async () => {
+  const { lc, sent, init } = harness();
+  init();
+  sent.length = 0;
+  const p = lc.teardown("tab closed");
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].method, "ui/resource-teardown");
+  assert.deepEqual(sent[0].params, { reason: "tab closed" });
+  assert.notEqual(sent[0].id, undefined);
+  lc.onMessage({ jsonrpc: "2.0", id: sent[0].id, result: {} });
+  await p;
+  assert.equal(lc.state, "closed");
+  lc.toolInput({});
+  assert.equal(sent.length, 1, "nothing after close");
+});
+
+test("teardown resolves after 1 s without an answer", async () => {
+  const { lc, sent, fire, init } = harness();
+  init();
+  const p = lc.teardown("x");
+  let done = false;
+  p.then(() => { done = true; });
+  await Promise.resolve();
+  assert.equal(done, false);
+  fire(1000);
+  await p;
+  assert.equal(lc.state, "closed");
+  assert.equal(sent.at(-1).method, "ui/resource-teardown");
+});
+
+test("teardown of a View that never initialized resolves at once, sending nothing", async () => {
+  const { lc, sent } = harness();
+  await lc.teardown("x");
+  assert.equal(sent.length, 0);
+  assert.equal(lc.state, "closed");
+});
+
+test("init timeout: reports 'not started' after 10 s on a fake clock, not once initialized", () => {
+  let hits = 0;
+  const a = harness({ onInitTimeout: () => { hits++; } });
+  assert.equal(a.lc.timedOut, false);
+  a.fire(9999);
+  assert.equal(hits, 0);
+  a.fire(10000);
+  assert.equal(hits, 1);
+  assert.equal(a.lc.timedOut, true);
+  assert.equal(a.lc.state, "loading");
+
+  let hits2 = 0;
+  const b = harness({ onInitTimeout: () => { hits2++; } });
+  b.init();
+  b.fire(10000);
+  assert.equal(hits2, 0);
+  assert.equal(b.lc.timedOut, false);
+});
+
+test("acceptsOnlyOwnFrame", () => {
+  const mine = {}, other = {};
+  assert.equal(A.acceptsOnlyOwnFrame({ source: mine }, mine), true);
+  assert.equal(A.acceptsOnlyOwnFrame({ source: other }, mine), false);
+  assert.equal(A.acceptsOnlyOwnFrame({ source: null }, mine), false);
+  assert.equal(A.acceptsOnlyOwnFrame({ source: null }, null), false);
+  assert.equal(A.acceptsOnlyOwnFrame(null, mine), false);
+  assert.equal(A.acceptsOnlyOwnFrame({ source: mine, origin: "https://a" }, mine, "https://a"), true);
+  assert.equal(A.acceptsOnlyOwnFrame({ source: mine, origin: "https://b" }, mine, "https://a"), false);
+});
+
+test("hostContext", () => {
+  const c = A.hostContext({ theme: "dark", locale: "fr", timeZone: "Europe/Paris", displayMode: "inline", tool: { name: "t", server: "s" }, variables: { "--color-background-primary": "#fff" } });
+  assert.equal(c.theme, "dark");
+  assert.equal(c.locale, "fr");
+  assert.equal(c.timeZone, "Europe/Paris");
+  assert.equal(c.displayMode, "inline");
+  assert.deepEqual(c.availableDisplayModes, ["inline", "fullscreen"]);
+  assert.deepEqual(c.containerDimensions, { maxHeight: 640 });
+  assert.equal(c.platform, "web");
+  assert.deepEqual(c.toolInfo, { tool: { name: "t", server: "s" } });
+  assert.deepEqual(c.styles, { variables: { "--color-background-primary": "#fff" } });
+  const f = A.hostContext({ theme: "light", displayMode: "fullscreen" });
+  assert.equal(f.containerDimensions, undefined);
+  assert.equal(f.toolInfo, undefined);
+  assert.equal(f.theme, "light");
+  assert.deepEqual(f.styles, { variables: {} });
+});
+
+test("constants", () => {
+  assert.equal(A.PROTOCOL_VERSION, "2026-01-26");
+});
