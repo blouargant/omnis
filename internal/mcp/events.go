@@ -290,7 +290,7 @@ func (p *Pool) statelessCall(ctx context.Context, server, owner, method, name st
 		"protocolVersion": EventsProtocolVersion,
 		"clientInfo":      map[string]any{"name": eventsClientName, "version": eventsClientVersion},
 		"io.modelcontextprotocol/clientCapabilities": map[string]any{
-			"extensions": map[string]any{opt.extension: map[string]any{}},
+			"extensions": statelessExtensions(opt.extension),
 		},
 	}
 	id := eventsReqID.Add(1)

@@ -34,6 +34,8 @@ type Handle struct {
 	key    string
 	// oauth is the per-owner toolset of an `auth: oauth` server (nil otherwise).
 	oauth *oauthServer
+	// set is the shared toolset of any other server (nil for OAuth).
+	set *serverToolset
 }
 
 // Pool deduplicates MCP toolset construction by configuration key. Two
@@ -51,6 +53,9 @@ type Pool struct {
 
 	oauthMu     sync.RWMutex
 	oauthEnvPtr *OAuthEnv // oauth_conn.go
+
+	appMu    sync.Mutex
+	appTools map[string]map[string]*mcp.Tool // server → tool name → tool (apps.go)
 }
 
 type poolEntry struct {
@@ -105,15 +110,18 @@ func (p *Pool) Acquire(s Server, inputs []Input) (*Handle, error) {
 	// The change handler is built before the cached toolset exists: it
 	// captures a pointer filled in right after construction.
 	var cached *CachedToolset
-	client := mcp.NewClient(&mcp.Implementation{Name: "omnis", Version: "dev"}, &mcp.ClientOptions{
+	client := mcp.NewClient(&mcp.Implementation{Name: "omnis", Version: "dev"}, withAppsCapability(&mcp.ClientOptions{
 		ToolListChangedHandler: func(context.Context, *mcp.ToolListChangedRequest) {
 			if cached != nil {
 				cached.Invalidate()
 			}
 		},
-	})
-	cached = newCachedToolset(s.Name, newServerToolset(s.Name, client, transport))
-	h := &Handle{Name: s.Name, Toolset: cached, Cached: cached, ReadOnly: s.ReadOnly, Deferred: s.Deferred, key: key}
+	}))
+	set := newServerToolset(s.Name, client, transport)
+	set.appsOff = !s.appsOn()
+	set.onList = p.recordTools
+	cached = newCachedToolset(s.Name, set)
+	h := &Handle{Name: s.Name, Toolset: cached, Cached: cached, ReadOnly: s.ReadOnly, Deferred: s.Deferred, key: key, set: set}
 	p.seq++
 	p.entries[key] = &poolEntry{handle: h, refcount: 1, seq: p.seq, srv: s, inputs: inputs}
 	return h, nil
@@ -200,6 +208,9 @@ func configKey(s Server) string {
 	h := sha256.New()
 	if s.ReadOnly {
 		h.Write([]byte("read_only\x00"))
+	}
+	if !s.appsOn() {
+		h.Write([]byte("apps=false\x00"))
 	}
 	if s.Deferred != nil {
 		if *s.Deferred {

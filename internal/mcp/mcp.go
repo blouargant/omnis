@@ -80,6 +80,10 @@ type Server struct {
 	// Skills controls whether an http server's skills (MCP Skills
 	// extension) are synced: nil = automatic, false = never.
 	Skills *bool `json:"skills,omitempty"`
+	// Apps controls MCP Apps for this server: nil = on (when the host
+	// enables the extension), false = off — its tools behave as without the
+	// extension (no view, app-only tools not callable).
+	Apps *bool `json:"apps,omitempty"`
 	// Auth selects how an http server authenticates: "" / "none" = static
 	// headers (default), "oauth" = per-user OAuth sign-in.
 	Auth string `json:"auth,omitempty"`
@@ -250,7 +254,9 @@ func buildToolset(s Server) (tool.Toolset, error) {
 	if err != nil {
 		return nil, err
 	}
-	return newServerToolset(s.Name, nil, transport), nil
+	set := newServerToolset(s.Name, nil, transport)
+	set.appsOff = !s.appsOn()
+	return set, nil
 }
 
 // buildTransport constructs the underlying MCP transport for one

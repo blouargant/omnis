@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/blouargant/omnis/core/toolmedia"
@@ -329,6 +330,10 @@ func hashArgs(args map[string]any) string {
 func renderResponse(r map[string]any) string {
 	if r == nil {
 		return ""
+	}
+	if _, ok := r[toolmedia.UIKey]; ok { // host-only (MCP Apps view reference)
+		r = maps.Clone(r)
+		delete(r, toolmedia.UIKey)
 	}
 	if _, ok := r[toolmedia.Key]; ok {
 		var notes []string

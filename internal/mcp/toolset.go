@@ -56,11 +56,17 @@ type serverToolset struct {
 	// sessionOpts is passed to Connect (nil in production; tests pin an
 	// older protocol version where Ping is a real round trip).
 	sessionOpts *mcp.ClientSessionOptions
+
+	// appsOff disables MCP Apps for this server (mcp_config.json apps:false).
+	appsOff bool
+	// onList, when set, receives every full listing (the pool's registry of
+	// tools a view may call, apps.go).
+	onList func(server string, tools []*mcp.Tool)
 }
 
 func newServerToolset(name string, client *mcp.Client, transport mcp.Transport) *serverToolset {
 	if client == nil {
-		client = mcp.NewClient(&mcp.Implementation{Name: "omnis", Version: "dev"}, nil)
+		client = mcp.NewClient(&mcp.Implementation{Name: "omnis", Version: "dev"}, withAppsCapability(nil))
 	}
 	return &serverToolset{name: name, client: client, transport: transport, mu: make(chan struct{}, 1)}
 }
@@ -74,14 +80,29 @@ func (s *serverToolset) Tools(ctx adk.ReadonlyContext) ([]tool.Tool, error) {
 	if err != nil {
 		return nil, err
 	}
+	return modelTools(list, s, s.name, s.appsOff), nil
+}
+
+// modelTools converts the listed tools the model may see: an app-only tool
+// (MCP Apps visibility without "model") is never declared to the model.
+func modelTools(list []*mcp.Tool, set toolCaller, server string, appsOff bool) []tool.Tool {
 	out := make([]tool.Tool, 0, len(list))
 	for _, t := range list {
 		if t == nil {
 			continue
 		}
-		out = append(out, newMCPTool(t, s))
+		ui := parseToolUI(server, t)
+		if !ui.modelVisible() {
+			continue
+		}
+		mt := newMCPTool(t, set)
+		mt.server = server
+		if !appsOff {
+			mt.resourceURI = ui.ResourceURI
+		}
+		out = append(out, mt)
 	}
-	return out, nil
+	return out
 }
 
 // Close closes the session. Later calls fail with mcp.ErrConnectionClosed.
@@ -234,6 +255,9 @@ func (s *serverToolset) listTools(ctx context.Context) ([]*mcp.Tool, error) {
 		}
 		tools = append(tools, resp.Tools...)
 		if resp.NextCursor == "" {
+			if s.onList != nil {
+				s.onList(s.name, tools)
+			}
 			return tools, nil
 		}
 		cursor = resp.NextCursor
@@ -243,6 +267,13 @@ func (s *serverToolset) listTools(ctx context.Context) ([]*mcp.Tool, error) {
 func (s *serverToolset) callTool(ctx context.Context, params *mcp.CallToolParams) (*mcp.CallToolResult, error) {
 	res, _, err := withRetry(ctx, s, func(session *mcp.ClientSession) (*mcp.CallToolResult, error) {
 		return session.CallTool(ctx, params)
+	})
+	return res, err
+}
+
+func (s *serverToolset) readResource(ctx context.Context, params *mcp.ReadResourceParams) (*mcp.ReadResourceResult, error) {
+	res, _, err := withRetry(ctx, s, func(session *mcp.ClientSession) (*mcp.ReadResourceResult, error) {
+		return session.ReadResource(ctx, params)
 	})
 	return res, err
 }
@@ -260,6 +291,11 @@ type mcpTool struct {
 	decl        *genai.FunctionDeclaration
 	annotations *mcp.ToolAnnotations
 	set         toolCaller
+
+	// server is the MCP server's name; resourceURI the tool's MCP Apps view
+	// ("" = none, or apps off for the server).
+	server      string
+	resourceURI string
 }
 
 func newMCPTool(t *mcp.Tool, set toolCaller) *mcpTool {
@@ -306,6 +342,11 @@ func (t *mcpTool) Run(ctx adk.ToolContext, args any) (map[string]any, error) {
 	}
 	if len(store.refs) > 0 {
 		out[toolmedia.Key] = store.refs
+	}
+	if t.resourceURI != "" && AppsEnabled() {
+		if ref, ok := saveAppCall(mediaSessionID(ctx), ctx.FunctionCallID(), t.server, t.name, t.resourceURI, args, res); ok {
+			out[UIKey] = ref
+		}
 	}
 	return out, nil
 }

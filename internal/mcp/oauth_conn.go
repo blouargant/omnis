@@ -336,13 +336,7 @@ func (o *oauthServer) Tools(rctx adk.ReadonlyContext) ([]tool.Tool, error) {
 		}
 		return nil, err
 	}
-	out := make([]tool.Tool, 0, len(list))
-	for _, t := range list {
-		if t != nil {
-			out = append(out, newMCPTool(t, o))
-		}
-	}
-	return out, nil
+	return modelTools(list, o, o.srv.Name, !o.srv.appsOn()), nil
 }
 
 // callTool runs a call on the session of the calling owner (resolved from ctx
@@ -353,14 +347,43 @@ func (o *oauthServer) callTool(ctx context.Context, params *mcp.CallToolParams) 
 	if err != nil {
 		return nil, err
 	}
+	return o.callToolAs(ctx, owner, params)
+}
+
+// callToolAs runs a call on owner's session (owner given by the caller, e.g.
+// an MCP Apps view outside any agent turn).
+func (o *oauthServer) callToolAs(ctx context.Context, owner string, params *mcp.CallToolParams) (*mcp.CallToolResult, error) {
+	var res *mcp.CallToolResult
+	err := o.useOwner(ctx, owner, func(ctx context.Context, set *serverToolset) error {
+		var err error
+		res, err = set.callTool(ctx, params)
+		return err
+	})
+	return res, err
+}
+
+// readResourceAs runs a resources/read on owner's session.
+func (o *oauthServer) readResourceAs(ctx context.Context, owner string, params *mcp.ReadResourceParams) (*mcp.ReadResourceResult, error) {
+	var res *mcp.ReadResourceResult
+	err := o.useOwner(ctx, owner, func(ctx context.Context, set *serverToolset) error {
+		var err error
+		res, err = set.readResource(ctx, params)
+		return err
+	})
+	return res, err
+}
+
+// useOwner runs fn on owner's connection; a token refused during the call
+// drops the connection.
+func (o *oauthServer) useOwner(ctx context.Context, owner string, fn func(context.Context, *serverToolset) error) error {
 	if o.pool.oauthEnv() == nil {
-		return nil, errOAuthUnavailable
+		return errOAuthUnavailable
 	}
 	oc, release, err := o.acquire(owner)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	res, err := oc.set.callTool(withSignInAttempt(ctx), params)
+	err = fn(withSignInAttempt(ctx), oc.set)
 	release()
 	if err != nil {
 		if e := oc.auth.takeErr(); e != nil {
@@ -370,7 +393,7 @@ func (o *oauthServer) callTool(ctx context.Context, params *mcp.CallToolParams) 
 	if !o.hasToken(owner) { // refused during the call (or its replies)
 		o.dropConn(owner, oc)
 	}
-	return res, err
+	return err
 }
 
 // connect opens owner's session, signing in when needed. ctx must allow a
@@ -445,11 +468,16 @@ func (o *oauthServer) buildOwnerConn(owner string) *ownerConn {
 	if o.hasToken(owner) {
 		a.ts = o.ownerSource(owner)
 	}
-	client := mcp.NewClient(&mcp.Implementation{Name: "omnis", Version: "dev"}, &mcp.ClientOptions{
+	client := mcp.NewClient(&mcp.Implementation{Name: "omnis", Version: "dev"}, withAppsCapability(&mcp.ClientOptions{
 		ToolListChangedHandler: func(context.Context, *mcp.ToolListChangedRequest) { o.invalidate(owner) },
-	})
+	}))
 	transport := &ownerTransport{o: o, auth: a}
-	return &ownerConn{owner: owner, set: newServerToolset(o.srv.Name, client, transport), auth: a}
+	set := newServerToolset(o.srv.Name, client, transport)
+	set.appsOff = !o.srv.appsOn()
+	if o.pool != nil {
+		set.onList = o.pool.recordTools
+	}
+	return &ownerConn{owner: owner, set: set, auth: a}
 }
 
 // connectAhead signs owner in from the UI (Pool.Connect) on a connection of
