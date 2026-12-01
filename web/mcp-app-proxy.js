@@ -4,21 +4,14 @@
 // forwards every other message both ways. Parent messages are accepted only
 // from omnis's origin: the ?host= parameter, which must match the origin of
 // document.referrer (the page that framed this one).
+//
+// The pure helpers are also exported for the node tests (module.exports); the
+// browser part runs only where there is a window.
 (function () {
   "use strict";
 
-  function originOf(u) {
-    try { return new URL(u).origin; } catch (e) { return ""; }
-  }
-
-  var host = originOf(new URLSearchParams(location.search).get("host") || "");
-  var referrer = originOf(document.referrer);
-  if (!host || host === "null" || host !== referrer) {
-    console.error("mcp-app-proxy: refusing to run: host origin does not match the framing page");
-    return;
-  }
-
-  var inner = null;
+  var SPEC_DEFAULT = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' data:; connect-src 'none';";
+  var FORM_ACTION = "form-action 'none'";
 
   // CSP for the View: the spec's default when the resource declares none,
   // else built from its declared domains. Never 'self' in connect-src.
@@ -29,7 +22,7 @@
       return csp && !/[\r\n<"]/.test(csp) ? csp : buildCSP(null);
     }
     if (!csp || typeof csp !== "object") {
-      return "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' data:; connect-src 'none';";
+      return SPEC_DEFAULT + " " + FORM_ACTION + ";";
     }
     function list(v) { return Array.isArray(v) ? v.filter(function (d) { return typeof d === "string" && /^https?:\/\/[^\s;,'"]+$/.test(d); }) : []; }
     var res = list(csp.resource).join(" ");
@@ -44,7 +37,7 @@
       "; media-src " + src("data:") +
       "; connect-src " + connect +
       "; frame-src " + frame +
-      "; object-src 'none'; base-uri " + base;
+      "; object-src 'none'; base-uri " + base + "; " + FORM_ACTION;
   }
 
   function escAttr(s) {
@@ -56,15 +49,47 @@
   // would otherwise let script run before the policy applies.
   function withCSP(html, csp) {
     var meta = '<meta http-equiv="Content-Security-Policy" content="' + escAttr(buildCSP(csp)) + '">';
-    var pre = /^\uFEFF?\s*(?:<!doctype[^>]*>\s*)?/i.exec(html)[0];
+    var pre = /^﻿?\s*(?:<!doctype[^>]*>\s*)?/i.exec(html)[0];
     return pre + meta + html.slice(pre.length);
   }
+
+  // bindProxyRealm puts the View's policy on this proxy document itself. The
+  // inner frame is same-origin with the proxy (allow-same-origin), so a View
+  // could otherwise call parent.fetch() and run under the proxy's policy,
+  // which has no connect-src. A CSP <meta> added later still applies to the
+  // document from then on, and the srcdoc child inherits it as well.
+  function bindProxyRealm(doc, csp) {
+    var meta = doc.createElement("meta");
+    meta.setAttribute("http-equiv", "Content-Security-Policy");
+    meta.setAttribute("content", buildCSP(csp));
+    doc.head.appendChild(meta);
+  }
+
+  var api = { buildCSP: buildCSP, withCSP: withCSP, bindProxyRealm: bindProxyRealm };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  if (typeof window === "undefined" || typeof document === "undefined") return;
+
+  function originOf(u) {
+    try { return new URL(u).origin; } catch (e) { return ""; }
+  }
+
+  var host = originOf(new URLSearchParams(location.search).get("host") || "");
+  var referrer = originOf(document.referrer);
+  if (!host || host === "null" || host !== referrer) {
+    console.error("mcp-app-proxy: refusing to run: host origin does not match the framing page");
+    return;
+  }
+
+  var inner = null;
 
   // Only clipboard writes may ever be granted to a View.
   var permissionPolicy = { clipboardWrite: "clipboard-write" };
 
   function build(params) {
     if (inner || !params || typeof params.html !== "string") return;
+    // Bind this realm first: from here on the proxy page itself is under
+    // the View's policy (it needs none of what it forbids).
+    bindProxyRealm(document, params.csp);
     inner = document.createElement("iframe");
     inner.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms");
     var allow = [];

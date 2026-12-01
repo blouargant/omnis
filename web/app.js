@@ -7250,16 +7250,31 @@ async function loadAppCard(rec) {
   }
   // A frame re-inserted into the page (session switched back, panes rebuilt)
   // is a new View: ensureAppLifecycle starts a fresh lifecycle for it.
-  iframe.addEventListener("load", () => ensureAppLifecycle(rec));
+  // A second load of the same window in sealed mode is the View navigating its
+  // own frame: that page runs without our CSP, so the bridge stops.
+  iframe.addEventListener("load", () => onAppFrameLoad(rec));
   rec.iframe = iframe;
   rec.card.querySelector(".mcp-app-body").appendChild(iframe);
+  ensureAppLifecycle(rec);
+}
+
+function onAppFrameLoad(rec) {
+  if (rec.closed || !rec.iframe) return;
+  if (MCPApps.frameLoad(rec, rec.iframe.contentWindow, rec.mode) === "navigated") {
+    rec.navigated = true;
+    if (rec.lc) rec.lc.close();
+    setAppStatus(rec, tr("chat.app.navigated"), true);
+    rec.card.querySelector(".mcp-app-fallback").open = true;
+    return;
+  }
+  rec.navigated = false;
   ensureAppLifecycle(rec);
 }
 
 // ensureAppLifecycle binds a lifecycle to the frame's current window, starting
 // a new one when the window changed (a reloaded View) or the last one closed.
 function ensureAppLifecycle(rec) {
-  if (rec.closed || rec.disposing || !rec.iframe || !rec.data) return;
+  if (rec.closed || rec.disposing || rec.navigated || !rec.iframe || !rec.data) return;
   const w = rec.iframe.contentWindow;
   if (!w) return;
   if (rec.lc && rec.lcWindow === w && rec.lc.state !== "closed") return;
@@ -7279,6 +7294,7 @@ function ensureAppLifecycle(rec) {
 }
 
 function postToApp(rec, msg) {
+  if (rec.navigated) return;
   const w = rec.iframe && rec.iframe.contentWindow;
   if (!w) return;
   w.postMessage(msg, rec.mode === "proxy" ? rec.origin : "*");
@@ -7399,6 +7415,7 @@ window.addEventListener("message", (ev) => {
   for (const rec of appCards) {
     if (!rec.iframe || rec.closed) continue;
     const w = rec.iframe.contentWindow;
+    if (rec.navigated && ev.source === w) return; // a navigated View is no longer heard
     if (!MCPApps.acceptsOnlyOwnFrame(ev, w, rec.mode === "proxy" ? rec.origin : "null")) continue;
     onAppMessage(rec, ev.data);
     return;

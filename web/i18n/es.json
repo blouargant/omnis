@@ -1239,6 +1239,7 @@
   "chat.app.loading": "Cargando la aplicación…",
   "chat.app.loadFailed": "No se pudo cargar esta aplicación.",
   "chat.app.notStarted": "Esta aplicación no se inició.",
+  "chat.app.navigated": "Esta app abandonó su página; se ha detenido. Resultado en texto abajo.",
   "chat.app.closed": "Aplicación cerrada.",
   "chat.app.sandboxed": "aislada (sandbox)",
   "chat.app.isolated": "origen aislado",

@@ -13,9 +13,17 @@ function directive(policy, name) {
   return d ? d.slice(name.length + 1).split(/\s+/) : null;
 }
 
-test("CSP default is the spec's, verbatim, in both modes", () => {
-  assert.equal(A.buildCSP(null, "proxy"), DEFAULT_CSP);
-  assert.equal(A.buildCSP(undefined, "sealed"), DEFAULT_CSP);
+test("CSP default is the spec's, verbatim, then form-action 'none', in both modes", () => {
+  assert.equal(A.buildCSP(null, "proxy"), DEFAULT_CSP + " form-action 'none';");
+  assert.equal(A.buildCSP(undefined, "sealed"), DEFAULT_CSP + " form-action 'none';");
+});
+
+test("form-action 'none' in every built policy", () => {
+  for (const mode of ["sealed", "proxy"]) {
+    assert.deepEqual(directive(A.buildCSP({ connect: ["https://a.example.com"] }, mode), "form-action"), ["'none'"]);
+    assert.deepEqual(directive(A.buildCSP({}, mode), "form-action"), ["'none'"]);
+    assert.deepEqual(directive(A.buildCSP(null, mode), "form-action"), ["'none'"]);
+  }
 });
 
 test("declared domains land in the right directives", () => {
@@ -460,4 +468,41 @@ test("rpcBody serialises within 64 KiB, else null", () => {
   assert.equal(A.rpcBody({ call: "c", text: "é".repeat(40000) }), null); // 80 KB of UTF-8
   const cyc = {}; cyc.self = cyc;
   assert.equal(A.rpcBody(cyc), null);
+});
+
+test("appMessageText replaces whitespace, / and ] in the names so the prefix stays matchable", () => {
+  // Mirrors agent/mcp_apps.go appTurnRE.
+  const re = /^\[App [^/\]\s]+\/[^\]\s]+\] /;
+  assert.equal(A.appMessageText("my srv", "a/b]c\td", "hi"), "[App my_srv/a_b_c_d] hi");
+  assert.equal(A.appMessageText("s/x]", "t", "hi"), "[App s_x_/t] hi");
+  for (const [s, t] of [["a b", "c"], ["a/b", "c"], ["a]", "b"], ["s", "t u"], ["s", "t]"], ["s\nn", "t"]]) {
+    assert.match(A.appMessageText(s, t, "x"), re, JSON.stringify([s, t]));
+  }
+});
+
+test("frameLoad: in sealed mode a second load of the same frame window is a self-navigation", () => {
+  const st = {};
+  const w1 = {}, w2 = {};
+  assert.equal(A.frameLoad(st, w1, "sealed"), "start");
+  assert.equal(A.frameLoad(st, w1, "sealed"), "navigated");
+  // a re-inserted frame is a new window: a fresh View
+  assert.equal(A.frameLoad(st, w2, "sealed"), "start");
+  assert.equal(A.frameLoad(st, w2, "sealed"), "navigated");
+  // proxy mode: the proxy page owns its document; every load starts
+  const p = {};
+  assert.equal(A.frameLoad(p, w1, "proxy"), "start");
+  assert.equal(A.frameLoad(p, w1, "proxy"), "start");
+  assert.equal(A.frameLoad({}, null, "sealed"), "start");
+});
+
+test("lifecycle close stops every post without a teardown message", () => {
+  const { lc, sent, init } = harness({ initializeResult: { protocolVersion: "2026-01-26" } });
+  init();
+  const n = sent.length;
+  lc.close();
+  assert.equal(lc.state, "closed");
+  lc.toolInput({ a: 1 });
+  lc.toolResult({ content: [] });
+  assert.equal(lc.onMessage({ jsonrpc: "2.0", id: 9, method: "ping" }), false);
+  assert.equal(sent.length, n);
 });

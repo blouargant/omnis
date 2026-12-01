@@ -12,6 +12,9 @@
 
   // The spec's CSP for a resource that declares none, verbatim.
   var DEFAULT_CSP = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' data:; connect-src 'none';";
+  // Appended to every policy: a View never submits a form anywhere (it would
+  // navigate its frame, which no CSP of ours would then cover).
+  var FORM_ACTION = "form-action 'none'";
 
   // Domains arrive validated by the server; re-checked here because the policy
   // goes into an attribute (and mcp-app-proxy.js drops any policy containing a
@@ -25,7 +28,7 @@
   // 'self' allowed for scripts/styles/images/media, as in the spec default).
   // Never 'self' in connect-src.
   function buildCSP(csp, mode) {
-    if (!csp || typeof csp !== "object") return DEFAULT_CSP;
+    if (!csp || typeof csp !== "object") return DEFAULT_CSP + " " + FORM_ACTION + ";";
     var self = mode === "proxy" ? "'self' " : "";
     var res = domains(csp.resource).join(" ");
     var connect = domains(csp.connect).join(" ") || "'none'";
@@ -39,7 +42,7 @@
       "; media-src " + src(self + "data:") +
       "; connect-src " + connect +
       "; frame-src " + frame +
-      "; object-src 'none'; base-uri " + base;
+      "; object-src 'none'; base-uri " + base + "; " + FORM_ACTION;
   }
 
   function escAttr(s) {
@@ -230,7 +233,26 @@
       return teardownPromise;
     };
 
+    // Closes the lifecycle at once: nothing more is posted, no teardown asked
+    // (the View it was bound to is gone, e.g. it navigated its frame away).
+    lc.close = function () {
+      if (initTimer) { clearT(initTimer); initTimer = null; }
+      pendingTeardown = null;
+      lc.state = "closed";
+    };
+
     return lc;
+  }
+
+  // frameLoad classifies a frame's load event. A frame's window object stays
+  // the same across navigations and is new when the frame is re-inserted, so
+  // in sealed mode a second load of the same window means the View navigated
+  // its own frame — the new document runs without our injected CSP. In proxy
+  // mode the proxy page owns that frame and every load is a fresh start.
+  function frameLoad(state, win, mode) {
+    if (mode === "sealed" && win && state.loadedWindow === win) return "navigated";
+    state.loadedWindow = win || null;
+    return "start";
   }
 
   // ---- card helpers (app.js) ----
@@ -261,10 +283,13 @@
 
   // appMessageText is the turn text an allowed ui/message sends: the app prefix
   // then the message, ≤ 8 KiB in all. "" when the message is empty.
+  // Whitespace, "/" and "]" in a name become "_": the server matches the
+  // prefix as "[App <server>/<tool>] " (agent appTurnRE).
   function appMessageText(server, tool, text) {
     var body = String(text == null ? "" : text).trim();
     if (!body) return "";
-    return capBytes("[App " + server + "/" + tool + "] " + body, MESSAGE_MAX_BYTES);
+    function name(v) { return String(v).replace(/[\s\/\]]/g, "_"); }
+    return capBytes("[App " + name(server) + "/" + name(tool) + "] " + body, MESSAGE_MAX_BYTES);
   }
 
   function textParts(content) {
@@ -349,7 +374,7 @@
     proxyFrameSrc: proxyFrameSrc, frameAllow: frameAllow, allowedDisplayMode: allowedDisplayMode,
     INLINE_MAX_HEIGHT: INLINE_MAX_HEIGHT,
     buildCSP: buildCSP, injectCSP: injectCSP, validateMessage: validateMessage,
-    createLifecycle: createLifecycle, acceptsOnlyOwnFrame: acceptsOnlyOwnFrame, hostContext: hostContext,
+    createLifecycle: createLifecycle, frameLoad: frameLoad, acceptsOnlyOwnFrame: acceptsOnlyOwnFrame, hostContext: hostContext,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof window !== "undefined") window.MCPApps = api;
