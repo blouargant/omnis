@@ -22,6 +22,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -269,15 +270,27 @@ func (p *Pool) eventsCall(ctx context.Context, server, owner, method, name strin
 
 	resp, err := p.oauthEnv().httpClient().Do(req)
 	if err != nil {
+		// A *url.Error names the URL, which may hold a resolved ${input:}.
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = ue.Err
+		}
 		return nil, fmt.Errorf("mcp %s: %s: %w", server, method, err)
 	}
 	defer drainClose(resp)
 	if resp.StatusCode == http.StatusUnauthorized {
 		return nil, fmt.Errorf("mcp %s: %w", server, ErrNeedsSignIn)
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, eventsMaxBody))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, eventsMaxBody+1))
 	if err != nil {
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = ue.Err
+		}
 		return nil, fmt.Errorf("mcp %s: %s: reading the response: %w", server, method, err)
+	}
+	if len(data) > eventsMaxBody {
+		return nil, fmt.Errorf("mcp %s: %s: response too large (over %d bytes)", server, method, eventsMaxBody)
 	}
 	msg, perr := parseRPCResponse(resp.Header.Get("Content-Type"), data, id)
 	if perr != nil {
@@ -317,15 +330,18 @@ type rpcResponse struct {
 // parseRPCResponse reads the response to request id from a JSON body or from
 // a text/event-stream body (the first data message answering id).
 func parseRPCResponse(contentType string, data []byte, id int64) (rpcResponse, error) {
+	want := fmt.Sprint(id)
 	mt, _, _ := mime.ParseMediaType(contentType)
 	if mt != "text/event-stream" {
 		var msg rpcResponse
 		if err := json.Unmarshal(data, &msg); err != nil {
 			return rpcResponse{}, fmt.Errorf("invalid JSON-RPC response: %w", err)
 		}
+		if !idMatches(msg.ID, want) {
+			return rpcResponse{}, fmt.Errorf("JSON-RPC response id %s does not answer request %s", msg.ID, want)
+		}
 		return msg, nil
 	}
-	want := fmt.Sprint(id)
 	var buf []string
 	try := func() (rpcResponse, bool) {
 		if len(buf) == 0 {
@@ -337,7 +353,7 @@ func parseRPCResponse(contentType string, data []byte, id int64) (rpcResponse, e
 		if err != nil || (msg.Result == nil && msg.Error == nil) {
 			return rpcResponse{}, false
 		}
-		if len(msg.ID) > 0 && strings.Trim(string(msg.ID), `"`) != want {
+		if !idMatches(msg.ID, want) {
 			return rpcResponse{}, false
 		}
 		return msg, true
@@ -359,4 +375,13 @@ func parseRPCResponse(contentType string, data []byte, id int64) (rpcResponse, e
 		return msg, nil
 	}
 	return rpcResponse{}, errors.New("no JSON-RPC response in the event stream")
+}
+
+// idMatches reports whether a response id answers request want. An absent or
+// null id is accepted (a server may answer an unparsable request so).
+func idMatches(id json.RawMessage, want string) bool {
+	if len(id) == 0 || string(id) == "null" {
+		return true
+	}
+	return strings.Trim(string(id), `"`) == want
 }

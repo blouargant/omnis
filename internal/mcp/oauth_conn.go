@@ -274,6 +274,9 @@ type oauthServer struct {
 	issuerMu sync.Mutex
 	issuer   string // discovered authorization server (cached)
 
+	srcMu sync.Mutex
+	srcs  map[string]*storedSource // owner → the one source of their stored token
+
 	placeholder *connectTool
 }
 
@@ -287,7 +290,7 @@ type ownerConn struct {
 }
 
 func newOAuthServer(s Server, inputs []Input, p *Pool) *oauthServer {
-	o := &oauthServer{srv: s, inputs: inputs, pool: p, now: time.Now, owners: map[string]*ownerConn{}}
+	o := &oauthServer{srv: s, inputs: inputs, pool: p, now: time.Now, owners: map[string]*ownerConn{}, srcs: map[string]*storedSource{}}
 	o.placeholder = &connectTool{o: o}
 	return o
 }
@@ -439,7 +442,9 @@ func (o *oauthServer) newOwnerConnLocked(owner string) *ownerConn {
 // buildOwnerConn builds a connection for owner without registering it.
 func (o *oauthServer) buildOwnerConn(owner string) *ownerConn {
 	a := &ownerAuth{o: o, owner: owner, sem: make(chan struct{}, 1)}
-	a.ts = a.savedSource()
+	if o.hasToken(owner) {
+		a.ts = o.ownerSource(owner)
+	}
 	client := mcp.NewClient(&mcp.Implementation{Name: "omnis", Version: "dev"}, &mcp.ClientOptions{
 		ToolListChangedHandler: func(context.Context, *mcp.ToolListChangedRequest) { o.invalidate(owner) },
 	})
@@ -923,8 +928,8 @@ const signedInElsewhereWait = 30 * time.Second
 func (a *ownerAuth) awaitStoredToken(ctx context.Context) oauth2.TokenSource {
 	deadline := time.Now().Add(signedInElsewhereWait)
 	for {
-		if ts := a.savedSource(); ts != nil {
-			return ts
+		if a.o.hasToken(a.owner) {
+			return a.o.ownerSource(a.owner)
 		}
 		if time.Now().After(deadline) {
 			return nil
@@ -1149,11 +1154,76 @@ func (a *ownerAuth) savedSource() oauth2.TokenSource {
 	return a.persisting(base, e.Client, e.Scopes)
 }
 
+// storedSource is the one refreshing source of an owner's stored token,
+// shared by the owner's connections and the events polls: two sources
+// holding the same refresh token would each spend it, and a provider rotating
+// refresh tokens refuses the second use (or revokes the whole grant).
+type storedSource struct {
+	mu   sync.Mutex
+	ts   oauth2.TokenSource
+	base *oauth2.Token // the stored token ts was built from
+	cur  *oauth2.Token // the last token ts returned
+}
+
+// ownerSource returns a token source reading owner's stored token through
+// the shared source (see storedToken).
+func (o *oauthServer) ownerSource(owner string) oauth2.TokenSource {
+	return ownerStoredSource{o: o, owner: owner}
+}
+
+type ownerStoredSource struct {
+	o     *oauthServer
+	owner string
+}
+
+func (s ownerStoredSource) Token() (*oauth2.Token, error) { return s.o.storedToken(s.owner) }
+
+// sameToken reports whether a and b are the same grant state.
+func sameToken(a, b *oauth2.Token) bool {
+	return a != nil && b != nil && a.AccessToken == b.AccessToken && a.RefreshToken == b.RefreshToken
+}
+
+// storedToken returns owner's stored token, refreshed when it expired, one
+// caller at a time per owner. The source is rebuilt only when the stored
+// entry was replaced by someone else (a new sign-in); no stored token is an
+// invalid_grant error, so go-sdk sends no header and a 401 follows.
+func (o *oauthServer) storedToken(owner string) (*oauth2.Token, error) {
+	o.srcMu.Lock()
+	ss := o.srcs[owner]
+	if ss == nil {
+		ss = &storedSource{}
+		o.srcs[owner] = ss
+	}
+	o.srcMu.Unlock()
+
+	ss.mu.Lock()
+	defer ss.mu.Unlock()
+	e, ok := o.tokens(owner).loadEntry(o.srv.Name, o.srv.URL)
+	if !ok || e.Token == nil {
+		ss.ts, ss.base, ss.cur = nil, nil, nil
+		return nil, &oauth2.RetrieveError{ErrorCode: "invalid_grant", ErrorDescription: "no stored token"}
+	}
+	if ss.ts == nil || !(sameToken(e.Token, ss.base) || sameToken(e.Token, ss.cur)) {
+		ss.ts = (&ownerAuth{o: o, owner: owner, sem: make(chan struct{}, 1)}).savedSource()
+		ss.base, ss.cur = e.Token, nil
+		if ss.ts == nil {
+			return nil, &oauth2.RetrieveError{ErrorCode: "invalid_grant", ErrorDescription: "no stored token"}
+		}
+	}
+	tok, err := ss.ts.Token()
+	if err != nil {
+		return nil, err
+	}
+	ss.cur = tok
+	return tok, nil
+}
+
 // storedAccessToken returns owner's access token for a request made outside
-// any tool call (an events poll): the token of owner's open connection when
-// there is one, else the stored token, refreshed when it expired (bounded by
-// the OAuth HTTP client's timeout). It never signs anyone in: no token, or a
-// refresh the authorization server refused, is ErrNeedsSignIn.
+// any tool call (an events poll): through the token source of owner's open
+// connection when there is one, else the shared source of the stored token
+// (refreshed when it expired, bounded by the OAuth HTTP client's timeout). It
+// never signs anyone in: no token, or a refresh the authorization server
+// refused, is ErrNeedsSignIn.
 func (o *oauthServer) storedAccessToken(owner string) (string, error) {
 	var ts oauth2.TokenSource
 	o.mu.Lock()
@@ -1165,16 +1235,17 @@ func (o *oauthServer) storedAccessToken(owner string) (string, error) {
 		oc.auth.mu.Unlock()
 	}
 	if ts == nil {
-		ts = (&ownerAuth{o: o, owner: owner, sem: make(chan struct{}, 1)}).savedSource()
-	}
-	if ts == nil {
-		return "", ErrNeedsSignIn
+		ts = o.ownerSource(owner)
 	}
 	tok, err := ts.Token()
 	if err != nil {
 		var re *oauth2.RetrieveError
 		if errors.As(err, &re) {
 			return "", ErrNeedsSignIn
+		}
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = ue.Err
 		}
 		return "", fmt.Errorf("refreshing the access token failed: %w", err)
 	}

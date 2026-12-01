@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -436,5 +437,166 @@ func TestPollRefreshesStoredToken(t *testing.T) {
 	}
 	if n := len(f.requests()); n != 1 {
 		t.Fatalf("a request was sent without a token (%d total)", n)
+	}
+}
+
+// rotatingAS is a token endpoint that rotates refresh tokens and refuses a
+// refresh token already used (reuse detection).
+type rotatingAS struct {
+	srv     *httptest.Server
+	mu      sync.Mutex
+	valid   string
+	n       int
+	refused int
+}
+
+func newRotatingAS(t *testing.T, first string) *rotatingAS {
+	t.Helper()
+	as := &rotatingAS{valid: first}
+	as.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		time.Sleep(20 * time.Millisecond) // widen the race window
+		as.mu.Lock()
+		defer as.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		if r.Form.Get("refresh_token") != as.valid {
+			as.refused++
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"error":"invalid_grant"}`)
+			return
+		}
+		as.n++
+		as.valid = "r" + itoa(as.n+1)
+		_, _ = io.WriteString(w, `{"access_token":"fresh-`+itoa(as.n)+`","token_type":"Bearer","expires_in":3600,"refresh_token":"`+as.valid+`"}`)
+	}))
+	t.Cleanup(as.srv.Close)
+	return as
+}
+
+func oauthEventsPool(t *testing.T, f *fakeEvents) (*Pool, *Handle) {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("OMNIS_HOME", home)
+	SetOAuthRootResolver(func(owner string) string { return filepath.Join(home, "users", owner) })
+	t.Cleanup(func() { SetOAuthRootResolver(nil) })
+	pool := NewPool(nil)
+	pool.SetOAuth(&OAuthEnv{})
+	h, err := pool.Acquire(Server{Name: "ev", Type: "http", URL: f.srv.URL, Auth: "oauth"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = h.Cached.Close() })
+	return pool, h
+}
+
+// Concurrent polls of one owner with an expired token refresh it once: a
+// provider rotating refresh tokens would refuse (or revoke the family on) a
+// second use of the same refresh token.
+func TestConcurrentPollsRefreshOnce(t *testing.T) {
+	f := newFakeEvents(t)
+	pool, _ := oauthEventsPool(t, f)
+	as := newRotatingAS(t, "r1")
+	if err := OAuthTokensIn(oauthRoot("alice")).saveEntry("ev", f.srv.URL, tokenEntry{
+		Token:  &oauth2.Token{AccessToken: "stale", RefreshToken: "r1", Expiry: time.Now().Add(-time.Hour)},
+		Client: &grantClient{TokenURL: as.srv.URL, ClientID: "cid"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	const n = 8
+	errs := make(chan error, n)
+	var wg sync.WaitGroup
+	for range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, err := pool.PollEvents(evCtx(t), "ev", "alice", PollRequest{Name: "workload.status"})
+			errs <- err
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Errorf("poll: %v", err)
+		}
+	}
+	as.mu.Lock()
+	refreshed, refused := as.n, as.refused
+	as.mu.Unlock()
+	if refreshed != 1 || refused != 0 {
+		t.Fatalf("refreshes = %d, refused = %d; want 1 and 0", refreshed, refused)
+	}
+	for _, r := range f.requests() {
+		if r.header.Get("Authorization") != "Bearer fresh-1" {
+			t.Fatalf("Authorization = %q", r.header.Get("Authorization"))
+		}
+	}
+}
+
+// With an open connection, a poll uses that connection's token source.
+func TestPollUsesOpenConnectionToken(t *testing.T) {
+	f := newFakeEvents(t)
+	pool, h := oauthEventsPool(t, f)
+	if err := OAuthTokensIn(oauthRoot("alice")).Save("ev", f.srv.URL, &oauth2.Token{AccessToken: "stored-token", Expiry: time.Now().Add(time.Hour)}, nil); err != nil {
+		t.Fatal(err)
+	}
+	oc, release, err := h.oauth.acquire("alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	oc.auth.mu.Lock()
+	oc.auth.ts = oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "conn-token"})
+	oc.auth.mu.Unlock()
+	if _, err := pool.PollEvents(evCtx(t), "ev", "alice", PollRequest{Name: "workload.status"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.requests()[0].header.Get("Authorization"); got != "Bearer conn-token" {
+		t.Fatalf("Authorization = %q, want the connection's token", got)
+	}
+}
+
+// A transport error does not echo the request URL (it may hold a resolved
+// ${input:} value).
+func TestEventsTransportErrorHidesURL(t *testing.T) {
+	SetOwnerResolver(nil)
+	resolver := NewInputResolver(askuser.NewRegistry())
+	resolver.cache[inputCacheKeyFor("", "tok")] = "s3cr3t"
+	pool := NewPool(resolver)
+	h, err := pool.Acquire(Server{Name: "ev", Type: "http", URL: "http://127.0.0.1:1/mcp?key=${input:tok}"}, []Input{{ID: "tok"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = h.Cached.Close() })
+	_, err = pool.PollEvents(evCtx(t), "ev", "", PollRequest{Name: "x"})
+	if err == nil || strings.Contains(err.Error(), "s3cr3t") || strings.Contains(err.Error(), "key=") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestEventsResponseChecks(t *testing.T) {
+	// Over-size body.
+	big := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(bytes.Repeat([]byte(" "), eventsMaxBody+10))
+	}))
+	t.Cleanup(big.Close)
+	pool := NewPool(nil)
+	h, _ := pool.Acquire(Server{Name: "big", Type: "http", URL: big.URL}, nil)
+	t.Cleanup(func() { _ = h.Cached.Close() })
+	if _, err := pool.PollEvents(evCtx(t), "big", "", PollRequest{Name: "x"}); err == nil || !strings.Contains(err.Error(), "response too large") {
+		t.Fatalf("big err = %v", err)
+	}
+
+	// A JSON response answering another id is refused.
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":999999999,"result":{"events":[]}}`)
+	}))
+	t.Cleanup(other.Close)
+	h2, _ := pool.Acquire(Server{Name: "other", Type: "http", URL: other.URL}, nil)
+	t.Cleanup(func() { _ = h2.Cached.Close() })
+	if _, err := pool.PollEvents(evCtx(t), "other", "", PollRequest{Name: "x"}); err == nil || !strings.Contains(err.Error(), "id") {
+		t.Fatalf("id mismatch err = %v", err)
 	}
 }
