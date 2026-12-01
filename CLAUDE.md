@@ -2473,17 +2473,29 @@ self-written test apps** (no third-party app, no ext-apps SDK download).
   origin when its Host **or the first** `X-Forwarded-Host` value **or** the
   `host=` of the first `Forwarded` element matches (normalised: lower case,
   default port dropped; one match is enough — fail closed); there only `GET
-  <base>/mcp-app-proxy.html` and `.js` pass, everything else (API, assets,
+  /mcp-app-proxy.html` and `.js` pass, everything else (API, assets,
   OAuth callback, terminal WS) 404s, so a View sharing the proxy's origin never
-  reaches omnis. `apps_addr` gets its own handler (`appsOnlyHandler`) serving
-  only those two files whatever the Host — the recommended setup; its bind
-  failure is fatal. **Deployment:** the reverse proxy must preserve Host for
-  the apps hostname or set `X-Forwarded-Host`/`Forwarded host=` (a proxy that
+  reaches omnis. Those two files are served **at the root path** by the
+  middleware itself (`appsProxyFile`), whatever `base_path` — the card always
+  loads `<apps_origin>/mcp-app-proxy.html` (`proxyFrameSrc`); there is no
+  route for them under the base. `apps_addr` gets its own handler
+  (`appsOnlyHandler`) serving only those two files at the root whatever the
+  Host — the recommended setup; its bind failure is fatal
+  (`TestAppsProxyAtRootWithBasePath`). **Deployment:** the reverse proxy must
+  preserve Host for the apps hostname or set `X-Forwarded-Host`/`Forwarded host=` (a proxy that
   rewrites Host and sets neither makes the apps host look like omnis).
   **GOTCHA — the proxy page carries only `frame-ancestors <omnis origin>`**
   (+ nosniff, no-cache): its srcdoc child inherits the page's CSP, so any
   `script-src`/`default-src` there blocks every View's inline script; the
-  View's injected `<meta>` CSP governs the View.
+  View's injected `<meta>` CSP governs the View. **The proxy realm is bound in
+  the page instead (R21):** `build()` first appends to the proxy document's
+  own `<head>` a CSP `<meta>` carrying the View's policy (`bindProxyRealm`,
+  the host's string or the spec default when invalid), then creates the inner
+  frame. The inner frame is same-origin with the proxy (`allow-same-origin`),
+  so without it a View could call `parent.fetch(…)` under the proxy's policy,
+  which has no `connect-src`. `mcp-app-proxy.js` exports its pure helpers for
+  the node tests (`web/tests/mcp_app_proxy.test.mjs`); its browser part runs
+  only with a `window`.
 - **Negotiation and tool metadata** ([internal/mcp/apps.go](internal/mcp/apps.go)).
   `mcp.EnableApps(true)` is called only by the web server, **before
   `BuildInfrastructure`** (capabilities are fixed at `mcp.NewClient`); every
@@ -2516,7 +2528,10 @@ self-written test apps** (no third-party app, no ext-apps SDK download).
   `["clipboardWrite"]`; cached 5 min per (owner, server, uri)); `GET
   …/apps/result?call=` → `{tool, arguments, result}`; `POST …/apps/rpc
   {call, method, params}` (≤ 64 KiB ⇒ 413, 10 req/s per (session, call) ⇒
-  429, archived 409); `POST …/apps/context {call, text}` → 204. MCP server
+  429, archived 409); `POST …/apps/context {call, text}` → 204 (same
+  per-(session, call) limiter as rpc, shared budget ⇒ 429). The resource cache
+  keeps at most 64 pages / 32 MiB of HTML, oldest evicted
+  (`appResourceCacheMax`, `appResourceCacheMaxBytes`). MCP server
   failures reach the View as the fixed `"MCP server error"` (detail in the log
   only).
 - **What a View may do** (rpc methods): `ping`; **`tools/call`** — only a tool
@@ -2528,8 +2543,9 @@ self-written test apps** (no third-party app, no ext-apps SDK download).
   default ask), then `Gate.CheckExternal`
   ([core/permissions/external.go](core/permissions/external.go)) under the
   session's mode: deny always wins; bypass allows; **auto asks (the judge is
-  never used — no agent turn)**; a `destructiveHint` tool always asks, also
-  when an allow rule matches in `dontAsk` (an unmatched call there is denied);
+  never used — no agent turn)**; a `destructiveHint` tool always asks, even
+  over an allow rule — except in `dontAsk`, which never shows a card: there it
+  is **denied** (as is an unmatched call);
   grants from an app's card are cached under **`app:<server>`**, never shared
   with agents' grants either way; persisted rules apply to both. Refused ⇒
   -32000 `Denied: <reason>`. An unpinned (not active) session is refused.
@@ -2547,9 +2563,19 @@ self-written test apps** (no third-party app, no ext-apps SDK download).
   per card (else -32000 "busy"). "Allow for this app" = `consentKey(session,
   server)` in browser memory (lost on reload). Allowed ⇒ the browser's normal
   send path (`sendMessage(panel, {text})`; steer route when a turn runs) with
-  text `[App <server>/<tool>] …` (≤ 8 KiB). `appTurnRE` in `isInjectedText`
-  makes the memory provenance check and the auto judge file it as not the
-  user's words.
+  text `[App <server>/<tool>] …` (≤ 8 KiB; whitespace, `/` and `]` in either
+  name become `_` so the prefix stays matchable). `appTurnRE` in
+  `isInjectedText` makes the memory provenance check and the auto judge file
+  it as not the user's words. **Sent while a turn runs**, it reaches the model
+  through `injectSteering`, which puts such a note in **its own part** — the
+  `[App …]` text then a line saying it is the app's text, not the user's —
+  never inside the `[The user sent the following …]` wrapper (a batch of only
+  app notes gets no wrapper at all), so the first-text-part reading of
+  `userWordsFromContents` files it as injected; memory provenance filters the
+  pending steering notes through `userSteeringNotes` (= `isInjectedText`).
+  Known gap: the surface's `[Sent while working]` fold still writes the note
+  into the persisted prompt, which a restart reseed reads as part of the
+  user's turn.
 - **`ui/update-model-context`** → `/apps/context` → `AppContextStore`
   (`Infrastructure.AppContext`, **process memory**): last wins per (session,
   call file), ≤ 8 KiB; the `app_context` plugin (non-router roots, after
@@ -2572,8 +2598,9 @@ self-written test apps** (no third-party app, no ext-apps SDK download).
   messages accepted only from the card's own frame window (`"null"` origin
   sealed, the apps origin proxy); 10 s without initialize ⇒ "This app did not
   start" + text fallback; client refuses rpc/context bodies over 64 KiB.
-  CSP: the spec's default when nothing is declared, else built from declared
-  domains — **never `'self'` in `connect-src`**.
+  CSP: the spec's default (verbatim) followed by ` form-action 'none';` when
+  nothing is declared, else built from declared domains and ending with
+  `form-action 'none'` — **never `'self'` in `connect-src`**.
 - **Which calls get a card:** root and sub-agent MCP calls of **interactive**
   turns (the sub-agent's card nests under its delegation); injected turns
   (scheduled, mailbox, spawned, A2A, events) show text only (no tool record).
@@ -2587,14 +2614,17 @@ self-written test apps** (no third-party app, no ext-apps SDK download).
   on, `false` = no `ui` key and app-only tools not callable; part of the pool's
   `configKey`. Settings → MCP → a server → **Apps** select Auto / Off (General
   Settings; the save keeps only `false`; `TestMCPConfigRoundTripKeepsApps`).
-- **Known limits:** a sealed View that navigates its own frame keeps the bridge
-  without its injected CSP (web platform limit); all apps share the apps origin
-  in proxy mode; the AppTool registry is per server, not per owner; **proxy
-  mode with a `base_path` is not supported as built** — the card loads
-  `<apps_origin>/mcp-app-proxy.html` (`proxyFrameSrc`) while both the main
-  engine and the `apps_addr` handler serve `<base>/mcp-app-proxy.html`, so only
-  a reverse proxy mapping the apps hostname's `/` onto omnis's base makes it
-  work (untested).
+- **Known limits:** a sealed View that navigates its own frame runs the new
+  document without its injected CSP (web platform limit). The card detects it
+  — a second `load` of the same frame window (`MCPApps.frameLoad`; a
+  re-inserted frame is a new window) — closes the lifecycle (`lc.close()`:
+  nothing more posted, the frame's messages ignored) and shows the text
+  fallback with a note (`chat.app.navigated`); it cannot stop the navigated
+  page itself from running. All apps share the apps origin in proxy mode; the
+  AppTool registry is per server, not per owner. **A fork copies the tool
+  records but not the media dir**, so a forked chat's app cards (like its tool
+  images) show "could not load": `<file>.app.json` stays under the source
+  session's `MediaDir`.
 - **No-op contract:** CLI/TUI never call `EnableApps` ⇒ no capability, no `ui`
   key, no stored file; app-only tools are still hidden (see above). A server
   with no UI tools ⇒ byte-identical. No `apps_origin` ⇒ sealed mode, no extra

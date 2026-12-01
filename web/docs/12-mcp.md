@@ -281,8 +281,9 @@ event subscriptions, A2A calls) show the text result only.
   mode and your hooks, exactly like an agent's call. A call that needs
   confirmation shows a permission card saying it comes from the app. In
   `auto` mode the call is not judged by the classifier: you are asked. A tool
-  the server marks destructive always asks, even in `dontAsk` mode when a rule
-  allows it (in `bypassPermissions` mode nothing asks). "Allow all … this
+  the server marks destructive always asks, even when a rule allows it; in
+  `dontAsk` mode, which never shows a card, it is refused instead (in
+  `bypassPermissions` mode nothing asks). "Allow all … this
   session" on an app's card covers that app's server only, and never what an
   agent may do; an agent's session grants do not cover the app either. Rules
   saved with "in this project" or "always" apply to both.
@@ -329,7 +330,9 @@ recorded in the event log. An error from the server reaches the app as
     `apps.example.com` for omnis at `omnis.example.com`), stops the server at
     startup. With a token, another port on the same host is enough.
   - `apps_addr` (for example `127.0.0.1:8091`) adds a listener that serves only
-    the app frame page; recommended.
+    the app frame page; recommended. The app frame page is always at the root
+    of the apps address (`/mcp-app-proxy.html`), also when Omnis runs under a
+    `base_path`.
   - Behind a reverse proxy, the proxy must keep the `Host` of requests to the
     apps address, or set `X-Forwarded-Host` (or `Forwarded: host=`) to it.
   - If Omnis is on `https`, the apps address must be `https` as well (an
@@ -346,9 +349,12 @@ apps) or **Off** (saved as `"apps": false`): the tools give their text result
 only and the server's app-only tools cannot be called. Tools a server marks
 for apps only are never offered to agents, even with apps off.
 
-**Limits.** A page that navigates its own frame to another document keeps its
-access to Omnis but loses the security policy Omnis added (a web platform
-limit, sandboxed mode). The per-app `domain` a server may ask for is ignored.
+**Limits.** In sandboxed mode, a page that navigates its own frame to another
+document loses the security policy Omnis added (a web platform limit): Omnis
+then stops talking to it and shows the text result with a note. The per-app
+`domain` a server may ask for is ignored. A forked chat shows "This app could
+not be loaded" on the app cards it copied (the fork does not copy the apps'
+stored data, as with tool images).
 Picture-in-picture is not offered. Apps have only been tested with test pages
 written for Omnis, not with a third-party app yet.
 
