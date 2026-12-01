@@ -1221,5 +1221,21 @@
   "set.evsub.default": "Standard",
   "set.evsub.collection": "Sammlung",
   "set.evsub.add": "Abonnement hinzufügen",
-  "set.evsub.needAll": "Wählen Sie einen Server und ein Ereignis und schreiben Sie die Anweisungen."
+  "set.evsub.needAll": "Wählen Sie einen Server und ein Ereignis und schreiben Sie die Anweisungen.",
+  "chat.app.fullscreen": "Vollbild",
+  "chat.app.exitFullscreen": "Vollbild beenden",
+  "chat.app.close": "App schließen",
+  "chat.app.consent": "Diese App möchte in Ihrem Namen eine Nachricht senden:",
+  "chat.app.allow": "Erlauben",
+  "chat.app.allowApp": "Für diese App erlauben",
+  "chat.app.deny": "Ablehnen",
+  "chat.app.textResult": "Textergebnis",
+  "chat.app.loading": "App wird geladen…",
+  "chat.app.loadFailed": "Diese App konnte nicht geladen werden.",
+  "chat.app.notStarted": "Diese App ist nicht gestartet.",
+  "chat.app.closed": "App geschlossen.",
+  "chat.app.sandboxed": "Sandbox",
+  "chat.app.isolated": "isolierter Ursprung",
+  "chat.app.domains": "Diese App darf kontaktieren: {domains}",
+  "chat.app.noDomains": "Diese App gibt keine externe Domain an."
 }

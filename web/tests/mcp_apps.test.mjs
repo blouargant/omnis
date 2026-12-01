@@ -374,3 +374,70 @@ test("validateMessage: error code must be an integer", () => {
   }
   assert.equal(A.validateMessage({ jsonrpc: "2.0", id: 1, error: { code: -32600, message: "m" } }).ok, true);
 });
+
+// ---- Task 5: card helpers ----
+
+test("consentKey is per session and server", () => {
+  assert.equal(A.consentKey("s1", "github"), A.consentKey("s1", "github"));
+  assert.notEqual(A.consentKey("s1", "github"), A.consentKey("s2", "github"));
+  assert.notEqual(A.consentKey("s1", "github"), A.consentKey("s1", "gitlab"));
+  // no collision through the separator
+  assert.notEqual(A.consentKey("a", "b c"), A.consentKey("a b", "c"));
+});
+
+test("appMessageText prefixes and caps at 8 KiB of UTF-8", () => {
+  assert.equal(A.appMessageText("srv", "tool", "  hello  "), "[App srv/tool] hello");
+  assert.equal(A.appMessageText("srv", "tool", "   "), "");
+  const long = A.appMessageText("srv", "tool", "é".repeat(10000));
+  assert.ok(long.startsWith("[App srv/tool] "));
+  assert.ok(new TextEncoder().encode(long).length <= 8192);
+  assert.ok(!long.includes("�"));
+});
+
+test("messageText joins the text parts of ui/message content", () => {
+  assert.equal(A.messageText({ role: "user", content: [{ type: "text", text: "a" }, { type: "image", data: "x" }, { type: "text", text: "b" }] }), "a\nb");
+  assert.equal(A.messageText({ content: { type: "text", text: "solo" } }), "solo");
+  assert.equal(A.messageText(null), "");
+});
+
+test("modelContextText uses text parts, else structured JSON, capped at 8 KiB", () => {
+  assert.equal(A.modelContextText({ content: [{ type: "text", text: "state: 3" }] }), "state: 3");
+  assert.equal(A.modelContextText({ structuredContent: { n: 3 } }), '{"n":3}');
+  assert.equal(A.modelContextText({ content: [{ type: "text", text: "t" }], structuredContent: { n: 3 } }), 't\n{"n":3}');
+  assert.equal(A.modelContextText({}), "");
+  const big = A.modelContextText({ content: [{ type: "text", text: "x".repeat(20000) }] });
+  assert.ok(new TextEncoder().encode(big).length <= 8192);
+});
+
+test("safeLink accepts only http and https", () => {
+  assert.equal(A.safeLink("https://example.com/a?b=1"), "https://example.com/a?b=1");
+  assert.equal(A.safeLink("http://localhost:8080/"), "http://localhost:8080/");
+  assert.equal(A.safeLink("javascript:alert(1)"), "");
+  assert.equal(A.safeLink("data:text/html,x"), "");
+  assert.equal(A.safeLink("file:///etc/passwd"), "");
+  assert.equal(A.safeLink("not a url"), "");
+  assert.equal(A.safeLink(42), "");
+});
+
+test("resultText gives the text fallback of a CallToolResult", () => {
+  assert.equal(A.resultText({ content: [{ type: "text", text: "one" }, { type: "image" }, { type: "text", text: "two" }] }), "one\n\ntwo");
+  assert.equal(A.resultText(null), "");
+});
+
+test("proxyFrameSrc points at the proxy page with the host origin", () => {
+  assert.equal(A.proxyFrameSrc("http://127.0.0.1:8091/", "http://127.0.0.1:8080"),
+    "http://127.0.0.1:8091/mcp-app-proxy.html?host=http%3A%2F%2F127.0.0.1%3A8080");
+});
+
+test("frameAllow grants only clipboard-write, only when listed", () => {
+  assert.equal(A.frameAllow(["clipboardWrite"]), "clipboard-write");
+  assert.equal(A.frameAllow(["camera", "microphone"]), "");
+  assert.equal(A.frameAllow(null), "");
+});
+
+test("allowedDisplayMode keeps the mode only when the View declared it", () => {
+  assert.equal(A.allowedDisplayMode("fullscreen", ["inline", "fullscreen"]), "fullscreen");
+  assert.equal(A.allowedDisplayMode("fullscreen", ["inline"]), "inline");
+  assert.equal(A.allowedDisplayMode("pip", ["inline", "pip"]), "inline");
+  assert.equal(A.allowedDisplayMode("inline", undefined), "inline");
+});

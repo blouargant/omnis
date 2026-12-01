@@ -29,6 +29,7 @@
 /* Conversation surface. */
 @import "features/messages.css";
 @import "features/tools.css";
+@import "features/mcp-apps.css";
 @import "features/composer.css";
 @import "features/context.css";
 

@@ -233,8 +233,100 @@
     return lc;
   }
 
+  // ---- card helpers (app.js) ----
+
+  var MESSAGE_MAX_BYTES = 8192;
+
+  // capBytes cuts s to at most max bytes of UTF-8, never inside a character.
+  function capBytes(s, max) {
+    s = String(s);
+    if (typeof TextEncoder === "undefined") return s.length > max / 4 ? s.slice(0, Math.floor(max / 4)) : s;
+    var enc = new TextEncoder();
+    if (enc.encode(s).length <= max) return s;
+    var lo = 0, hi = s.length;
+    while (lo < hi) {
+      var mid = (lo + hi + 1) >> 1;
+      if (enc.encode(s.slice(0, mid)).length <= max) lo = mid; else hi = mid - 1;
+    }
+    var out = s.slice(0, lo);
+    // drop a lone high surrogate left at the cut
+    if (/[\uD800-\uDBFF]$/.test(out)) out = out.slice(0, -1);
+    return out;
+  }
+
+  // consentKey names an "Allow for this app" grant: this server in this session.
+  function consentKey(session, server) {
+    return JSON.stringify([String(session), String(server)]);
+  }
+
+  // appMessageText is the turn text an allowed ui/message sends: the app prefix
+  // then the message, ≤ 8 KiB in all. "" when the message is empty.
+  function appMessageText(server, tool, text) {
+    var body = String(text == null ? "" : text).trim();
+    if (!body) return "";
+    return capBytes("[App " + server + "/" + tool + "] " + body, MESSAGE_MAX_BYTES);
+  }
+
+  function textParts(content) {
+    if (isObj(content)) content = [content];
+    if (!Array.isArray(content)) return [];
+    return content.filter(function (c) { return isObj(c) && c.type === "text" && typeof c.text === "string"; })
+      .map(function (c) { return c.text; });
+  }
+
+  // messageText is the text of a ui/message request (its text content parts).
+  function messageText(params) {
+    return isObj(params) ? textParts(params.content).join("\n") : "";
+  }
+
+  // modelContextText is the text a ui/update-model-context stores: its text
+  // parts, then the JSON of structuredContent, ≤ 8 KiB.
+  function modelContextText(params) {
+    if (!isObj(params)) return "";
+    var parts = textParts(params.content);
+    if (params.structuredContent !== undefined && params.structuredContent !== null) {
+      try { parts.push(JSON.stringify(params.structuredContent)); } catch (e) { /* unserialisable */ }
+    }
+    return capBytes(parts.join("\n"), MESSAGE_MAX_BYTES);
+  }
+
+  // safeLink returns the URL when it is http(s), else "".
+  function safeLink(u) {
+    if (typeof u !== "string") return "";
+    try {
+      var url = new URL(u);
+      return url.protocol === "http:" || url.protocol === "https:" ? url.href : "";
+    } catch (e) { return ""; }
+  }
+
+  // resultText is the text fallback of a CallToolResult.
+  function resultText(res) {
+    return isObj(res) ? textParts(res.content).join("\n\n") : "";
+  }
+
+  function proxyFrameSrc(appsOrigin, hostOrigin) {
+    return String(appsOrigin).replace(/\/+$/, "") + "/mcp-app-proxy.html?host=" + encodeURIComponent(hostOrigin);
+  }
+
+  // frameAllow is the iframe allow attribute: clipboard-write only, and only
+  // when the resource asked for clipboardWrite.
+  function frameAllow(perms) {
+    return Array.isArray(perms) && perms.indexOf("clipboardWrite") !== -1 ? "clipboard-write" : "";
+  }
+
+  // allowedDisplayMode answers ui/request-display-mode: the mode when omnis
+  // offers it and the View declared it, else inline.
+  function allowedDisplayMode(mode, declared) {
+    if ((mode === "inline" || mode === "fullscreen") && Array.isArray(declared) && declared.indexOf(mode) !== -1) return mode;
+    return "inline";
+  }
+
   var api = {
     PROTOCOL_VERSION: PROTOCOL_VERSION,
+    consentKey: consentKey, appMessageText: appMessageText, messageText: messageText,
+    modelContextText: modelContextText, safeLink: safeLink, resultText: resultText,
+    proxyFrameSrc: proxyFrameSrc, frameAllow: frameAllow, allowedDisplayMode: allowedDisplayMode,
+    INLINE_MAX_HEIGHT: INLINE_MAX_HEIGHT,
     buildCSP: buildCSP, injectCSP: injectCSP, validateMessage: validateMessage,
     createLifecycle: createLifecycle, acceptsOnlyOwnFrame: acceptsOnlyOwnFrame, hostContext: hostContext,
   };
