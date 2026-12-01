@@ -237,6 +237,19 @@ func SetOwnerResolver(fn func(sessionID string) string) {
 	ownerMu.Unlock()
 }
 
+// OwnerForSession returns the owner the installed resolver maps sessionID to
+// ("" when it cannot map it); scoped is false when no resolver is installed
+// (one user per process).
+func OwnerForSession(sessionID string) (owner string, scoped bool) {
+	ownerMu.RLock()
+	fn := ownerResolver
+	ownerMu.RUnlock()
+	if fn == nil {
+		return "", false
+	}
+	return fn(sessionID), true
+}
+
 // inputCacheKey returns the cache/in-flight key for input id in ctx's turn:
 // the bare id with no owner resolver, else (owner, id).
 func inputCacheKey(ctx context.Context, id string) string {

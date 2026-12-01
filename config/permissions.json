@@ -96,6 +96,8 @@
       "memory_save",
       "memory_read",
       "memory_delete",
+      "list_events",
+      "event_cursor",
       "search_code",
       "search_registries",
       "search_docs",
