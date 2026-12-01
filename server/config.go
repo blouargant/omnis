@@ -78,6 +78,10 @@ type ServerConfig struct {
 	// added automatically if omitted; a trailing slash is trimmed.
 	// Leave empty to serve from the root (default).
 	BasePath string `yaml:"base_path,omitempty" json:"base_path,omitempty"`
+	// PublicURL is the externally reachable origin (plus base path) of this
+	// server, used to build OAuth redirect URIs, e.g. "https://omnis.example".
+	// A trailing slash is trimmed. Overridden by OMNIS_PUBLIC_URL.
+	PublicURL string `yaml:"public_url,omitempty" json:"public_url,omitempty"`
 	// UpdateCheck controls the background self-update poller that checks GitHub
 	// for a newer stable release. Tri-state: absent (nil) leaves it enabled
 	// (the default), false disables it, true forces it on. Always off for "dev"

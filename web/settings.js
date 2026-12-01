@@ -1030,6 +1030,7 @@ const BASE_PATH = window.BASE_PATH || "";
       if (typeof s.deferred === "boolean") out.deferred = s.deferred;
       if (s.read_only === true) out.read_only = true;
       if (Array.isArray(s.requires) && s.requires.length) out.requires = s.requires;
+      mcpAuthForSave(s, out);
       cleanServers[name] = out;
     });
     const cleanInputs = Array.isArray(v.inputs) ? v.inputs.map(inp => {
@@ -1585,6 +1586,12 @@ const BASE_PATH = window.BASE_PATH || "";
 
   // refreshSchedules re-renders the Automation panel when it is the active
   // section (driven by the schedule_changed SSE event from app.js).
+  // Set by the MCP form while an OAuth server's sign-in status is on screen.
+  let mcpAuthRefresh = null;
+  function refreshMcpAuth() {
+    if (isOpen() && mcpAuthRefresh) mcpAuthRefresh();
+  }
+
   function refreshSchedules() {
     if (isOpen() && state.activeFile === AUTOMATION_ID) renderAutomation();
   }
@@ -5879,6 +5886,94 @@ const BASE_PATH = window.BASE_PATH || "";
       transportSection.className = "mcp-transport-section";
       body.appendChild(transportSection);
 
+      // Authentication (http servers): None / OAuth. OAuth adds an optional
+      // pre-registered client id and scopes, and — for a saved server — the
+      // current user's sign-in state with Connect / Sign out.
+      function buildOAuthSection() {
+        const sec = mcpSection(tr("set.mcp.auth"));
+        const grid = document.createElement("div");
+        grid.className = "model-field-grid";
+        const f = document.createElement("div");
+        f.className = "model-field";
+        f.innerHTML = `
+          <label class="model-field-label model-field-label--title">${escHtml(tr("set.mcp.auth"))}</label>
+          <select class="model-field-input">
+            <option value="none">${escHtml(tr("set.mcp.authNone"))}</option>
+            <option value="oauth">${escHtml(tr("set.mcp.authOAuth"))}</option>
+          </select>`;
+        const sel = f.querySelector("select");
+        sel.value = s.auth === "oauth" ? "oauth" : "none";
+        grid.appendChild(f);
+        sec.appendChild(grid);
+        const detail = document.createElement("div");
+        sec.appendChild(detail);
+        const tidyOAuth = () => {
+          if (!s.oauth) return;
+          if (!s.oauth.client_id) delete s.oauth.client_id;
+          if (!Array.isArray(s.oauth.scopes) || !s.oauth.scopes.length) delete s.oauth.scopes;
+          if (!Object.keys(s.oauth).length) delete s.oauth;
+        };
+        const drawDetail = () => {
+          detail.innerHTML = "";
+          mcpAuthRefresh = null;
+          if (sel.value !== "oauth") return;
+          const g = document.createElement("div");
+          g.className = "model-field-grid";
+          g.appendChild(mcpField(tr("set.mcp.clientId"), s.oauth && s.oauth.client_id, v => {
+            s.oauth = s.oauth || {};
+            s.oauth.client_id = v.trim();
+            tidyOAuth();
+            markFormDirty("mcp");
+          }, { full: true }));
+          g.appendChild(mcpField(tr("set.mcp.scopes"), s.oauth && Array.isArray(s.oauth.scopes) ? s.oauth.scopes.join(", ") : "", v => {
+            s.oauth = s.oauth || {};
+            s.oauth.scopes = v.split(",").map(x => x.trim()).filter(Boolean);
+            tidyOAuth();
+            markFormDirty("mcp");
+          }, { full: true, placeholder: "read, write" }));
+          detail.appendChild(g);
+          const status = document.createElement("div");
+          status.className = "mcp-oauth-status";
+          detail.appendChild(status);
+          const paint = async () => {
+            let row = null;
+            try {
+              const res = await apiFetch("/api/mcp/oauth");
+              if (res.ok) row = ((await res.json()).servers || []).find(x => x.name === currentName);
+            } catch (_) { /* keep empty */ }
+            if (!status.isConnected) return;
+            status.innerHTML = "";
+            if (!row) return; // not saved yet (or not an OAuth server on the server side)
+            const signedIn = row.state === "connected";
+            const txt = document.createElement("span");
+            txt.textContent = signedIn ? tr("mcp.oauth.connected") : tr("mcp.oauth.needsSignIn");
+            status.appendChild(txt);
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "btn-small";
+            btn.textContent = signedIn ? tr("mcp.oauth.signOut") : tr("mcp.oauth.connectShort");
+            btn.addEventListener("click", async () => {
+              btn.disabled = true;
+              try {
+                if (signedIn) await window.mcpOAuthSignOut(currentName);
+                else await window.mcpOAuthConnect(currentName);
+              } finally { btn.disabled = false; }
+              paint();
+            });
+            status.appendChild(btn);
+          };
+          mcpAuthRefresh = paint;
+          paint();
+        };
+        sel.addEventListener("change", () => {
+          if (sel.value === "oauth") s.auth = "oauth"; else delete s.auth;
+          markFormDirty("mcp");
+          drawDetail();
+        });
+        drawDetail();
+        return sec;
+      }
+
       function renderTransportSection() {
         transportSection.innerHTML = "";
         const inputHint = tr("set.mcp.inputEmbedHint");
@@ -5901,6 +5996,7 @@ const BASE_PATH = window.BASE_PATH || "";
             addPromptMsg: tr("set.confirm.headerNamePrompt"),
             hint: inputHint,
           }));
+          transportSection.appendChild(buildOAuthSection());
         } else {
           const exec = mcpSection(tr("set.mcp.execution"));
           const cmdGrid = document.createElement("div");
@@ -10802,7 +10898,7 @@ const BASE_PATH = window.BASE_PATH || "";
   });
 
   // Expose & wire button.
-  window.Settings = { open, close, isOpen, openSection, prefsReady, saveNotifications, refreshSchedules };
+  window.Settings = { open, close, isOpen, openSection, prefsReady, saveNotifications, refreshSchedules, refreshMcpAuth };
 
   document.addEventListener("keydown", onSettingsKeydown, true);
   // Ctrl+, (Cmd+, on macOS) opens Settings from anywhere, like desktop apps.

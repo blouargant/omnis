@@ -140,7 +140,11 @@ func TestCancelSessionDropsOrphansAndCancelsLiveQuestions(t *testing.T) {
 	r := askuser.NewRegistry()
 	var cancelled []string
 	var mu sync.Mutex
-	r.SetCancel(func(q askuser.Question) { mu.Lock(); cancelled = append(cancelled, q.ID); mu.Unlock() })
+	r.SetCancel(func(q askuser.Question, _ askuser.Answer) {
+		mu.Lock()
+		cancelled = append(cancelled, q.ID)
+		mu.Unlock()
+	})
 
 	called := false
 	r.Restore(askuser.Question{ID: "orphan", SessionID: "s1", Kind: askuser.KindText, Prompt: "p", Durable: true},

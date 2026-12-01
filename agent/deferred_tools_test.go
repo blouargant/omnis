@@ -12,6 +12,7 @@ import (
 
 	"github.com/blouargant/omnis/core/adk"
 	"github.com/blouargant/omnis/core/events"
+	"github.com/blouargant/omnis/core/permissions"
 	mcpcfg "github.com/blouargant/omnis/internal/mcp"
 )
 
@@ -205,5 +206,19 @@ func TestDeferredToolForwardsAnnotations(t *testing.T) {
 	plain := &deferredTool{inner: echoTool(t, "echo", "Echo").(runnableTool), set: &deferredSet{}}
 	if got := plain.MCPAnnotations(); got != nil {
 		t.Fatalf("plain tool annotations = %+v, want nil", got)
+	}
+}
+
+type placeholderTool struct{ runnableTool }
+
+func (placeholderTool) OmnisSignInPlaceholder() bool { return true }
+
+func TestDeferredToolForwardsSignInPlaceholder(t *testing.T) {
+	inner := placeholderTool{echoTool(t, "connect_gh", "Sign in").(runnableTool)}
+	if !permissions.IsSignInPlaceholder(&deferredTool{inner: inner, set: &deferredSet{}}) {
+		t.Fatal("deferred placeholder lost its marker")
+	}
+	if permissions.IsSignInPlaceholder(&deferredTool{inner: echoTool(t, "connect_vpn", "x").(runnableTool), set: &deferredSet{}}) {
+		t.Fatal("plain deferred tool marked as placeholder")
 	}
 }

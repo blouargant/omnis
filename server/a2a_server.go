@@ -22,6 +22,7 @@ import (
 
 	toolkitagent "github.com/blouargant/omnis/agent"
 	"github.com/blouargant/omnis/core/events"
+	mcpcfg "github.com/blouargant/omnis/internal/mcp"
 	"github.com/blouargant/omnis/internal/sessions"
 )
 
@@ -569,17 +570,11 @@ func (s *a2aServer) runRouted(ctx context.Context, routing *sessionRouting, prom
 	// Tag this run's bus events with the real session id so a concurrent
 	// interactive turn on another session filters them out of its stream (the
 	// event bus is process-wide).
-	ctx = events.WithRootSession(ctx, routing.SessionID)
-	// An inbound A2A call is not the user: the turn may read the collection
-	// memory but not write it.
 	// The squad receives the text framed, so the auto-mode judge and the
 	// memory provenance check recognise it as not the user's once it is in
 	// the history (see agent.A2ATurnPrefix).
 	framed := toolkitagent.FrameA2APrompt(prompt)
-	if memoryReadOnlyFor("a2a") {
-		ctx = toolkitagent.WithMemoryReadOnly(ctx)
-	}
-	ctx = toolkitagent.WithInjectedTurn(ctx, framed)
+	ctx = a2aTurnContext(ctx, routing.SessionID, framed)
 	parts := []*genai.Part{{Text: framed}}
 
 	run := func(rctx context.Context, sq *toolkitagent.SquadInstance, squadName string, hopParts []*genai.Part) (string, error) {
@@ -898,4 +893,22 @@ func writeRPCErr(w http.ResponseWriter, id json.RawMessage, code int, msg string
 
 func nowRFC3339() string {
 	return time.Now().UTC().Format(time.RFC3339)
+}
+
+// a2aTurnContext decorates an inbound A2A turn's context. It tags the run's bus
+// events with the real session id so a concurrent interactive turn on another
+// session filters them out (the event bus is process-wide). An inbound A2A call
+// is not the user: the turn may read the collection memory but not write it,
+// its text is labelled as injected, and nobody is there to answer an MCP OAuth
+// sign-in card, so it refuses one.
+func a2aTurnContext(ctx context.Context, sessionID, framed string) context.Context {
+	ctx = events.WithRootSession(ctx, sessionID)
+	if memoryReadOnlyFor("a2a") {
+		ctx = toolkitagent.WithMemoryReadOnly(ctx)
+	}
+	ctx = toolkitagent.WithInjectedTurn(ctx, framed)
+	if signInDisabledFor("a2a") {
+		ctx = mcpcfg.WithoutSignIn(ctx)
+	}
+	return ctx
 }

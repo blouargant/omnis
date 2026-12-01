@@ -11,6 +11,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"sort"
+	"strings"
 	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -31,6 +32,8 @@ type Handle struct {
 	// Cached is the caching wrapper around the server's toolset (== Toolset).
 	Cached *CachedToolset
 	key    string
+	// oauth is the per-owner toolset of an `auth: oauth` server (nil otherwise).
+	oauth *oauthServer
 }
 
 // Pool deduplicates MCP toolset construction by configuration key. Two
@@ -43,11 +46,17 @@ type Pool struct {
 
 	statusMu sync.Mutex
 	status   map[string]ServerStatus // server name → last connect outcome (pool_status.go)
+
+	seq uint64 // last poolEntry.seq
+
+	oauthMu     sync.RWMutex
+	oauthEnvPtr *OAuthEnv // oauth_conn.go
 }
 
 type poolEntry struct {
 	handle   *Handle
 	refcount int
+	seq      uint64 // creation order (newest = highest)
 }
 
 // NewPool returns an empty pool. The optional resolver enables
@@ -75,6 +84,17 @@ func (p *Pool) Acquire(s Server, inputs []Input) (*Handle, error) {
 		e.refcount++
 		return e.handle, nil
 	}
+	if s.UsesOAuth() {
+		// One session per (owner, server); see oauth_conn.go.
+		o := newOAuthServer(s, inputs, p)
+		cached := newCachedToolset(s.Name, o)
+		cached.keyOf = ownerCacheKey
+		o.cached = cached
+		h := &Handle{Name: s.Name, Toolset: cached, Cached: cached, ReadOnly: s.ReadOnly, Deferred: s.Deferred, key: key, oauth: o}
+		p.seq++
+		p.entries[key] = &poolEntry{handle: h, refcount: 1, seq: p.seq}
+		return h, nil
+	}
 	transport, err := p.buildPooledTransport(s, inputs)
 	if err != nil {
 		return nil, err
@@ -92,7 +112,8 @@ func (p *Pool) Acquire(s Server, inputs []Input) (*Handle, error) {
 	})
 	cached = newCachedToolset(s.Name, newServerToolset(s.Name, client, transport))
 	h := &Handle{Name: s.Name, Toolset: cached, Cached: cached, ReadOnly: s.ReadOnly, Deferred: s.Deferred, key: key}
-	p.entries[key] = &poolEntry{handle: h, refcount: 1}
+	p.seq++
+	p.entries[key] = &poolEntry{handle: h, refcount: 1, seq: p.seq}
 	return h, nil
 }
 
@@ -183,6 +204,16 @@ func configKey(s Server) string {
 			h.Write([]byte("deferred=true\x00"))
 		} else {
 			h.Write([]byte("deferred=false\x00"))
+		}
+	}
+	if a := strings.ToLower(strings.TrimSpace(s.Auth)); a != "" && a != "none" {
+		h.Write([]byte("auth=" + a + "\x00"))
+	}
+	if o := s.OAuth; o != nil {
+		h.Write([]byte("oauth=" + o.ClientID + "\x00" + o.ClientSecret + "\x00"))
+		for _, sc := range o.Scopes {
+			h.Write([]byte(sc))
+			h.Write([]byte{0})
 		}
 	}
 	kind := s.TransportKind()

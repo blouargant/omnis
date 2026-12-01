@@ -63,6 +63,85 @@ rather than the host hanging at startup. `install` accepts a single command or a
 per-OS object (`{ "linux": …, "darwin": … }`), exactly like the skill
 [`requires.json`](11-skills.md).
 
+## Signing in with OAuth (per user)
+
+A remote (HTTP) MCP server that supports OAuth can be used with **your own
+account**. Declare it with `"auth": "oauth"`:
+
+```json
+{
+  "servers": {
+    "github": {
+      "url": "https://api.githubcopilot.com/mcp/",
+      "auth": "oauth",
+      "oauth": {
+        "client_id": "Iv1.abc123",
+        "client_secret": "GITHUB_OAUTH_SECRET",
+        "scopes": ["repo", "read:org"]
+      }
+    }
+  }
+}
+```
+
+`oauth` is optional: leave it out for servers that register clients
+automatically. `client_secret` is read like other secrets (an environment
+variable name first). `scopes` narrows what the server advertises (if none of them
+is advertised, they are requested as written). A provider that cannot register
+omnis by itself (GitHub, for example) needs `client_id`. In
+**Settings -> MCP**, pick **Authentication: OAuth** on the server.
+
+**How you sign in.** Nothing is asked up front. When an agent first needs the
+server, a **Connect to <server>** card appears in the chat and the turn waits;
+open the sign-in page, approve, and the turn resumes by itself. You can also
+sign in ahead of time from the **Connectors** card of the environment panel or
+from Settings -> MCP, and **Sign out** there. A sign-in card is only shown in a turn
+someone can answer. A scheduled routine, a `/loop` run, a message from another
+session, a background-task notification, a spawned session's result and an
+inbound A2A call never show one: the tool call fails with "Sign in to
+<server> first", so sign in once (from the Connectors card) and those runs then
+use your token. The card waits as long as you like; once you
+open the sign-in page you have 10 minutes to finish it.
+
+**Each user has their own connection.** In a shared deployment one user's token
+is never used for another user's call. Tokens are refreshed automatically and
+kept across restarts; signing out removes only your own.
+
+**Where tokens live.** In `mcp-oauth.json` under your omnis home (mode 0600),
+and the OAuth clients omnis registered with each provider in
+`mcp-oauth-clients.json`. They are **not encrypted**: omnis runs as one Unix
+account, so a key held by the process would not protect them from that account.
+Treat the omnis home like your SSH keys.
+
+### Web server: public URL
+
+The provider sends you back to omnis at
+`<public base>/api/mcp/oauth/callback`. omnis learns its public base from, in
+order, `public_url` in `server.yaml` (or `OMNIS_PUBLIC_URL`), else the address
+your browser used. **Set `public_url` when omnis sits behind a proxy that
+rewrites the `Host` header** (or you reach it by an address the provider cannot
+return to). With an `https` `public_url` omnis also publishes its client
+identity document, so providers that support it need no registration at all
+(without `public_url`, omnis registers itself with the provider instead).
+
+### CLI and TUI
+
+There is no web callback in the terminal: omnis listens briefly on
+`127.0.0.1` on a random port, prints the sign-in URL (CLI) and opens your
+browser when it can. Sign-in is available during a turn; the TUI shows the URL in the chat
+pane.
+
+### Provider notes
+
+- **IA Parc**: write the server `url` exactly `https://<fqdn>/mcp` (no trailing
+  slash). The web callback needs an **https** public base (the loopback of the
+  CLI/TUI works as is). Client registration is automatic; no `oauth` block is
+  needed.
+- **GitHub**: it does not register clients automatically. Create an OAuth app,
+  put its id in `oauth.client_id` (and the secret in `oauth.client_secret`), and
+  add omnis's callback URL (`<public base>/api/mcp/oauth/callback`) to the app's
+  settings. If your public base changes, update it there too.
+
 ## Subprocess pool
 
 MCP servers are deduplicated by `(command, args, env)` hash in

@@ -23,6 +23,7 @@
 - **Agents learn from their tool errors (opt-in)** — off by default; enable with `lessons: {"enabled": true}` in `agents.json` or `OMNIS_LESSONS=true`. When a tool call fails and then works, the agent keeps a one-line lesson; the next time the same error appears the lesson is added to the error, and lessons that keep coming back are placed in the agent's prompt. See and delete them in Settings → Agents → an agent → Lessons; leave one agent out with **Learn from errors**.
 - **MCP tools on demand** — an agent whose MCP servers declare too many tools (over `mcp_deferred_budget`, default 10000 tokens) loads the largest ones only when needed through `tool_search`; force it per server with **Load tools** in Settings → MCP.
 - **Images and audio from MCP tools** — images a tool returns show as thumbnails in the chat and are sent to vision models (turn on **Vision** in Settings → Models); audio plays in the chat. They survive a reload.
+- **Per-user OAuth for MCP servers** — set **Authentication: OAuth** on an HTTP MCP server in Settings → MCP; each user signs in once from a card in the chat (or Connect in the Connectors panel) and Sign out revokes only their own connection. The CLI and TUI sign in through a browser on 127.0.0.1.
 - **Destructive MCP tools ask you in auto mode** — a tool a server marks destructive always shows a permission card instead of being judged by the auto classifier.
 
 ## 2.2 (in development) — Collection memory

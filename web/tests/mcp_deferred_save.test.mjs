@@ -18,3 +18,7 @@ test("MCP save keeps read_only when true", () => {
 test("MCP save keeps a non-empty requires list", () => {
   assert.match(src, /if \(Array\.isArray\(s\.requires\) && s\.requires\.length\) out\.requires = s\.requires;/);
 });
+
+test("MCP save delegates auth shaping to mcpAuthForSave", () => {
+  assert.match(src, /mcpAuthForSave\(s, out\);/);
+});

@@ -15,3 +15,24 @@ func TestMCPConfigRoundTripKeepsDeferred(t *testing.T) {
 		t.Fatalf("deferred did not survive the round trip:\n%s", got)
 	}
 }
+
+func TestMCPConfigRoundTripKeepsOAuth(t *testing.T) {
+	body := `{"servers":{"gh":{"type":"http","url":"https://x/mcp","auth":"oauth","oauth":{"client_id":"c","scopes":["a"]}}}}`
+	got := roundTripParsedConfig(t, "mcp", body)
+	for _, want := range []string{`"auth":"oauth"`, `"client_id":"c"`, `"scopes":["a"]`} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("%s did not survive the round trip:\n%s", want, got)
+		}
+	}
+}
+
+func TestPublicURLEnvOverridesYAML(t *testing.T) {
+	t.Setenv("OMNIS_PUBLIC_URL", "https://a.example/")
+	if got := resolvePublicURL(ServerConfig{PublicURL: "https://b.example"}); got != "https://a.example" {
+		t.Fatalf("got %q", got)
+	}
+	t.Setenv("OMNIS_PUBLIC_URL", "")
+	if got := resolvePublicURL(ServerConfig{PublicURL: "https://b.example/"}); got != "https://b.example" {
+		t.Fatalf("got %q", got)
+	}
+}

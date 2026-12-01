@@ -50,6 +50,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -208,6 +209,8 @@ func run() error {
 		webDir = "web"
 	}
 	basePath := normalizeBasePath(envOr("OMNIS_SERVER_BASE_PATH", serverCfg.BasePath))
+
+	publicURL := resolvePublicURL(serverCfg)
 
 	rootCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -480,6 +483,7 @@ func run() error {
 		Registry:            registry,
 		WebDir:              webDir,
 		BasePath:            basePath,
+		PublicURL:           publicURL,
 		EventBus:            infra.Bus,
 		AskUserRegistry:     infra.AskUserRegistry,
 		AgentEvents:         newAgentEventBroadcaster(infra.Bus),
@@ -506,6 +510,21 @@ func run() error {
 		Version:             version,
 		SessionIndex:        sessionIndex,
 		Suggest:             newSuggestStore(),
+		Origins:             newOriginStore(),
+		SignIns:             infra.SignIns,
+		MCPPool:             infra.MCPPool,
+	}
+	// Per-user MCP OAuth: the sign-in card links to the start route under the
+	// base path; redirects go to <public base>/api/mcp/oauth/callback. Tokens
+	// live under each owner's root in cookie mode ($OMNIS_HOME otherwise).
+	infra.SignIns.SetStartPath(func(id string) string {
+		return basePath + "/api/mcp/oauth/start?id=" + url.QueryEscape(id)
+	})
+	infra.MCPPool.SetOAuth(deps.oauthEnv())
+	defer infra.MCPPool.SetOAuth(nil)
+	if cookie != nil {
+		mcp.SetOAuthRootResolver(userRoot)
+		defer mcp.SetOAuthRootResolver(nil)
 	}
 	// Tell the web UI when an agent tool writes a collection memory.
 	defer installMemoryChangeHook(deps)()
@@ -643,6 +662,12 @@ func envOr(key, def string) string {
 		return v
 	}
 	return def
+}
+
+// resolvePublicURL returns the externally reachable base URL: env
+// OMNIS_PUBLIC_URL over server.yaml public_url, without trailing slash.
+func resolvePublicURL(cfg ServerConfig) string {
+	return strings.TrimRight(envOr("OMNIS_PUBLIC_URL", strings.TrimSpace(cfg.PublicURL)), "/")
 }
 
 // normalizeBasePath ensures the path starts with "/" and has no trailing

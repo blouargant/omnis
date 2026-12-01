@@ -1413,3 +1413,8 @@
 .mr-before summary { cursor: pointer; color: var(--text-muted); font-size: 12px; margin-top: 6px; }
 .cc-mem-review { margin-left: auto; }
 .cc-mem-review + .cc-mem-add { margin-left: 6px; }
+
+/* MCP OAuth sign-in step of the ask-user wizard. */
+.ask-oauth-source { margin: 2px 0 8px; color: var(--text-muted); font-size: 12px; word-break: break-word; }
+.ask-oauth-waiting { margin: 6px 0; color: var(--text-muted); font-size: 13px; }
+.ask-oauth-waiting[hidden] { display: none; }

@@ -130,6 +130,19 @@ func (r *InputResolver) Resolve(ctx context.Context, in Input) (string, error) {
 	return v, err
 }
 
+// cached returns the answer already given for input id in ctx's turn (per
+// owner when an owner resolver is installed), without asking.
+func (r *InputResolver) cached(ctx context.Context, id string) (string, bool) {
+	if r == nil {
+		return "", false
+	}
+	key := inputCacheKey(ctx, id)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	v, ok := r.cache[key]
+	return v, ok
+}
+
 func (r *InputResolver) askAndCache(ctx context.Context, in Input, key string) (string, error) {
 	q := r.buildQuestion(in)
 	ans, err := r.reg.Ask(ctx, sessionIDFromContext(ctx), q)

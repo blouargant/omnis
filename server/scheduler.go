@@ -32,7 +32,7 @@ func scheduleFire(d serverDeps) func(context.Context, scheduler.Job) {
 				d.Scheduler.Remove(job.ID)
 				return
 			}
-			d.PushMgr.injectTurn(ctx, d, job.SessionID, userOrDefault(job.UserID), job.Prompt, "schedule_run")
+			d.PushMgr.injectScheduledTurn(ctx, d, job.SessionID, userOrDefault(job.UserID), job.Prompt)
 			d.Scheduler.RecordRun(job.ID, scheduler.RunRecord{At: time.Now(), SessionID: job.SessionID, Status: "ok"})
 
 		case scheduler.KindSchedule:
@@ -40,7 +40,7 @@ func scheduleFire(d serverDeps) func(context.Context, scheduler.Job) {
 			// (or if the target was deleted) it runs in a fresh session per run.
 			if job.SessionID != "" {
 				if _, ok := d.Registry.Get(job.SessionID); ok {
-					d.PushMgr.injectTurn(ctx, d, job.SessionID, userOrDefault(job.UserID), job.Prompt, "schedule_run")
+					d.PushMgr.injectScheduledTurn(ctx, d, job.SessionID, userOrDefault(job.UserID), job.Prompt)
 					d.Scheduler.RecordRun(job.ID, scheduler.RunRecord{At: time.Now(), SessionID: job.SessionID, Status: "ok"})
 					return
 				}
@@ -51,7 +51,7 @@ func scheduleFire(d serverDeps) func(context.Context, scheduler.Job) {
 				d.Scheduler.RecordRun(job.ID, scheduler.RunRecord{At: time.Now(), Status: "error", Note: "could not create session"})
 				return
 			}
-			d.PushMgr.injectTurn(ctx, d, sid, owner, job.Prompt, "schedule_run")
+			d.PushMgr.injectScheduledTurn(ctx, d, sid, owner, job.Prompt)
 			archiveScheduledSession(d, sid)
 			d.Scheduler.RecordRun(job.ID, scheduler.RunRecord{At: time.Now(), SessionID: sid, Status: "ok"})
 		}

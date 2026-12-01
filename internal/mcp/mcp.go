@@ -77,6 +77,25 @@ type Server struct {
 	// automatic (by the deferral budget), true = always deferred, false =
 	// never deferred.
 	Deferred *bool `json:"deferred,omitempty"`
+	// Auth selects how an http server authenticates: "" / "none" = static
+	// headers (default), "oauth" = per-user OAuth sign-in.
+	Auth string `json:"auth,omitempty"`
+	// OAuth optionally pre-registers the client used when Auth is "oauth".
+	OAuth *OAuthConfig `json:"oauth,omitempty"`
+}
+
+// OAuthConfig is the optional pre-registered client of an OAuth server. All
+// fields empty means dynamic registration / client metadata document.
+type OAuthConfig struct {
+	ClientID     string   `json:"client_id,omitempty"`
+	ClientSecret string   `json:"client_secret,omitempty"`
+	Scopes       []string `json:"scopes,omitempty"`
+}
+
+// UsesOAuth reports whether the server authenticates through per-user OAuth.
+// Only http servers can.
+func (s Server) UsesOAuth() bool {
+	return strings.ToLower(strings.TrimSpace(s.Auth)) == "oauth" && s.TransportKind() == TransportHTTP
 }
 
 // TransportKind returns the normalised transport kind for s, defaulting

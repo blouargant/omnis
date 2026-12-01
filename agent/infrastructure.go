@@ -126,6 +126,11 @@ type Infrastructure struct {
 	// hot-reload that only changes one server doesn't restart the others.
 	MCPPool *mcpcfg.Pool
 
+	// SignIns holds the pending per-user MCP OAuth sign-ins (asked on
+	// AskUserRegistry). The server's start/callback routes resolve them; a
+	// surface installs it in MCPPool's OAuth environment (Pool.SetOAuth).
+	SignIns *mcpcfg.SignIns
+
 	// embed memoises the process-wide semantic embedder (see Embedder). Built
 	// lazily from the first generation's runtime settings and reused across
 	// reloads — the client is expensive and the indexes it feeds live on disk.
@@ -220,11 +225,8 @@ func BuildInfrastructure(ctx context.Context, opts Options) (*Infrastructure, er
 	askUserReg.SetNotify(func(q askuser.Question) {
 		bus.Emit(events.EventAskUser, askuser.QuestionToPayload(q))
 	})
-	askUserReg.SetCancel(func(q askuser.Question) {
-		bus.Emit(events.EventAskUserCancel, map[string]any{
-			"question_id": q.ID,
-			"session_id":  q.SessionID,
-		})
+	askUserReg.SetCancel(func(q askuser.Question, ans askuser.Answer) {
+		bus.Emit(events.EventAskUserCancel, askCancelPayload(q, ans))
 	})
 
 	// Install the process-wide skill dependency gate: when a loaded skill
@@ -292,6 +294,7 @@ func BuildInfrastructure(ctx context.Context, opts Options) (*Infrastructure, er
 		Attest:          attest.New(),
 		Lessons:         newLessonService(nil),
 		MCPPool:         mcpcfg.NewPool(mcpcfg.NewInputResolver(askUserReg)),
+		SignIns:         mcpcfg.NewSignIns(askUserReg),
 		RouteDirectives: NewRouteRegistry(),
 		SpawnDirectives: NewSpawnRegistry(),
 	}
@@ -423,4 +426,16 @@ func (i *Infrastructure) Close() error {
 		return nil
 	}
 	return i.Backend.Close()
+}
+
+// askCancelPayload is the EventAskUserCancel payload. "answered" tells a surface
+// whether the question was answered (e.g. an OAuth sign-in that finished) or
+// cancelled (Stop, timeout). Only the boolean travels: the answer's text may be
+// a secret and never rides the event bus.
+func askCancelPayload(q askuser.Question, ans askuser.Answer) map[string]any {
+	return map[string]any{
+		"question_id": q.ID,
+		"session_id":  q.SessionID,
+		"answered":    !ans.Cancelled,
+	}
 }

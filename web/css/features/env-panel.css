@@ -284,3 +284,8 @@ body.term-shown .chat-pane.env-host > :not(.pane-tabbar):not(#env-panel):not(#te
 
 /* A stale memory (project/reference not said or changed for 90 days). */
 .env-memory.is-stale .env-row-text { color: var(--warn-fg); }
+
+/* Connectors card: OAuth sign-in / sign-out button. */
+.env-oauth-btn { flex-shrink: 0; margin-left: 8px; padding: 1px 8px; font-size: 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: transparent; color: var(--text); cursor: pointer; }
+.env-oauth-btn:hover:not(:disabled) { background: var(--hover-bg, rgba(127,127,127,.12)); }
+.env-oauth-btn:disabled { opacity: .5; cursor: default; }

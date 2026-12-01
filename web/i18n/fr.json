@@ -1140,5 +1140,18 @@
   "set.agent.lessons.deleteConfirm": "Supprimer cette leçon ? L'agent ne l'appliquera plus.",
   "set.agent.lessons.toggle": "Apprendre des erreurs",
   "set.agent.lessons.toggleTip": "Ne s'applique que si les leçons d'agent sont activées pour la flotte (désactivées par défaut : `lessons.enabled` dans agents.json ou OMNIS_LESSONS=true). L'agent retient ce qui a corrigé une erreur d'outil et le réutilise. Désactivez pour exclure cet agent.",
-  "set.agent.lessons.counters": "Vue {seen}, indice {hinted}, résolue {recovered}, répétée {repeated}"
+  "set.agent.lessons.counters": "Vue {seen}, indice {hinted}, résolue {recovered}, répétée {repeated}",
+  "mcp.oauth.connect": "Se connecter à {server}",
+  "mcp.oauth.connectShort": "Se connecter",
+  "mcp.oauth.connected": "Connecté",
+  "mcp.oauth.needsSignIn": "Connexion requise",
+  "mcp.oauth.signOut": "Se déconnecter",
+  "mcp.oauth.waiting": "En attente de votre connexion…",
+  "mcp.oauth.cancel": "Annuler",
+  "mcp.oauth.startFailed": "Impossible de lancer la connexion à {server}",
+  "set.mcp.auth": "Authentification",
+  "set.mcp.authNone": "Aucune",
+  "set.mcp.authOAuth": "OAuth",
+  "set.mcp.clientId": "Identifiant client (facultatif)",
+  "set.mcp.scopes": "Portées (séparées par des virgules, facultatif)"
 }

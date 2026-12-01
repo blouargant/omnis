@@ -189,6 +189,20 @@ func memoryReadOnlyFor(kind string) bool {
 	return false
 }
 
+// signInDisabledFor reports whether a turn of this kind runs without MCP OAuth
+// sign-in cards (mcp.WithoutSignIn): nobody watches it, so a card would wait
+// forever. Scheduled routines, loops, mailbox messages, background-task
+// notifications, spawned sessions' result notices and inbound A2A calls refuse
+// a sign-in instead; interactive turns, a spawned task's own turn and
+// durable-question resumes keep their cards.
+func signInDisabledFor(kind string) bool {
+	switch kind {
+	case "mailbox", "background", "spawn_result", "schedule", "loop", "a2a":
+		return true
+	}
+	return false
+}
+
 // memoryReadOnlyForSession is memoryReadOnlyFor plus the session rule: every
 // turn of a hidden utility session (Settings assistant, drafting assistants,
 // session search) is memory read-only — its writes would be invisible to the

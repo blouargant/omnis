@@ -294,6 +294,9 @@ type Verdict struct {
 	Decision   Decision
 	Reason     string
 	DefaultAsk bool
+	// Unmatched: no rule and no mode-specific rule decided the call — the
+	// verdict is the mode's default (ask, or deny in dontAsk).
+	Unmatched bool
 }
 
 // CheckArgs evaluates a tool call against the rule set with structured args;
@@ -462,9 +465,9 @@ func (c *Config) checkArgsVerdict(toolName string, args map[string]any, cwd stri
 	}
 	// 8. Mode-based default.
 	if mode == ModeDontAsk {
-		return Verdict{Decision: DecisionDeny, Reason: "dontAsk mode: tool not pre-approved"}
+		return Verdict{Decision: DecisionDeny, Reason: "dontAsk mode: tool not pre-approved", Unmatched: true}
 	}
-	return Verdict{Decision: DecisionAsk, Reason: defaultAskReason, DefaultAsk: mode != ModePlan}
+	return Verdict{Decision: DecisionAsk, Reason: defaultAskReason, DefaultAsk: mode != ModePlan, Unmatched: true}
 }
 
 const defaultAskReason = "command is not on the allow list — confirm before running"
@@ -1016,6 +1019,12 @@ func NewGate(cfg PluginConfig) (*Gate, error) {
 
 		if !haveVerdict {
 			v = snap.CheckArgsVerdictMode(t.Name(), args, cwd, mode)
+		}
+		// omnis's MCP sign-in placeholder only opens a sign-in card: allowed
+		// in every mode unless a rule names it.
+		if v.Unmatched && IsSignInPlaceholder(t) {
+			logf("sign-in placeholder ALLOW sid=%q tool=%s", sid, t.Name())
+			return nil, nil
 		}
 		decision, reason := v.Decision, v.Reason
 		if decision == DecisionAsk && v.DefaultAsk &&
