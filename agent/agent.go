@@ -138,6 +138,12 @@ type Options struct {
 	// left false in CLI/TUI (single-session surfaces with no session registry),
 	// so the tool never mounts there and the feature is a no-op.
 	SessionSpawning bool
+	// EventSubscriptions declares that the host runs the MCP event watcher and
+	// delivers its events as turns (Infrastructure.Events). Only then is the
+	// `events` tool group (list_events, event_cursor, watch_event,
+	// unwatch_event) mounted on an answering root that mounts an HTTP MCP
+	// server. Set by the server; false in CLI/TUI.
+	EventSubscriptions bool
 }
 
 func selectionFromAgentConfig(cfg RuntimeAgentConfig) llm.Selection {

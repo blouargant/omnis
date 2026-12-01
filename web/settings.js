@@ -1402,7 +1402,7 @@ const BASE_PATH = window.BASE_PATH || "";
         <div class="sched-row-head">
           <span class="sched-kind sched-kind-${escHtml(j.kind)}">${escHtml(j.kind)}</span>
           <code class="sched-spec">${escHtml(j.spec)}</code>
-          <span class="sched-prompt" title="${escHtml(j.prompt || "")}">${escHtml(schedOneLine(j.prompt))}</span>
+          <span class="sched-prompt" data-tip="${escHtml(j.prompt || "")}">${escHtml(schedOneLine(j.prompt))}</span>
           <span class="sched-state ${j.enabled ? "on" : "off"}">${escHtml(j.enabled ? tr("set.sched.active") : tr("set.sched.paused"))}</span>
         </div>
         <div class="sched-row-meta">
@@ -1435,6 +1435,10 @@ const BASE_PATH = window.BASE_PATH || "";
 
   async function renderAutomation() {
     registriesHubRefresh = null;
+    // Keep the (possibly half-filled) event-subscription add form across a
+    // re-render of this panel; anything older (the panel was left) is dropped.
+    const keptAdd = bodyEl.querySelector("#evsub-add");
+    evState.addNode = keptAdd && keptAdd.dataset.built ? keptAdd : null;
     // Snapshot which rows have their run-history / edit panels open so a re-render
     // (a run firing via the schedule_run SSE, an edit save, a per-run delete)
     // restores them instead of collapsing everything the user had expanded.
@@ -1484,7 +1488,10 @@ const BASE_PATH = window.BASE_PATH || "";
           <h3>${escHtml(tr("set.sched.loopsH"))} <span class="sched-count">${loops.length}</span></h3>
           <div class="sched-list">${loops.map(schedRowHTML).join("") || `<p class="settings-hint">${escHtml(tr("set.sched.emptyLoops"))}</p>`}</div>
         </div>
+
+        <div class="sched-section evsub-section" id="evsub-section" hidden></div>
       </div>`;
+    renderEventSubs();
 
     // Re-open the panels the user had expanded before this render.
     const reopen = (ids, sel) => ids.forEach(rid => {
@@ -1582,6 +1589,297 @@ const BASE_PATH = window.BASE_PATH || "";
         renderAutomation();
       } catch (e) { setStatus(String(e), "error"); }
     });
+  }
+
+  // ---- Event subscriptions (MCP events) ------------------------------------
+  // Section of the Automation panel: the caller's subscriptions (chat ones made
+  // by agents, standing ones made here or with /watch) and an add form. The list
+  // is re-rendered on event_subscriptions_changed; the form is not, so a
+  // half-filled form survives a delivery.
+  const evState = { subs: [], servers: [], events: [], server: "", event: "", squads: [], collections: [], formBuilt: false, addNode: null };
+
+  async function evApi(path, opts) {
+    return fetch(BASE_PATH + "/api/event-subscriptions" + path,
+      Object.assign({ headers: authHeaders({ "Content-Type": "application/json" }) }, opts));
+  }
+
+  function evStatusLabel(st) {
+    const k = "set.evsub.status." + st;
+    const v = tr(k);
+    return v === k ? st : v;
+  }
+
+  function evRowHTML(s) {
+    const standing = s.kind === "standing";
+    const when = s.last_event_at && !String(s.last_event_at).startsWith("0001") ? fmtSchedTime(s.last_event_at) : tr("set.sched.never");
+    const bad = s.status !== "active" && s.status !== "paused";
+    const stuck = s.status === "needs_sign_in" || s.status === "needs_input" || s.status === "error";
+    const link = !standing && s.session_id
+      ? `<button type="button" class="sched-link" data-open="${escHtml(s.session_id)}">${escHtml(tr("set.evsub.openSession"))}</button>` : "";
+    const detail = standing ? (s.instructions || "") : (s.note || "");
+    const filter = (typeof subscriptionFilter === "function") ? subscriptionFilter(s) : "";
+    return `
+      <div class="sched-row evsub-row" data-id="${escHtml(s.id)}" data-kind="${escHtml(s.kind)}">
+        <div class="sched-row-head">
+          <span class="sched-kind sched-kind-${standing ? "schedule" : "loop"}">${escHtml(tr(standing ? "set.evsub.standing" : "set.evsub.chat"))}</span>
+          <code class="sched-spec">${escHtml(s.server)}/${escHtml(s.event)}</code>
+          ${filter ? `<span class="evsub-filter">${escHtml(filter)}</span>` : ""}
+          <span class="sched-prompt" data-tip="${escHtml(detail)}">${escHtml(schedOneLine(detail))}</span>
+          <span class="sched-state ${s.status === "active" ? "on" : "off"} ${bad ? "evsub-bad" : ""}">${escHtml(evStatusLabel(s.status))}</span>
+        </div>
+        <div class="sched-row-meta">
+          <span>${escHtml(tr("set.evsub.lastEvent"))}: ${escHtml(when)}</span>
+          ${link}
+          ${s.last_error ? `<span class="sched-run-note">${escHtml(s.last_error)}</span>` : ""}
+        </div>
+        <div class="sched-edit" hidden>
+          <label>${escHtml(tr("set.evsub.instructions"))}
+            <textarea class="evsub-edit-instr" rows="3">${escHtml(s.instructions || "")}</textarea>
+          </label>
+          <div class="sched-edit-actions">
+            <button type="button" class="btn-small" data-eact="save">${escHtml(tr("common.save"))}</button>
+            <button type="button" class="btn-small" data-eact="cancel">${escHtml(tr("common.cancel"))}</button>
+          </div>
+        </div>
+        <div class="sched-actions">
+          ${stuck ? `<button type="button" class="btn-small" data-eact="retry" data-tip="${escHtml(tr("set.evsub.retryTip"))}">${escHtml(tr("set.evsub.retry"))}</button>` : ""}
+          ${standing ? `<button type="button" class="btn-small" data-eact="edit">${escHtml(tr("set.sched.edit"))}</button>
+          <button type="button" class="btn-small" data-eact="toggle">${s.status === "paused" ? escHtml(tr("set.evsub.resume")) : escHtml(tr("set.evsub.pause"))}</button>` : ""}
+          <button type="button" class="btn-small btn-danger" data-eact="delete">${escHtml(tr("set.sched.delete"))}</button>
+        </div>
+      </div>`;
+  }
+
+  function renderEventSubList() {
+    const box = bodyEl.querySelector("#evsub-list");
+    if (!box) return;
+    const open = new Set();
+    box.querySelectorAll(".evsub-row").forEach(r => { const ed = r.querySelector(".sched-edit"); if (ed && !ed.hidden) open.add(r.dataset.id); });
+    box.innerHTML = evState.subs.map(evRowHTML).join("") || `<p class="settings-hint">${escHtml(tr("set.evsub.empty"))}</p>`;
+    open.forEach(id => { const ed = box.querySelector(`.evsub-row[data-id="${CSS.escape(id)}"] .sched-edit`); if (ed) ed.hidden = false; });
+    const cnt = bodyEl.querySelector("#evsub-count");
+    if (cnt) cnt.textContent = String(evState.subs.length);
+  }
+
+  async function loadEventSubs() {
+    const r = await evApi("");
+    if (r.status === 503) return false; // this server runs no event watcher
+    if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.error || ("error " + r.status)); }
+    const j = await r.json();
+    evState.subs = Array.isArray(j.subscriptions) ? j.subscriptions : [];
+    evState.servers = Array.isArray(j.servers) ? j.servers : [];
+    return true;
+  }
+
+  async function refreshEventSubs() {
+    if (!isOpen() || state.activeFile !== AUTOMATION_ID) return;
+    try { if (await loadEventSubs()) renderEventSubList(); } catch (_) { /* keep the list */ }
+  }
+
+  function evFieldHTML(f) {
+    const label = `${escHtml(f.name)}${f.required ? " *" : ""}`;
+    const tip = f.description ? ` data-tip="${escHtml(f.description)}"` : "";
+    let input;
+    if (f.kind === "select") {
+      input = `<select data-arg="${escHtml(f.name)}" data-kind="select"><option value=""></option>${f.options.map(o => `<option value="${escHtml(o)}">${escHtml(o)}</option>`).join("")}</select>`;
+    } else if (f.kind === "multi") {
+      input = `<span class="evsub-checks" data-arg="${escHtml(f.name)}" data-kind="multi">${f.options.map(o => `<label class="evsub-check"><input type="checkbox" value="${escHtml(o)}"> ${escHtml(o)}</label>`).join("")}</span>`;
+    } else if (f.kind === "boolean") {
+      input = `<select data-arg="${escHtml(f.name)}" data-kind="boolean"><option value=""></option><option value="true">true</option><option value="false">false</option></select>`;
+    } else if (f.kind === "number") {
+      input = `<input type="number" data-arg="${escHtml(f.name)}" data-kind="number">`;
+    } else if (f.kind === "text") {
+      input = `<input type="text" data-arg="${escHtml(f.name)}" data-kind="text">`;
+    } else {
+      input = `<input type="text" data-arg="${escHtml(f.name)}" data-kind="json" placeholder="JSON">`;
+    }
+    return `<label${tip}>${label}${input}</label>`;
+  }
+
+  // evCollectArgs reads the argument fields into an object; null (after a status
+  // message) when a JSON field does not parse.
+  function evCollectArgs(root) {
+    const out = {};
+    const raw = root.querySelector("#evsub-args-json");
+    if (raw && raw.value.trim()) {
+      try {
+        const o = JSON.parse(raw.value);
+        if (!o || typeof o !== "object" || Array.isArray(o)) throw new Error("not an object");
+        Object.assign(out, o);
+      } catch (_) { setStatus(tr("set.evsub.badJson"), "error"); return null; }
+    }
+    for (const el of root.querySelectorAll("[data-arg]")) {
+      const name = el.dataset.arg, kind = el.dataset.kind;
+      if (kind === "multi") {
+        const vals = [...el.querySelectorAll("input:checked")].map(i => i.value);
+        if (vals.length) out[name] = vals;
+        continue;
+      }
+      const v = (el.value || "").trim();
+      if (v === "") continue;
+      if (kind === "number") out[name] = Number(v);
+      else if (kind === "boolean") out[name] = v === "true";
+      else if (kind === "json") {
+        try { out[name] = JSON.parse(v); } catch (_) { setStatus(tr("set.evsub.badJson"), "error"); return null; }
+      } else out[name] = v;
+    }
+    return out;
+  }
+
+  async function loadEventTypes(server) {
+    const box = bodyEl.querySelector("#evsub-event");
+    const fields = bodyEl.querySelector("#evsub-fields");
+    evState.events = []; evState.server = server;
+    if (!box) return;
+    box.innerHTML = "";
+    fields.innerHTML = "";
+    if (!server) return;
+    const note = bodyEl.querySelector("#evsub-note");
+    note.textContent = tr("set.loading");
+    try {
+      const r = await fetch(BASE_PATH + "/api/mcp/" + encodeURIComponent(server) + "/events", { headers: authHeaders() });
+      const j = await r.json().catch(() => ({}));
+      if (evState.server !== server) return; // a newer pick won
+      if (!r.ok) { note.textContent = j.error || ("error " + r.status); return; }
+      evState.events = Array.isArray(j.events) ? j.events : [];
+      note.textContent = evState.events.length ? "" : tr("set.evsub.noEvents");
+      box.innerHTML = evState.events.map(e => `<option value="${escHtml(e.name)}">${escHtml(e.name)}</option>`).join("");
+      renderEventFields();
+    } catch (e) { note.textContent = String(e); }
+  }
+
+  function renderEventFields() {
+    const sel = bodyEl.querySelector("#evsub-event");
+    const fields = bodyEl.querySelector("#evsub-fields");
+    if (!sel || !fields) return;
+    const ev = evState.events.find(e => e.name === sel.value);
+    if (!ev) { fields.innerHTML = ""; return; }
+    const fs = argumentFields(ev.inputSchema);
+    const desc = ev.description ? `<p class="settings-hint">${escHtml(ev.description)}</p>` : "";
+    fields.innerHTML = desc
+      + fs.map(evFieldHTML).join("")
+      + `<label>${escHtml(tr("set.evsub.argsJson"))}<textarea id="evsub-args-json" rows="2" placeholder="{}"></textarea></label>`;
+  }
+
+  async function buildEventForm() {
+    const box = bodyEl.querySelector("#evsub-add");
+    if (!box) return;
+    // Squads and collections are optional pickers: an unreachable list leaves the default.
+    try { const r = await fetch(BASE_PATH + "/api/squads", { headers: authHeaders() }); if (r.ok) { const j = await r.json(); evState.squads = Array.isArray(j.squads) ? j.squads.map(x => x.name) : []; } } catch (_) {}
+    try { const r = await fetch(BASE_PATH + "/api/collections", { headers: authHeaders() }); if (r.ok) { const j = await r.json(); evState.collections = Array.isArray(j.collections) ? j.collections.map(x => x.name).filter(n => n && n.toLowerCase() !== "general") : []; } } catch (_) {}
+    box.dataset.built = "1";
+    box.dataset.servers = addFormServersKey(evState.servers);
+    box.innerHTML = `
+      <h4>${escHtml(tr("set.evsub.addTitle"))}</h4>
+      <label>${escHtml(tr("set.evsub.server"))}
+        <select id="evsub-server"><option value=""></option>${evState.servers.map(n => `<option value="${escHtml(n)}">${escHtml(n)}</option>`).join("")}</select>
+      </label>
+      <label>${escHtml(tr("set.evsub.event"))}
+        <select id="evsub-event"></select>
+      </label>
+      <p class="settings-hint" id="evsub-note"></p>
+      <div id="evsub-fields"></div>
+      <div class="evsub-match">
+        <span>${escHtml(tr("set.evsub.match"))}</span>
+        <div id="evsub-match-rows"></div>
+        <button type="button" class="btn-small" id="evsub-match-add">${escHtml(tr("set.evsub.matchAdd"))}</button>
+        <p class="settings-hint">${escHtml(tr("set.evsub.matchHint"))}</p>
+      </div>
+      <label>${escHtml(tr("set.evsub.instructions"))}
+        <textarea id="evsub-instr" rows="3" placeholder="${escHtml(tr("set.evsub.instrHint"))}"></textarea>
+      </label>
+      <label>${escHtml(tr("set.evsub.squad"))}
+        <select id="evsub-squad"><option value="">${escHtml(tr("set.evsub.default"))}</option>${evState.squads.map(n => `<option value="${escHtml(n)}">${escHtml(n)}</option>`).join("")}</select>
+      </label>
+      <label>${escHtml(tr("set.evsub.collection"))}
+        <select id="evsub-collection"><option value="">General</option>${evState.collections.map(n => `<option value="${escHtml(n)}">${escHtml(n)}</option>`).join("")}</select>
+      </label>
+      <button type="button" class="add-btn" id="evsub-add-btn">${escHtml(tr("set.evsub.add"))}</button>`;
+    const addMatchRow = () => {
+      const row = document.createElement("div");
+      row.className = "evsub-match-row";
+      row.innerHTML = `<input type="text" class="evsub-mk" placeholder="${escHtml(tr("set.evsub.matchKey"))}"><input type="text" class="evsub-mv" placeholder="${escHtml(tr("set.evsub.matchValues"))}"><button type="button" class="btn-small" aria-label="${escHtml(tr("set.sched.delete"))}">×</button>`;
+      row.querySelector("button").addEventListener("click", () => row.remove());
+      box.querySelector("#evsub-match-rows").appendChild(row);
+    };
+    box.querySelector("#evsub-match-add").addEventListener("click", addMatchRow);
+    box.querySelector("#evsub-server").addEventListener("change", e => loadEventTypes(e.target.value));
+    box.querySelector("#evsub-event").addEventListener("change", renderEventFields);
+    box.querySelector("#evsub-add-btn").addEventListener("click", async () => {
+      const server = box.querySelector("#evsub-server").value;
+      const event = box.querySelector("#evsub-event").value;
+      const instructions = box.querySelector("#evsub-instr").value.trim();
+      if (!server || !event || !instructions) { setStatus(tr("set.evsub.needAll"), "error"); return; }
+      const args = evCollectArgs(box);
+      if (args === null) return;
+      const match = {};
+      box.querySelectorAll(".evsub-match-row").forEach(r => {
+        const k = r.querySelector(".evsub-mk").value.trim();
+        const vals = r.querySelector(".evsub-mv").value.split(",").map(x => x.trim()).filter(Boolean);
+        if (k && vals.length) match[k] = vals;
+      });
+      try {
+        const r = await evApi("", { method: "POST", body: JSON.stringify({
+          server, event, arguments: args, match, instructions,
+          squad: box.querySelector("#evsub-squad").value, collection: box.querySelector("#evsub-collection").value,
+        }) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) { setStatus(j.error || ("error " + r.status), "error"); return; }
+        box.querySelector("#evsub-instr").value = "";
+        await refreshEventSubs();
+      } catch (e) { setStatus(String(e), "error"); }
+    });
+  }
+
+  async function renderEventSubs() {
+    const sec = bodyEl.querySelector("#evsub-section");
+    if (!sec) return;
+    let ok = false;
+    let err = "";
+    try { ok = await loadEventSubs(); } catch (e) { err = String(e.message || e); }
+    if (!bodyEl.contains(sec)) return;
+    if (err) { sec.hidden = false; sec.innerHTML = `<h3>${escHtml(tr("set.evsub.heading"))}</h3><p class="settings-error">${escHtml(err)}</p>`; return; }
+    if (!ok) return;
+    sec.hidden = false;
+    sec.innerHTML = `
+      <h3>${escHtml(tr("set.evsub.heading"))} <span class="sched-count" id="evsub-count">${evState.subs.length}</span></h3>
+      <p class="settings-hint">${escHtml(tr("set.evsub.intro"))}</p>
+      <div class="sched-list" id="evsub-list"></div>
+      <div class="sched-add evsub-add" id="evsub-add"></div>`;
+    renderEventSubList();
+    sec.querySelector("#evsub-list").addEventListener("click", async (e) => {
+      const openEl = e.target.closest("[data-open]");
+      if (openEl) { if (typeof selectSession === "function") selectSession(openEl.dataset.open); return; }
+      const btn = e.target.closest("[data-eact]");
+      const row = btn && btn.closest(".evsub-row");
+      if (!row) return;
+      const id = row.dataset.id, sub = evState.subs.find(x => x.id === id), act = btn.dataset.eact;
+      try {
+        if (act === "edit") { const ed = row.querySelector(".sched-edit"); ed.hidden = !ed.hidden; return; }
+        if (act === "cancel") { row.querySelector(".sched-edit").hidden = true; return; }
+        let r;
+        if (act === "retry") r = await evApi("/" + encodeURIComponent(id), { method: "PATCH", body: JSON.stringify({ paused: false }) });
+        else if (act === "toggle") r = await evApi("/" + encodeURIComponent(id), { method: "PATCH", body: JSON.stringify({ paused: !(sub && sub.status === "paused") }) });
+        else if (act === "save") r = await evApi("/" + encodeURIComponent(id), { method: "PATCH", body: JSON.stringify({ instructions: row.querySelector(".evsub-edit-instr").value.trim() }) });
+        else if (act === "delete") {
+          const ok = await uiConfirm({
+            title: tr("set.evsub.deleteTitle"),
+            message: tr("set.evsub.deleteMsg", { name: sub ? `${sub.server}/${sub.event}` : "" }),
+            confirmText: tr("set.sched.delete"), cancelText: tr("common.cancel"), danger: true,
+          });
+          if (!ok) return;
+          r = await evApi("/" + encodeURIComponent(id), { method: "DELETE" });
+        } else return;
+        if (!r.ok) { const j = await r.json().catch(() => ({})); setStatus(j.error || ("error " + r.status), "error"); }
+        await refreshEventSubs();
+      } catch (err) { setStatus(String(err), "error"); }
+    });
+    const kept = evState.addNode;
+    evState.addNode = null;
+    if (reusableAddForm(kept, evState.servers)) {
+      sec.querySelector("#evsub-add").replaceWith(kept);
+    } else if (evState.servers.length) await buildEventForm();
+    else sec.querySelector("#evsub-add").innerHTML = `<p class="settings-hint">${escHtml(tr("set.evsub.noServers"))}</p>`;
   }
 
   // refreshSchedules re-renders the Automation panel when it is the active
@@ -10898,7 +11196,7 @@ const BASE_PATH = window.BASE_PATH || "";
   });
 
   // Expose & wire button.
-  window.Settings = { open, close, isOpen, openSection, prefsReady, saveNotifications, refreshSchedules, refreshMcpAuth };
+  window.Settings = { open, close, isOpen, openSection, prefsReady, saveNotifications, refreshSchedules, refreshMcpAuth, refreshEventSubs };
 
   document.addEventListener("keydown", onSettingsKeydown, true);
   // Ctrl+, (Cmd+, on macOS) opens Settings from anywhere, like desktop apps.

@@ -348,6 +348,19 @@ func buildSquadInstance(
 		}
 		leadTools = append(leadTools, memoryTools(newMemoryVerifier(runtime, rootCfg), notes)...)
 	}
+	// list_events / event_cursor / watch_event / unwatch_event, on the HTTP MCP
+	// servers this root mounts (server only: opts.EventSubscriptions).
+	if infra.MCPPool != nil {
+		if srvs := eventsToolServers(opts, isRouter, rootCfg.MCPServers, infra.MCPPool.EventServers()); len(srvs) > 0 {
+			et := &eventsTools{servers: srvs, src: infra.MCPPool, watcher: func() eventWatcher {
+				if w := infra.Events; w != nil {
+					return w
+				}
+				return nil
+			}}
+			leadTools = append(leadTools, et.tools()...)
+		}
+	}
 
 	rootDescription := rootCfg.Description
 	if rootDescription == "" {

@@ -264,6 +264,9 @@ func deleteSession(d serverDeps, id string) bool {
 	if d.Scheduler != nil {
 		d.Scheduler.RemoveLoopsForSession(id)
 	}
+	if d.Events != nil {
+		d.Events.RemoveForSession(userID, id)
+	}
 	if d.PushMgr != nil {
 		d.PushMgr.Stop(id)
 	}

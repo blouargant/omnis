@@ -563,17 +563,18 @@ func injectSkipReason(reg *sessions.Registry, sessionID string, o injectOpts) st
 	return ""
 }
 
-// abortInjected ends an injected turn that returns before running. For a
-// durable-question resume (SkipIfArchived) the stored questions are already
-// gone and the web UI was told the turn started, so the failure is logged
-// (spec §7) and the completion event is sent anyway: the open tab clears its
+// abortInjected ends an injected turn that returns before running. For a turn
+// that opted into SkipIfArchived (a durable-question resume, whose stored
+// questions are already gone, or an MCP event delivery) the web UI was told the
+// turn started, so the failure is logged (spec §7) and the completion event is
+// sent anyway: the open tab clears its
 // processing state (endRemoteBusy) instead of spinning until reloaded. Other
 // callers keep their silent early return.
 func (pm *pushManager) abortInjected(sessionID string, o injectOpts, reason string) {
 	if !o.SkipIfArchived {
 		return
 	}
-	log.Printf("durable ask: resume for session %s did not run: %s", sessionID, reason)
+	log.Printf("server: injected turn for session %s did not run: %s", sessionID, reason)
 	if pm.bcast == nil {
 		return
 	}

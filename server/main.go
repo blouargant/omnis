@@ -235,6 +235,10 @@ func run() error {
 		// leader tool (drainSpawns after each turn), so mount the `spawn` tool
 		// group on coordinating leaders that declare it.
 		SessionSpawning: true,
+		// The server runs the MCP event watcher and delivers its events as
+		// turns, so mount the `events` tool group on roots with an HTTP MCP
+		// server.
+		EventSubscriptions: true,
 	}
 
 	log.Printf("server: omnis home: %s", paths.Home())
@@ -526,6 +530,10 @@ func run() error {
 		mcp.SetOAuthRootResolver(userRoot)
 		defer mcp.SetOAuthRootResolver(nil)
 	}
+	// MCP event subscriptions: one process-wide watcher polling the owners'
+	// subscriptions (resumed from their stores) and delivering events as turns.
+	startEventWatcher(&deps, infra.MCPPool, loadEventStores(cookie != nil))
+	defer deps.Events.Close()
 	// Tell the web UI when an agent tool writes a collection memory.
 	defer installMemoryChangeHook(deps)()
 

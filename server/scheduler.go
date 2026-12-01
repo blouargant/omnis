@@ -69,6 +69,14 @@ func userOrDefault(u string) string {
 // mirroring the POST /sessions wiring (register + pin + watch + broadcast).
 // Returns the new session id, or "" on failure.
 func createScheduledSession(d serverDeps, owner, squad, prompt string) string {
+	return createRunSession(d, owner, squad, "", scheduledTitle(prompt))
+}
+
+// createRunSession materialises a fresh session of owner for an unattended
+// run (a scheduled routine, an MCP event delivery): squad "" ⇒ the start
+// squad (the router unless a deployment sets one), filed under collection (""
+// ⇒ General), titled title. Returns the new session id, or "" on failure.
+func createRunSession(d serverDeps, owner, squad, collection, title string) string {
 	squad = strings.ToLower(strings.TrimSpace(squad))
 	if squad == "" {
 		squad = toolkitagent.DefaultSquadName
@@ -90,11 +98,13 @@ func createScheduledSession(d serverDeps, owner, squad, prompt string) string {
 	if wd := userWorkDir(d.ownerRootLogin(meta.UserID)); wd != "" {
 		bashCwd.set(meta.ID, wd)
 	}
-	title := scheduledTitle(prompt)
 	_ = sessions.SetConversationSquad(meta.ID, squad)
 	_ = sessions.SetConversationOwner(meta.ID, meta.UserID)
 	d.Registry.SetTitle(meta.ID, title)
 	_ = sessions.SetConversationTitle(meta.ID, title)
+	if collection != "" {
+		d.Registry.SetCollection(meta.ID, collection)
+	}
 	if d.RegisterSession != nil {
 		_ = d.RegisterSession(meta.UserID, meta.ID, title)
 	}
@@ -115,6 +125,9 @@ func createScheduledSession(d serverDeps, owner, squad, prompt string) string {
 func archiveScheduledSession(d serverDeps, id string) {
 	if !d.Registry.SetArchived(id, true) {
 		return
+	}
+	if d.Events != nil {
+		d.Events.RemoveForSession(ownerOfSession(d, id), id)
 	}
 	if d.PushMgr != nil {
 		d.PushMgr.Stop(id)

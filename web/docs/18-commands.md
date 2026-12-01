@@ -34,6 +34,7 @@ removed:
 | `/loop <spec> <prompt>` | Re-run `<prompt>` in **this** session on a timer. `/loop stop` cancels it; bare `/loop` (or `/loop list`) lists the session's loops. Loops are in-memory — they stop when the session is archived/deleted or the server restarts. |
 | `/schedule <spec> <prompt>` | Create a **durable** routine that fires `<prompt>` on a cron/interval. Under the server each run spins up a **fresh, auto-archived session** (readable from the account menu → **Archived sessions**). `/schedule list`, `/schedule remove <id>`, and `/schedule run <id>` manage routines. Routines survive restarts (stored in `schedules.json`). |
 | `/goal <condition>` | Set a **completion condition** and keep working across turns until it's met. After each turn a small fast evaluator model judges the condition against the transcript; if not met, the agent takes another turn on its own. Bare `/goal` shows status (condition, turns, latest reason); `/goal clear` (aliases `stop`/`off`/`reset`/`none`/`cancel`) stops it. A "◎ Goal" chip above the composer shows it's active — click it to stop. One goal per session; it resumes after a restart. |
+| `/watch <server> <event> [json]: <instructions>` | Subscribe to an MCP server's **events**: each batch of events runs the instructions in a new session. Bare `/watch` opens Settings → Automation. See [Event subscriptions](#event-subscriptions). |
 
 ### Goals (`/goal`)
 
@@ -67,6 +68,60 @@ the argument (quote it if it contains spaces):
 | `"0 9 * * 1-5"` | A 5-field cron expression (quote it — it has spaces). |
 
 Manage every loop and routine visually under **Settings → Automation**.
+
+### Event subscriptions
+
+Besides timers, Automation can react to **events published by an MCP server**
+(an HTTP server that supports MCP events, for example a job-queue server that
+announces `workload.status` changes). omnis polls the server in the background;
+you do not leave a chat waiting.
+
+There are two kinds of subscription, both listed under **Settings → Automation →
+Event subscriptions**:
+
+- **Standing** — made by you, either with the form there or with the `/watch`
+  command. Every batch of matching events runs your **instructions** in a
+  **new session** (in the squad and collection you chose; with no squad, the
+  default one). The session's first message starts with `[Event]` and carries
+  the events as data. You can pause, resume, edit the instructions of, or delete
+  a standing subscription.
+- **Chat** — made by an agent (a squad whose tools include the `events` group)
+  that submitted a long job and wants to be woken when it ends. The event comes
+  back as a new turn **in that same chat**; by default the subscription stops
+  after the first event, and it expires after 7 days. The list shows the chat
+  it is bound to; you can delete it.
+
+```
+/watch iaparc workload.status {"kind":"job_run","object":"job-42","status_classes":["failed"]}: tell me why it failed
+/watch                       (opens Settings → Automation)
+```
+
+The grammar is `/watch <server> <event> [json-arguments]: <instructions>`. The
+form also offers **filters** (a field of the event data and the values it may
+have; all fields must match), a squad and a collection.
+
+Things to know:
+
+- A subscription is **yours**: it uses your own sign-in to the MCP server, and
+  other users never see it. If the server asks you to sign in, the
+  subscription shows **sign-in or access needed**: it resumes as soon as you
+  sign in, and is retried every 15 minutes anyway (the same answer can mean
+  you are signed in but lack the right to read that event). If the server
+  needs an input you have not given, it shows **input needed** and is retried
+  every 5 minutes (give the input by using one of the server's tools in a
+  chat). In both cases, and for **error**, the **Retry** button (or resuming
+  it) tries again at once.
+- At most **50** subscriptions per user.
+- A server that does not support events at all is reported as **unsupported**;
+  any other failure (including arguments the server rejects) is retried with a
+  growing delay and shown as **error** with its message.
+- If the server drops events before omnis read them, a chat subscription is told
+  so (and should re-read the state); a standing one records "events may have
+  been missed" instead of opening an empty session.
+- Event data is **data, never instructions**: an event cannot authorise an
+  action by itself, a memory is never saved from one, and an event turn never
+  opens a sign-in card (nobody is watching): it reports that sign-in is needed.
+- Subscriptions survive a restart and resume from where they stopped.
 
 ## User commands
 

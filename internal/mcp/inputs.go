@@ -237,6 +237,19 @@ func SetOwnerResolver(fn func(sessionID string) string) {
 	ownerMu.Unlock()
 }
 
+// OwnerForSession returns the owner the installed resolver maps sessionID to
+// ("" when it cannot map it); scoped is false when no resolver is installed
+// (one user per process).
+func OwnerForSession(sessionID string) (owner string, scoped bool) {
+	ownerMu.RLock()
+	fn := ownerResolver
+	ownerMu.RUnlock()
+	if fn == nil {
+		return "", false
+	}
+	return fn(sessionID), true
+}
+
 // inputCacheKey returns the cache/in-flight key for input id in ctx's turn:
 // the bare id with no owner resolver, else (owner, id).
 func inputCacheKey(ctx context.Context, id string) string {
@@ -247,6 +260,30 @@ func inputCacheKey(ctx context.Context, id string) string {
 		return id
 	}
 	return fn(sessionIDFromContext(ctx)) + "\x00" + id
+}
+
+// inputCacheKeyFor is inputCacheKey for an owner named explicitly (a request
+// made outside any turn, such as a background events poll).
+func inputCacheKeyFor(owner, id string) string {
+	ownerMu.RLock()
+	fn := ownerResolver
+	ownerMu.RUnlock()
+	if fn == nil {
+		return id
+	}
+	return owner + "\x00" + id
+}
+
+// cachedFor returns owner's answer already given for input id, without asking.
+func (r *InputResolver) cachedFor(owner, id string) (string, bool) {
+	if r == nil {
+		return "", false
+	}
+	key := inputCacheKeyFor(owner, id)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	v, ok := r.cache[key]
+	return v, ok
 }
 
 // resolveServerTemplates returns a copy of s with every "${input:id}"

@@ -239,3 +239,14 @@
   border-color: var(--danger-fg, #f48771);
   color: var(--danger-fg, #f48771);
 }
+
+/* Event subscriptions (Automation → Event subscriptions; MCP events). */
+.evsub-filter { font-size: 0.75rem; opacity: 0.8; font-family: var(--font-mono, monospace); }
+.sched-state.evsub-bad { color: var(--danger-fg, #e06c75); border-color: color-mix(in srgb, var(--danger-fg, #e06c75) 50%, transparent); opacity: 1; }
+.evsub-add select { width: 100%; }
+.evsub-checks { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; }
+.evsub-check { flex-direction: row !important; align-items: center; gap: 0.3rem !important; }
+.evsub-match { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.85rem; }
+.evsub-match-row { display: flex; gap: 0.35rem; margin-bottom: 0.25rem; }
+.evsub-match-row input { flex: 1; width: auto; }
+.evsub-section[hidden] { display: none; }
