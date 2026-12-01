@@ -22,6 +22,7 @@ type fakeEventSource struct {
 	cursor *string
 	err    error
 	polls  []string // "server/owner/event"
+	reqs   []mcp.PollRequest
 }
 
 func (f *fakeEventSource) ListEvents(_ context.Context, server, owner string) ([]mcp.EventType, error) {
@@ -30,9 +31,7 @@ func (f *fakeEventSource) ListEvents(_ context.Context, server, owner string) ([
 
 func (f *fakeEventSource) PollEvents(_ context.Context, server, owner string, req mcp.PollRequest) (mcp.PollResult, error) {
 	f.polls = append(f.polls, server+"/"+owner+"/"+req.Name)
-	if req.Cursor != nil {
-		return mcp.PollResult{}, errors.New("event_cursor must poll from now")
-	}
+	f.reqs = append(f.reqs, req)
 	return mcp.PollResult{Cursor: f.cursor}, f.err
 }
 
@@ -252,8 +251,8 @@ func TestEventCursorAndList(t *testing.T) {
 	if err != nil || cur.Cursor != "pos-9" {
 		t.Fatalf("cursor = %+v, %v", cur, err)
 	}
-	if !slices.Equal(src.polls, []string{"forge/alice/job.finished"}) {
-		t.Fatalf("polls = %v", src.polls)
+	if !slices.Equal(src.polls, []string{"forge/alice/job.finished"}) || src.reqs[0].Cursor != nil {
+		t.Fatalf("event_cursor must poll from now: polls = %v", src.polls)
 	}
 	l, err := et.list(context.Background(), "alice", "forge")
 	if err != nil || len(l.Events) != 1 || l.Events[0].Name != "job.finished" || string(l.Events[0].InputSchema) != `{"type":"object"}` {
@@ -264,7 +263,7 @@ func TestEventCursorAndList(t *testing.T) {
 func TestEventsToolErrorsAreReadable(t *testing.T) {
 	cases := map[error]string{
 		fmt.Errorf("x: %w", mcp.ErrEventsUnsupported): "forge does not publish events",
-		fmt.Errorf("x: %w", mcp.ErrNeedsSignIn):       "Sign in to forge first (call connect_forge)",
+		fmt.Errorf("x: %w", mcp.ErrNeedsSignIn):       "Sign in to forge first (call connect_forge); if already signed in, the user may lack access to this event",
 		fmt.Errorf("x: %w", mcp.ErrNeedsInput):        "forge needs a value you have not given yet: call one of its tools first",
 		eventsub.ErrTooMany:                           "too many event subscriptions (50)",
 	}
@@ -355,5 +354,43 @@ func TestEventsToolsMountedOnBuiltRoot(t *testing.T) {
 			}
 		}
 		infra.Close()
+	}
+}
+
+// With since, the watcher skips its own first poll, so watch_event checks the
+// arguments with one poll from since before creating anything: a rejection
+// is reported to the model at once, and nothing is stored.
+func TestWatchEventWithSinceValidatesFirst(t *testing.T) {
+	for in, want := range map[error]string{
+		errors.New("invalid params: additionalProperties"): "invalid params: additionalProperties",
+		fmt.Errorf("x: %w", mcp.ErrNeedsInput):             "forge needs a value you have not given yet: call one of its tools first",
+		fmt.Errorf("x: %w", mcp.ErrEventsUnsupported):      "forge does not publish events",
+	} {
+		w := &fakeEventWatcher{}
+		src := &fakeEventSource{err: in}
+		et := newTestEventsTools(src, w)
+		_, err := et.watch(context.Background(), "alice", "s1", watchEventIn{Server: "forge", Event: "e", Since: "c5",
+			Arguments: map[string]any{"ids": []string{"x"}}})
+		if err == nil || err.Error() != want {
+			t.Errorf("%v ⇒ %v, want %q", in, err, want)
+		}
+		if len(w.subs) != 0 {
+			t.Errorf("%v: subscription created despite the rejection", in)
+		}
+		if len(src.reqs) != 1 || src.reqs[0].Cursor == nil || *src.reqs[0].Cursor != "c5" ||
+			src.reqs[0].Arguments["ids"] == nil || src.reqs[0].MaxEvents != 1 {
+			t.Errorf("%v: validation poll = %+v", in, src.reqs)
+		}
+	}
+	// Accepted: the subscription keeps since as its cursor (the loop fetches
+	// the events again from there).
+	c := "c9"
+	w := &fakeEventWatcher{}
+	et := newTestEventsTools(&fakeEventSource{cursor: &c}, w)
+	if _, err := et.watch(context.Background(), "alice", "s1", watchEventIn{Server: "forge", Event: "e", Since: "c5"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.subs) != 1 || *w.subs[0].Cursor != "c5" {
+		t.Fatalf("subs = %+v", w.subs)
 	}
 }

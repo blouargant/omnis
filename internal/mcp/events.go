@@ -43,7 +43,11 @@ const (
 	eventsMaxListPages = 20
 
 	rpcMethodNotFound = -32601
-	rpcForbidden      = -32024
+	// rpcForbidden (-32024) is read as "sign in": IA Parc may also answer it
+	// for a missing read right while signed in (to verify live), which is why
+	// the status reads "sign-in or access needed" and the server's message is
+	// kept in the error.
+	rpcForbidden = -32024
 )
 
 var (
@@ -51,7 +55,8 @@ var (
 	// (JSON-RPC -32601).
 	ErrEventsUnsupported = errors.New("mcp: the server does not support events")
 	// ErrNeedsSignIn: the owner has no usable token for the server (none
-	// stored, a refresh refused, HTTP 401 or JSON-RPC -32024).
+	// stored, a refresh refused, HTTP 401 or JSON-RPC -32024 — which may
+	// also mean a missing access right).
 	ErrNeedsSignIn = errors.New("mcp: sign in to the server first")
 	// ErrNeedsInput: a header of the server uses an ${input:} the owner has
 	// not answered yet.
@@ -320,7 +325,7 @@ func (p *Pool) eventsCall(ctx context.Context, server, owner, method, name strin
 		case rpcMethodNotFound:
 			return nil, fmt.Errorf("mcp %s: %s: %w", server, method, ErrEventsUnsupported)
 		case rpcForbidden:
-			return nil, fmt.Errorf("mcp %s: %w", server, ErrNeedsSignIn)
+			return nil, fmt.Errorf("mcp %s: %s: %s (code %d): %w", server, method, msg.Error.Message, msg.Error.Code, ErrNeedsSignIn)
 		}
 		return nil, fmt.Errorf("mcp %s: %s: %s (code %d)", server, method, msg.Error.Message, msg.Error.Code)
 	}

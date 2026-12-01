@@ -131,7 +131,7 @@ func eventsToolError(server string, err error) error {
 	case errors.Is(err, mcp.ErrEventsUnsupported):
 		return fmt.Errorf("%s does not publish events", server)
 	case errors.Is(err, mcp.ErrNeedsSignIn):
-		return fmt.Errorf("Sign in to %s first (call connect_%s)", server, server)
+		return fmt.Errorf("Sign in to %s first (call connect_%s); if already signed in, the user may lack access to this event", server, server)
 	case errors.Is(err, mcp.ErrNeedsInput):
 		return fmt.Errorf("%s needs a value you have not given yet: call one of its tools first", server)
 	case errors.Is(err, eventsub.ErrTooMany):
@@ -216,6 +216,15 @@ func (e *eventsTools) watch(ctx context.Context, owner, sid string, in watchEven
 		Once: in.Once == nil || *in.Once,
 	}
 	if since := strings.TrimSpace(in.Since); since != "" {
+		// The watcher does not poll before storing a subscription that has a
+		// cursor, so bad arguments, a missing input or an unsupported server
+		// would only surface later in its loop. Check them now with one poll
+		// from since; its events are dropped (the loop reads them again).
+		if _, err := e.src.PollEvents(ctx, srv, owner, mcp.PollRequest{
+			Name: sub.Event, Arguments: sub.Arguments, Cursor: &since, MaxEvents: 1,
+		}); err != nil {
+			return watchEventOut{}, eventsToolError(srv, err)
+		}
 		sub.Cursor = &since
 	}
 	added, err := addWithin(ctx, w, sub)
