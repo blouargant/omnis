@@ -88,7 +88,7 @@ func (p *Pool) Acquire(s Server, inputs []Input) (*Handle, error) {
 		// One session per (owner, server); see oauth_conn.go.
 		o := newOAuthServer(s, inputs, p)
 		cached := newCachedToolset(s.Name, o)
-		cached.keyOf = ownerOf
+		cached.keyOf = ownerCacheKey
 		o.cached = cached
 		h := &Handle{Name: s.Name, Toolset: cached, Cached: cached, ReadOnly: s.ReadOnly, Deferred: s.Deferred, key: key, oauth: o}
 		p.seq++

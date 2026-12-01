@@ -86,7 +86,9 @@ account**. Declare it with `"auth": "oauth"`:
 
 `oauth` is optional: leave it out for servers that register clients
 automatically. `client_secret` is read like other secrets (an environment
-variable name first). `scopes` narrows what the server advertises. In
+variable name first). `scopes` narrows what the server advertises (if none of them
+is advertised, they are requested as written). A provider that cannot register
+omnis by itself (GitHub, for example) needs `client_id`. In
 **Settings -> MCP**, pick **Authentication: OAuth** on the server.
 
 **How you sign in.** Nothing is asked up front. When an agent first needs the

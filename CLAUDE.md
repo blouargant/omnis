@@ -2018,11 +2018,17 @@ the surfaces. No `auth` ⇒ byte-identical to before.
   `auth`/`oauth` round-trip through the Settings MCP save (a key missing from
   the whitelist is dropped). `client_secret` resolves like other secrets
   (unresolved env-var name ⇒ absent). `oauth.scopes` **narrows** the scopes the
-  server advertises (never replaces them). An `Authorization` header is owned by
+  server advertises; when none of them is advertised (or the server advertises
+  none) the configured list is requested as is — never an empty request.
+  An authorization server with neither DCR nor CIMD and no `oauth.client_id`
+  fails with "<server> requires a pre-registered OAuth client: set
+  oauth.client_id". An `Authorization` header is owned by
   the handler; other `${input:}` headers are resolved per owner.
 - **Connections**: one `ownerConn` per (owner, server) in the pool
   ([internal/mcp/oauth_conn.go](internal/mcp/oauth_conn.go)); owner `""` outside
-  cookie mode. Listing cache per owner. Surfaces install an `OAuthEnv`
+  cookie mode. With an owner resolver installed (cookie mode), a session it
+  cannot map is refused ("cannot identify the user of this session"; listing
+  shows the placeholder) — never run on the shared root's token. Listing cache per owner. Surfaces install an `OAuthEnv`
   (`Fetcher`, `RedirectURI`, `ClientMetadataURL`, `HTTPClient`) through
   `Pool.SetOAuth`. Every OAuth request (discovery, registration, exchange, the
   stored token's refresh on a background context) goes through
@@ -2042,9 +2048,10 @@ the surfaces. No `auth` ⇒ byte-identical to before.
   save is retried.
 - **Sign-in only inside a tool call.** An oauth server with no usable token
   exposes a placeholder tool `connect_<server>` (optional `reason` param, so it
-  is not parameterless — GLM streaming risk). Calling it, or any tool whose call
+  is not parameterless — GLM streaming risk; the server name is mapped onto
+  `[A-Za-z0-9_-]` and the whole cut to 64 characters, `connectToolName`). Calling it, or any tool whose call
   gets 401, runs the sign-in (the call is marked by `beginToolCall`, checked by
-  `checkSignIn`): a card (ask-user kind `oauth`, server name + description in
+  `checkSignIn`): a card (ask-user kind `oauth`, server name in `Item.Name`, its URL in
   `Item.Source`, start link `/api/mcp/oauth/start?id=…`) and the call waits.
   Outside a tool call (listing for the model, background context),
   non-interactive (`OMNIS_NON_INTERACTIVE`), or in an **unattended server turn**

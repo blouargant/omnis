@@ -42,6 +42,8 @@ type fakeOAuth struct {
 	pingErr error
 	// tokenDelay holds every /token answer back this long (a hung AS).
 	tokenDelay time.Duration
+	// noDCR hides the registration endpoint (an AS like GitHub's).
+	noDCR bool
 
 	mu         sync.Mutex
 	registers  int
@@ -187,11 +189,16 @@ func (f *fakeOAuth) handleASMeta(w http.ResponseWriter, _ *http.Request) {
 		"issuer":                                f.srv.URL,
 		"authorization_endpoint":                f.srv.URL + "/authorize",
 		"token_endpoint":                        f.srv.URL + "/token",
-		"registration_endpoint":                 f.srv.URL + "/register",
 		"response_types_supported":              []string{"code"},
 		"code_challenge_methods_supported":      []string{"S256"},
 		"token_endpoint_auth_methods_supported": []string{"none"},
 		"grant_types_supported":                 []string{"authorization_code", "refresh_token"},
+	}
+	f.mu.Lock()
+	noDCR := f.noDCR
+	f.mu.Unlock()
+	if !noDCR {
+		meta["registration_endpoint"] = f.srv.URL + "/register"
 	}
 	if f.cimd {
 		meta["client_id_metadata_document_supported"] = true

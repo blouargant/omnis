@@ -202,16 +202,38 @@ func (h *Handle) OAuthStatus(owner string) string {
 	return OAuthNeedsAuth
 }
 
+// errUnknownOwner: an owner resolver is installed (a shared deployment) but
+// cannot map the session to a user. Such a call is refused rather than run on
+// the shared root's token.
+var errUnknownOwner = errors.New("mcp: cannot identify the user of this session")
+
 // ownerOf returns the owner of ctx's turn: the owner resolver's answer for the
-// user-facing session, "" with no resolver (one user per process).
-func ownerOf(ctx context.Context) string {
+// user-facing session, "" with no resolver (one user per process). With a
+// resolver, a session it cannot map is errUnknownOwner.
+func ownerOf(ctx context.Context) (string, error) {
 	ownerMu.RLock()
 	fn := ownerResolver
 	ownerMu.RUnlock()
-	if fn == nil || ctx == nil {
-		return ""
+	if fn == nil {
+		return "", nil
 	}
-	return fn(sessionIDFromContext(ctx))
+	if ctx == nil {
+		return "", errUnknownOwner
+	}
+	if owner := fn(sessionIDFromContext(ctx)); owner != "" {
+		return owner, nil
+	}
+	return "", errUnknownOwner
+}
+
+// ownerCacheKey is the listing-cache key of ctx's owner; an unknown owner gets
+// its own key, never the shared "" owner's.
+func ownerCacheKey(ctx context.Context) string {
+	owner, err := ownerOf(ctx)
+	if err != nil {
+		return "\x00unknown"
+	}
+	return owner
 }
 
 // envVarNameRE is the shape of an environment-variable reference.
@@ -293,9 +315,9 @@ func (o *oauthServer) Tools(rctx adk.ReadonlyContext) ([]tool.Tool, error) {
 	if rctx != nil {
 		ctx = rctx
 	}
-	owner := ownerOf(ctx)
+	owner, oerr := ownerOf(ctx)
 	o.sweep()
-	if o.pool.oauthEnv() == nil || !o.hasToken(owner) || !o.inputsReady(ctx) {
+	if oerr != nil || o.pool.oauthEnv() == nil || !o.hasToken(owner) || !o.inputsReady(ctx) {
 		return []tool.Tool{o.placeholder}, nil
 	}
 	oc, release, err := o.acquire(owner)
@@ -324,7 +346,10 @@ func (o *oauthServer) Tools(rctx adk.ReadonlyContext) ([]tool.Tool, error) {
 // at call time, so a tool object listed for one owner can never carry
 // another's token).
 func (o *oauthServer) callTool(ctx context.Context, params *mcp.CallToolParams) (*mcp.CallToolResult, error) {
-	owner := ownerOf(ctx)
+	owner, err := ownerOf(ctx)
+	if err != nil {
+		return nil, err
+	}
 	if o.pool.oauthEnv() == nil {
 		return nil, errOAuthUnavailable
 	}
@@ -837,9 +862,18 @@ func (a *ownerAuth) Authorize(ctx context.Context, req *http.Request, resp *http
 		}
 	case isInvalidClient(err):
 		a.forgetStoredClient()
+	case isNoRegistrationMethod(err):
+		err = fmt.Errorf("%s requires a pre-registered OAuth client: set oauth.client_id (%w)", a.o.srv.Name, err)
 	}
 	a.fail(ctx, err)
 	return err
+}
+
+// isNoRegistrationMethod reports go-sdk's error for an authorization server
+// that offers neither dynamic registration nor a client metadata document,
+// with no configured client id. go-sdk has no sentinel for it.
+func isNoRegistrationMethod(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "no configured client registration methods are supported")
 }
 
 // signedInElsewhereWait bounds the wait for a concurrent call's token.
@@ -1034,6 +1068,12 @@ func narrowScopes(discovered, configured []string, stepUp bool) []string {
 			out = append(out, d)
 		}
 	}
+	if len(out) == 0 {
+		// None of the configured scopes is advertised: ask for the configured
+		// ones (least privilege), never for nothing (which providers read as
+		// "the default scopes").
+		return append([]string(nil), configured...)
+	}
 	return out
 }
 
@@ -1123,7 +1163,28 @@ func (r *rejectedClientSource) Token() (*oauth2.Token, error) {
 // caller signed in. Calling it runs the sign-in.
 type connectTool struct{ o *oauthServer }
 
-func (c *connectTool) Name() string { return connectToolPrefix + c.o.srv.Name }
+func (c *connectTool) Name() string { return connectToolName(c.o.srv.Name) }
+
+// connectToolName is connect_<server> as a valid tool name: every character
+// outside [A-Za-z0-9_-] becomes '_', and the whole is cut to 64 characters.
+func connectToolName(server string) string {
+	b := []byte(connectToolPrefix)
+	for _, r := range server {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '_', r == '-':
+			b = append(b, byte(r))
+		default:
+			b = append(b, '_')
+		}
+		if len(b) >= maxToolNameLen {
+			break
+		}
+	}
+	return string(b[:min(len(b), maxToolNameLen)])
+}
+
+// maxToolNameLen is the longest tool name providers accept.
+const maxToolNameLen = 64
 func (c *connectTool) Description() string {
 	return fmt.Sprintf("Sign in to %s to use its tools: %s", c.o.srv.Name, c.o.srv.URL)
 }
@@ -1159,7 +1220,11 @@ func (c *connectTool) ProcessRequest(_ adk.ToolContext, req *model.LLMRequest) e
 func (c *connectTool) Run(ctx adk.ToolContext, _ any) (map[string]any, error) {
 	cctx, end := toolCallContext(ctx)
 	defer end()
-	if err := c.o.connect(cctx, ownerOf(cctx)); err != nil {
+	owner, err := ownerOf(cctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.o.connect(cctx, owner); err != nil {
 		return nil, err
 	}
 	return map[string]any{"output": fmt.Sprintf("Connected to %s; its tools are available from your next step", c.o.srv.Name)}, nil
