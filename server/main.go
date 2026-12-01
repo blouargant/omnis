@@ -209,6 +209,8 @@ func run() error {
 	}
 	basePath := normalizeBasePath(envOr("OMNIS_SERVER_BASE_PATH", serverCfg.BasePath))
 
+	publicURL := resolvePublicURL(serverCfg)
+
 	rootCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -480,6 +482,7 @@ func run() error {
 		Registry:            registry,
 		WebDir:              webDir,
 		BasePath:            basePath,
+		PublicURL:           publicURL,
 		EventBus:            infra.Bus,
 		AskUserRegistry:     infra.AskUserRegistry,
 		AgentEvents:         newAgentEventBroadcaster(infra.Bus),
@@ -643,6 +646,12 @@ func envOr(key, def string) string {
 		return v
 	}
 	return def
+}
+
+// resolvePublicURL returns the externally reachable base URL: env
+// OMNIS_PUBLIC_URL over server.yaml public_url, without trailing slash.
+func resolvePublicURL(cfg ServerConfig) string {
+	return strings.TrimRight(envOr("OMNIS_PUBLIC_URL", strings.TrimSpace(cfg.PublicURL)), "/")
 }
 
 // normalizeBasePath ensures the path starts with "/" and has no trailing

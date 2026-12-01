@@ -11,6 +11,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"sort"
+	"strings"
 	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -183,6 +184,16 @@ func configKey(s Server) string {
 			h.Write([]byte("deferred=true\x00"))
 		} else {
 			h.Write([]byte("deferred=false\x00"))
+		}
+	}
+	if a := strings.ToLower(strings.TrimSpace(s.Auth)); a != "" && a != "none" {
+		h.Write([]byte("auth=" + a + "\x00"))
+	}
+	if o := s.OAuth; o != nil {
+		h.Write([]byte("oauth=" + o.ClientID + "\x00" + o.ClientSecret + "\x00"))
+		for _, sc := range o.Scopes {
+			h.Write([]byte(sc))
+			h.Write([]byte{0})
 		}
 	}
 	kind := s.TransportKind()

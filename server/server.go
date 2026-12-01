@@ -35,6 +35,9 @@ type renameRequest struct {
 
 type serverDeps struct {
 	Token string
+	// PublicURL is the normalised public base URL (no trailing slash; empty
+	// when unset). Used to build OAuth redirect URIs.
+	PublicURL string
 	// IdentityHeader names the request header the SSO gateway fills with the
 	// authenticated login. Non-empty ⇒ identityMiddleware enforces it on every
 	// /api/* route against sessions.UserID(), after the token check. Empty in a

@@ -1030,6 +1030,8 @@ const BASE_PATH = window.BASE_PATH || "";
       if (typeof s.deferred === "boolean") out.deferred = s.deferred;
       if (s.read_only === true) out.read_only = true;
       if (Array.isArray(s.requires) && s.requires.length) out.requires = s.requires;
+      if (typeof s.auth === "string" && s.auth) out.auth = s.auth;
+      if (s.oauth && typeof s.oauth === "object" && Object.keys(s.oauth).length) out.oauth = s.oauth;
       cleanServers[name] = out;
     });
     const cleanInputs = Array.isArray(v.inputs) ? v.inputs.map(inp => {
