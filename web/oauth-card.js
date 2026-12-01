@@ -10,6 +10,21 @@ function oauthLinkOk(link, basePath) {
   return !/[\\\s]/.test(link);
 }
 
+// mcpAuthForSave copies a server's auth settings onto the object persisted to
+// mcp_config.json: `auth` only when "oauth", and `oauth` only with non-empty
+// fields (unknown keys such as client_secret are kept).
+function mcpAuthForSave(s, out) {
+  if (s && s.auth === "oauth") out.auth = "oauth";
+  if (s && s.oauth && typeof s.oauth === "object") {
+    const o = {};
+    for (const [k, v] of Object.entries(s.oauth)) {
+      if (Array.isArray(v) ? v.length : (v !== "" && v != null)) o[k] = v;
+    }
+    if (Object.keys(o).length) out.oauth = o;
+  }
+  return out;
+}
+
 // oauthCardModel turns an ask-user payload of kind "oauth" into what the card
 // shows. href is null when the link is not under the base path.
 function oauthCardModel(payload, basePath) {
@@ -18,11 +33,10 @@ function oauthCardModel(payload, basePath) {
   const server = item.name || "";
   return {
     server,
-    title: server ? "Connect to " + server : (p.prompt || ""),
     href: oauthLinkOk(p.link, basePath) ? p.link : null,
     cancel: true,
   };
 }
 
-if (typeof module !== "undefined" && module.exports) module.exports = { oauthLinkOk, oauthCardModel };
-else { window.oauthLinkOk = oauthLinkOk; window.oauthCardModel = oauthCardModel; }
+if (typeof module !== "undefined" && module.exports) module.exports = { oauthLinkOk, oauthCardModel, mcpAuthForSave };
+else { window.oauthLinkOk = oauthLinkOk; window.oauthCardModel = oauthCardModel; window.mcpAuthForSave = mcpAuthForSave; }

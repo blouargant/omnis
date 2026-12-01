@@ -1030,15 +1030,7 @@ const BASE_PATH = window.BASE_PATH || "";
       if (typeof s.deferred === "boolean") out.deferred = s.deferred;
       if (s.read_only === true) out.read_only = true;
       if (Array.isArray(s.requires) && s.requires.length) out.requires = s.requires;
-      if (s.auth === "oauth") out.auth = "oauth";
-      if (s.oauth && typeof s.oauth === "object") {
-        // Drop an oauth object whose fields are all empty.
-        const o = {};
-        for (const [k, v] of Object.entries(s.oauth)) {
-          if (Array.isArray(v) ? v.length : (v !== "" && v != null)) o[k] = v;
-        }
-        if (Object.keys(o).length) out.oauth = o;
-      }
+      mcpAuthForSave(s, out);
       cleanServers[name] = out;
     });
     const cleanInputs = Array.isArray(v.inputs) ? v.inputs.map(inp => {

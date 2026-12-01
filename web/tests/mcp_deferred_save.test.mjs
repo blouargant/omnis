@@ -19,7 +19,6 @@ test("MCP save keeps a non-empty requires list", () => {
   assert.match(src, /if \(Array\.isArray\(s\.requires\) && s\.requires\.length\) out\.requires = s\.requires;/);
 });
 
-test("MCP save keeps auth oauth and drops an empty oauth object", () => {
-  assert.match(src, /if \(s\.auth === "oauth"\) out\.auth = "oauth";/);
-  assert.match(src, /Drop an oauth object whose fields are all empty/);
+test("MCP save delegates auth shaping to mcpAuthForSave", () => {
+  assert.match(src, /mcpAuthForSave\(s, out\);/);
 });

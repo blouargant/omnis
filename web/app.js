@@ -6461,12 +6461,12 @@ function renderOAuthStepBody(wiz, step) {
   waiting.hidden = !step._oauthOpened;
   waiting.textContent = tr("mcp.oauth.waiting");
   const open = () => {
-    if (!m.href) return;
+    if (!m.href || step._oauthOpened) return;
     window.open(m.href, "_blank", "noopener");
     step._oauthOpened = true;
     waiting.hidden = false;
   };
-  go.addEventListener("click", () => { if (!wiz.busy) open(); });
+  go.addEventListener("click", () => { if (!wiz.busy) { step._oauthOpened = false; open(); } });
   wiz._submit = () => { if (!wiz.busy) open(); };
   actions.appendChild(go);
   card.appendChild(waiting);
@@ -6786,6 +6786,12 @@ function finalizeWizard(wiz) {
 
 // cancelAskUserWidget handles a server-side ask_user_cancel: it marks the owning
 // step resolved/skipped and either re-renders or finalizes the wizard.
+const oauthConnectedAt = new Map();
+function oauthRecentlyConnected(server) {
+  const t = oauthConnectedAt.get(server);
+  return !!t && Date.now() - t < 15000;
+}
+
 function cancelAskUserWidget(questionId) {
   if (clearSubtleAskByQuestion(questionId)) return;
   const entry = pendingAskWidgets.get(questionId);
@@ -6818,7 +6824,11 @@ function cancelAskUserWidget(questionId) {
     if (step.resolved) continue;
     if (step.type === "single" && step.q.question_id === questionId) {
       step.resolved = true;
-      step.answer = { selected: [], text: "", cancelled: true };
+      // The server answers a finished sign-in through the same ask_user_cancel
+      // event as a Stop, so success is told apart by a recent mcp_auth_changed
+      // "connected" for that server (see oauthRecentlyConnected).
+      const ok = step.q.kind === "oauth" && oauthRecentlyConnected(step.q.item && step.q.item.name);
+      step.answer = ok ? { selected: [], text: "signed in", cancelled: false } : { selected: [], text: "", cancelled: true };
       afterServerCancel(wiz);
       return;
     }
@@ -7064,18 +7074,24 @@ function buildToolMediaGallery(refs, sessionId) {
 // mcpOAuthConnect starts a sign-in for an MCP server and opens it in a new tab;
 // mcpOAuthSignOut drops the caller's connection.
 async function mcpOAuthConnect(server, sessionId) {
+  // Open the tab synchronously on the click so popup blockers allow it, then
+  // point it at the sign-in page once the start route answers.
+  const w = window.open("about:blank", "_blank");
+  if (w) w.opener = null;
+  const fail = () => { if (w) w.close(); showToast(tr("mcp.oauth.startFailed", { server }), "err"); return false; };
   try {
     const res = await apiFetch(`/api/mcp/oauth/${encodeURIComponent(server)}/start`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(sessionId ? { session: sessionId } : {}),
     });
-    if (!res.ok) { showToast(tr("mcp.oauth.startFailed", { server }), "err"); return false; }
+    if (!res.ok) return fail();
     const { url } = await res.json();
-    if (!oauthLinkOk(url, window.BASE_PATH || "")) return false;
-    window.open(url, "_blank", "noopener");
+    if (!oauthLinkOk(url, window.BASE_PATH || "")) return fail();
+    if (!w) { window.open(url, "_blank", "noopener"); return true; }
+    w.location.href = url;
     return true;
-  } catch (_) { showToast(tr("mcp.oauth.startFailed", { server }), "err"); return false; }
+  } catch (_) { return fail(); }
 }
 async function mcpOAuthSignOut(server) {
   try {
@@ -10333,6 +10349,7 @@ async function subscribeGlobalEvents() {
         } else if (event === "mcp_auth_changed") {
           // An MCP server's OAuth state changed for this user — refresh the
           // Connectors card and an open Settings → MCP panel.
+          if (data && data.server && data.state === "connected") oauthConnectedAt.set(data.server, Date.now());
           if (window.EnvPanel) EnvPanel.refresh("connectors");
           if (window.Settings && window.Settings.refreshMcpAuth) window.Settings.refreshMcpAuth();
         } else if (event === "memory_changed") {

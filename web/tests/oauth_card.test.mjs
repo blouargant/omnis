@@ -3,13 +3,13 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const { oauthCardModel, oauthLinkOk } = require("../oauth-card.js");
+const { oauthCardModel, oauthLinkOk, mcpAuthForSave } = require("../oauth-card.js");
 
 const payload = (link) => ({ kind: "oauth", prompt: "Sign in to github", link, item: { kind: "mcp", name: "github" } });
 
 test("card model carries title, href and cancel", () => {
   assert.deepEqual(oauthCardModel(payload("/api/mcp/oauth/start?id=abc"), ""),
-    { server: "github", title: "Connect to github", href: "/api/mcp/oauth/start?id=abc", cancel: true });
+    { server: "github", href: "/api/mcp/oauth/start?id=abc", cancel: true });
 });
 
 test("base path is honoured", () => {
@@ -23,4 +23,15 @@ test("foreign or malformed links are rejected", () => {
     assert.equal(oauthLinkOk(l, ""), false, String(l));
     assert.equal(oauthCardModel(payload(l), "").href, null);
   }
+});
+
+test("mcpAuthForSave shapes auth/oauth", () => {
+  const f = (s) => mcpAuthForSave(s, {});
+  assert.deepEqual(f({}), {});
+  assert.deepEqual(f({ auth: "none" }), {});
+  assert.deepEqual(f({ auth: "oauth", oauth: {} }), { auth: "oauth" });
+  assert.deepEqual(f({ auth: "oauth", oauth: { scopes: [], client_id: "" } }), { auth: "oauth" });
+  assert.deepEqual(f({ auth: "oauth", oauth: { client_id: "c" } }), { auth: "oauth", oauth: { client_id: "c" } });
+  assert.deepEqual(f({ auth: "oauth", oauth: { client_id: "c", client_secret: "x", scopes: ["a"] } }),
+    { auth: "oauth", oauth: { client_id: "c", client_secret: "x", scopes: ["a"] } });
 });
