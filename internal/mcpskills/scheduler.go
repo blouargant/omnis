@@ -201,7 +201,7 @@ func (s *Scheduler) attempt(server string) {
 			return
 		}
 		_, err := Sync(s.ctx, s.src, server, owner)
-		if errors.Is(err, mcp.ErrNeedsSignIn) || errors.Is(err, mcp.ErrNeedsInput) {
+		if needsCredential(err) {
 			lastErr = err
 			continue
 		}
@@ -214,7 +214,16 @@ func (s *Scheduler) attempt(server string) {
 	s.record(server, lastErr)
 }
 
+// errNoOwner: there is no candidate owner yet (cookie mode right after boot).
+// It is recorded without advancing the last attempt, so the next tick tries
+// again once someone has a session.
 var errNoOwner = errors.New("mcpskills: no user to sync as")
+
+// needsCredential reports an error that only says the owner has no usable
+// credential for the server.
+func needsCredential(err error) bool {
+	return errors.Is(err, mcp.ErrNeedsSignIn) || errors.Is(err, mcp.ErrNeedsInput)
+}
 
 // SyncNow syncs server as owner and waits for it. A server known not to
 // publish skills answers mcp.ErrSkillsUnsupported without a request.
@@ -229,7 +238,10 @@ func (s *Scheduler) SyncNow(ctx context.Context, server, owner string) (Result, 
 		return Result{}, mcp.ErrSkillsUnsupported
 	}
 	res, err := Sync(ctx, s.src, server, owner)
-	if ctx.Err() == nil {
+	// A caller without a credential says nothing about the server: other
+	// users may sync it fine, so the shared state (and the schedule) is left
+	// as it was.
+	if ctx.Err() == nil && !needsCredential(err) {
 		s.record(server, err)
 	}
 	return res, err
@@ -241,6 +253,10 @@ func (s *Scheduler) record(server string, err error) {
 	defer s.mu.Unlock()
 	st := s.stateLocked(server)
 	now := s.now()
+	if errors.Is(err, errNoOwner) {
+		st.lastError = statusError(err)
+		return
+	}
 	st.lastAttempt = now
 	switch {
 	case err == nil:
@@ -257,7 +273,9 @@ func (s *Scheduler) record(server string, err error) {
 // so nothing a server sent reaches the page (the cause is logged).
 func statusError(err error) string {
 	switch {
-	case errors.Is(err, mcp.ErrNeedsSignIn), errors.Is(err, errNoOwner):
+	case errors.Is(err, errNoOwner):
+		return "No user has a credential for this server yet"
+	case errors.Is(err, mcp.ErrNeedsSignIn):
 		return "Sign in to the server to sync its skills"
 	case errors.Is(err, mcp.ErrNeedsInput):
 		return "Answer the server's inputs to sync its skills"

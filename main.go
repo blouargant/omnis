@@ -188,6 +188,7 @@ func runCLI(ctx context.Context, opts options, promptArgs []string) error {
 	defer cli.InstallOAuth(infra.MCPPool, os.Stderr)()
 	// Skills over MCP: one user, the "" owner (set in BuildInfrastructure).
 	infra.MCPSkills.Start(ctx)
+	defer infra.MCPSkills.Close() // before InstallOAuth's uninstall
 	checkPermissionModeFlag(opts, infra.PermModes)
 	if agentOpts.Repo == "" {
 		agentOpts.Repo = infra.Repo
@@ -263,6 +264,7 @@ func runTUI(ctx context.Context, opts options) error {
 	defer cli.InstallOAuth(infra.MCPPool, oauthSink)()
 	// Skills over MCP: one user, the "" owner (set in BuildInfrastructure).
 	infra.MCPSkills.Start(ctx)
+	defer infra.MCPSkills.Close() // before InstallOAuth's uninstall
 	checkPermissionModeFlag(opts, infra.PermModes)
 	if agentOpts.Repo == "" {
 		agentOpts.Repo = infra.Repo

@@ -311,3 +311,73 @@ func TestEnsureDirs(t *testing.T) {
 		}
 	}
 }
+
+// A user without a credential syncing by hand must not change what everybody
+// sees, nor push back the background schedule.
+func TestSyncNowWithoutCredentialLeavesSharedState(t *testing.T) {
+	setHome(t)
+	src := newCountingSource()
+	src.ownerEr["bob"] = mcp.ErrNeedsSignIn
+	clk := &fakeClock{t: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)}
+	s, ticks := testScheduler(src, []string{"forge"}, []string{"alice"}, clk)
+	defer s.Close()
+
+	s.Start(context.Background())
+	waitCall(t, src)
+	waitIdle(t, s, "forge")
+	before := s.Status()
+
+	clk.add(50 * time.Minute)
+	if _, err := s.SyncNow(context.Background(), "forge", "bob"); !errors.Is(err, mcp.ErrNeedsSignIn) {
+		t.Fatalf("SyncNow err = %v", err)
+	}
+	waitCall(t, src)
+	if after := s.Status(); after[0].LastError != "" || !after[0].LastSync.Equal(before[0].LastSync) {
+		t.Fatalf("status changed: before %+v after %+v", before, after)
+	}
+
+	// Due an hour after the background attempt, not after bob's.
+	clk.add(10 * time.Minute)
+	ticks <- clk.now()
+	if got := waitCall(t, src); got != "forge/alice" {
+		t.Fatalf("scheduled sync = %q", got)
+	}
+}
+
+// With no candidate owner yet, the next tick tries again (no hour wait) and
+// the status says why, not "sign in".
+func TestSchedulerNoOwnerRetriesNextTick(t *testing.T) {
+	setHome(t)
+	src := newCountingSource()
+	clk := &fakeClock{t: time.Now()}
+	var mu sync.Mutex
+	var owners []string
+	s := NewScheduler(src, func() []string { return []string{"forge"} },
+		func() []string { mu.Lock(); defer mu.Unlock(); return owners }, clk.now)
+	ticks := make(chan time.Time)
+	s.newTicker = func(time.Duration) (<-chan time.Time, func()) { return ticks, func() {} }
+	defer s.Close()
+
+	s.Start(context.Background())
+	deadline := time.Now().Add(5 * time.Second)
+	for s.Status()[0].LastError == "" {
+		if time.Now().After(deadline) {
+			t.Fatal("no status recorded")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if got := s.Status()[0].LastError; got != "No user has a credential for this server yet" {
+		t.Fatalf("LastError = %q", got)
+	}
+	waitIdle(t, s, "forge")
+	noCall(t, src)
+
+	mu.Lock()
+	owners = []string{"alice"}
+	mu.Unlock()
+	clk.add(time.Minute)
+	ticks <- clk.now()
+	if got := waitCall(t, src); got != "forge/alice" {
+		t.Fatalf("sync = %q", got)
+	}
+}
