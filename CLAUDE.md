@@ -2072,18 +2072,19 @@ the surfaces. No `auth` ⇒ byte-identical to before.
   card (`ErrSignedInElsewhere` for waiters ⇒ retry).
 - **Expiry**: question-mode card has no timeout before the click; the state is
   single-use and valid 10 minutes from the click (`Start`); notify mode (ahead
-  of time) 10 minutes from creation. `SignIns` lets a question-mode fetcher
-  **supersede** a notify-mode sign-in the user never opened
-  (`SignIns.register` → `supersedeLocked`: its id/state die, its fetcher gets
-  `ErrSignInSuperseded`). **Known gap (parked, see the branch's final review):
-  through the pool this is unreachable** — the UI start-ahead `Pool.Connect`
-  holds `getSession`'s toolset lock on the owner's shared connection (and
-  `inflight > 0` makes `dropConn` a no-op), so after an abandoned UI sign-in the
-  agent's `connect_<server>` or 401 call waits until that sign-in expires (10
-  min) or the turn is stopped. Fix: run the start-ahead connect on a connection
-  not registered in `o.owners`, or supersede through `SignIns` before
-  `acquire`, with a pool-level test. `POST …/start` answers 409 at once when
-  `SignIns.Pending(owner, server)`.
+  of time) 10 minutes from creation. A notify-mode sign-in the user never
+  opened is **superseded** by any new caller — a tool call (which shows its own
+  card) or a second click on Connect (`SignIns.register` → `supersedeLocked`:
+  its id/state die, its fetcher gets `ErrSignInSuperseded`); an opened one is
+  shared. `SignIns.Pending` ignores unopened UI sign-ins, so `POST …/start`
+  answers 409 at once only for a card or an opened sign-in (a superseded
+  start-ahead also answers 409). **GOTCHA — the UI sign-in runs on its own
+  connection** (`oauthServer.connectAhead`, closed when it ends; the owner's
+  idle shared connection is dropped afterwards so the next call loads the new
+  token). On the owner's shared connection it held `getSession`'s toolset lock
+  while waiting for a link nobody opened, so the agent's next call blocked
+  behind it for up to 10 minutes and never reached the supersede path
+  (`TestToolCallSupersedesAbandonedStartAhead`).
 - **Server routes** ([server/mcp_oauth.go](server/mcp_oauth.go)): `GET
   /api/mcp/oauth/start?id=` and `GET /api/mcp/oauth/callback` (both outside the
   token chain, opened in a browser tab), `GET /api/mcp/oauth` (status for the

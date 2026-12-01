@@ -268,9 +268,9 @@ func (s *SignIns) live(p *pendingSignIn) bool {
 // In notify mode the sign-in lives signInTTL from now. In question mode it has
 // no deadline until Start (the click), which gives it signInTTL.
 //
-// A question-mode caller (a tool call) supersedes a notify-mode sign-in the
-// user never opened: the UI sign-in shows no card, so an abandoned one would
-// otherwise block the owner's agent calls for its whole life.
+// Any new caller supersedes a notify-mode sign-in the user never opened: the
+// UI sign-in shows no card, so an abandoned one would otherwise block the
+// owner's agent calls, and a second click on Connect, for its whole life.
 func (s *SignIns) register(owner, server, session, state, authURL string, notify bool) (*pendingSignIn, bool, error) {
 	id, err := randomToken()
 	if err != nil {
@@ -282,7 +282,10 @@ func (s *SignIns) register(owner, server, session, state, authURL string, notify
 	// A live sign-in for the same (owner, server) is shared; an expired one
 	// (its card can no longer complete) does not block a new one.
 	if cur := s.byKey[key]; cur != nil && s.live(cur) {
-		if notify || !cur.notify || cur.started {
+		// A notify-mode sign-in never opened is superseded by a card (a
+		// tool call) and by a new UI attempt (the user clicked Connect
+		// again: the old link was abandoned). Anything else is shared.
+		if !cur.notify || cur.started {
 			return cur, false, nil
 		}
 		s.supersedeLocked(cur)
@@ -329,7 +332,8 @@ func (s *SignIns) Pending(owner, server string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	cur := s.byKey[signInKey(owner, server)]
-	return cur != nil && s.live(cur)
+	// An unopened UI sign-in does not count: a new attempt replaces it.
+	return cur != nil && s.live(cur) && (!cur.notify || cur.started)
 }
 
 // waitOther waits for the sign-in another call started for the same

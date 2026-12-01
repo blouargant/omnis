@@ -379,6 +379,11 @@ func handleOAuthStartAhead(d serverDeps) gin.HandlerFunc {
 		case p := <-paths:
 			c.JSON(http.StatusOK, gin.H{"url": p})
 		case err := <-done:
+			if errors.Is(err, mcpcfg.ErrSignInSuperseded) {
+				// A card (or a newer click) took over before the link came.
+				c.JSON(http.StatusConflict, gin.H{"error": signInPendingMessage(server)})
+				return
+			}
 			if err != nil {
 				log.Printf("mcp oauth: sign-in to %s could not start: %s", server, signInErrorSummary(err))
 				msg := "Sign-in could not start for " + server
@@ -404,7 +409,7 @@ func signInPendingMessage(server string) string {
 // its text, which may quote a provider's response body: omnis's own sign-in
 // errors by message, anything else by type only.
 func signInErrorSummary(err error) string {
-	for _, known := range []error{errNoPublicBase, mcpcfg.ErrSignInExpired, mcpcfg.ErrSignInDeclined,
+	for _, known := range []error{errNoPublicBase, mcpcfg.ErrSignInExpired, mcpcfg.ErrSignInDeclined, mcpcfg.ErrSignInSuperseded,
 		mcpcfg.ErrNonInteractive, mcpcfg.ErrSignInOutsideToolCall, context.Canceled, context.DeadlineExceeded} {
 		if errors.Is(err, known) {
 			return known.Error()

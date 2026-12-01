@@ -645,7 +645,16 @@ func TestStartAheadConflictIsImmediate(t *testing.T) {
 		return nil
 	}
 	t.Cleanup(func() { oauthConnect = prev })
-	startPending(t, d.SignIns, "", "gh", "st-p")
+	path, _ := startPending(t, d.SignIns, "", "gh", "st-p")
+	// Opened: the user is signing in on the provider's page. (An unopened UI
+	// sign-in is replaced by a new click instead.)
+	pu, err := url.Parse(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.SignIns.Start(pu.Query().Get("id"), ""); err != nil {
+		t.Fatal(err)
+	}
 
 	start := time.Now()
 	w := serve(r, bearer("POST", "/api/mcp/oauth/gh/start", `{}`))
