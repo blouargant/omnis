@@ -517,6 +517,7 @@ func run() error {
 		Origins:             newOriginStore(),
 		SignIns:             infra.SignIns,
 		MCPPool:             infra.MCPPool,
+		MCPSkills:           infra.MCPSkills,
 	}
 	// Per-user MCP OAuth: the sign-in card links to the start route under the
 	// base path; redirects go to <public base>/api/mcp/oauth/callback. Tokens
@@ -534,6 +535,10 @@ func run() error {
 	// subscriptions (resumed from their stores) and delivering events as turns.
 	startEventWatcher(&deps, infra.MCPPool, loadEventStores(cookie != nil))
 	defer deps.Events.Close()
+	// Skills over MCP: sync every configured server now (in the background),
+	// then hourly, as the first owner holding a usable credential.
+	infra.MCPSkills.SetOwners(deps.skillOwnerCandidates)
+	infra.MCPSkills.Start(rootCtx)
 	// Tell the web UI when an agent tool writes a collection memory.
 	defer installMemoryChangeHook(deps)()
 

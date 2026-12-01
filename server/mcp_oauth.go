@@ -309,6 +309,10 @@ func (d serverDeps) notifyAuthChanged(server, owner, state string) {
 		}
 		d.Events.Resume(subOwner, server)
 	}
+	// A new credential may unlock the server's skills.
+	if state == mcpcfg.OAuthConnected && d.MCPSkills != nil {
+		d.MCPSkills.Trigger(server)
+	}
 	if d.PushEvents == nil {
 		return
 	}
