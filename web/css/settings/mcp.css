@@ -303,3 +303,19 @@
 }
 
 
+
+/* Skills block (http servers): status line + Sync, error, skill names. */
+.mcp-skills-status { display: flex; flex-direction: column; gap: 0.4rem; }
+.mcp-skills-head { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+.mcp-skills-line { font-size: 0.85rem; color: var(--text-muted); }
+.mcp-skills-error, .mcp-skills-line.is-error { font-size: 0.82rem; color: var(--danger-fg); }
+.mcp-skills-names { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.mcp-skills-chip {
+  font-size: 0.78rem;
+  padding: 0.1rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 6px);
+  background: var(--bg-raised);
+  color: var(--text);
+  font-family: var(--font-mono, monospace);
+}

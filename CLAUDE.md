@@ -1066,6 +1066,7 @@ leader-side `EventSubAgentStart/End` events keep the leader's `run_id`.
 | `internal/bg/` | Per-session background task queue + **task registry**: `bash_background` (one-shot), `monitor` (streaming line-matcher, [monitor.go](internal/bg/monitor.go)), and lifecycle `bg_list`/`bg_cancel`/`bg_output` ([tasks.go](internal/bg/tasks.go)) — named with a `bg_` prefix to avoid colliding with the `planning` group's task-graph `task_list`. Every launch registers a `Task{ID,Kind,Status,…}`; completions/streamed matches push a `Notification` consumed by the host (see "Background task notifications") |
 | `internal/worktree/` | Git worktree isolation tools |
 | `internal/steer/` | Per-session **mid-turn steering** store (extra info the user types while a turn is computing): `Enqueue`/`Drain`/`TakeConsumed`/`TakePending`/`Forget`. Drained into the running turn by the steering plugin and looped by each surface (see "Mid-turn steering") |
+| `internal/mcpskills/` | **Skills over MCP** (see "Skills over MCP"): `Sync` (verified per-server skill cache under `$OMNIS_HOME/cache/mcp-skills/`), `Installed`, `LocalName`/`ServerDir`, `Scheduler` (startup + hourly + on-demand syncs, owner fallback, `Status`). Depends on `internal/mcp` + `internal/paths` |
 | `internal/eventsub/` | **MCP event subscriptions** (see "MCP Events (poll)"): `Store` (`event_subscriptions.json` per owner), `Subscription`, `Watcher` (one poll goroutine per subscription, durable cursors, coalesced delivery through a `Deliverer`), dot-path `match`. Depends on `internal/mcp` only |
 | `internal/scheduler/` | Timer that runs prompts on a schedule, backing `/loop` (in-memory, session-bound) and `/schedule` (durable cron/interval/one-shot routines, persisted to `schedules.json`): `Job`, `Scheduler` (process-wide, one `Run` goroutine + `fire` callback), `ParseSpec` (interval/`in`/`at`/cron via `robfig/cron/v3`). Surface-agnostic — each surface supplies the `fire` callback (see "Scheduled prompts") |
 | `internal/goal/` | Per-session **completion goals** backing `/goal`: `Store` (process-wide, one `Goal` per session — condition/turns/last-reason/achieved), `MaxTurns` (hard turn cap, `OMNIS_GOAL_MAX_TURNS`), `Directive` (the not-yet-met continuation prompt), `IsClearAlias`, `CleanCondition`. Surface-agnostic; the LLM judge is `Manager.EvaluateGoal` ([agent/goal_eval.go](agent/goal_eval.go)). See "Goals (`/goal`)" |
@@ -2283,6 +2284,125 @@ Automation / with `/watch` and each batch of events runs instructions in a
 - **No-op contract:** no subscription ⇒ no goroutine, no poll, no file; a
   server without a watcher answers 503 and the UI hides the section.
 
+### Skills over MCP
+
+An HTTP MCP server that publishes **skills** (SEP-2640, extension
+`io.modelcontextprotocol/skills`) gives them to the agents that mount it: they
+appear in those agents' `<available_skills>` as `<server>-<name>` and load with
+`load_skill` / `load_skill_resource` like local skills. First target: the IA
+Parc MCP service (its `iaparc`, `iaparc-docs`, `iaparc-guide` and `iapcli-*`
+skills). Design:
+[docs/superpowers/specs/2026-12-01-mcp-skills-design.md](docs/superpowers/specs/2026-12-01-mcp-skills-design.md).
+**Untested against IA Parc** until its `feat/mcp-skills` branch is deployed
+(verified only against fake servers in the tests).
+
+- **Layers.** [internal/mcp/skills.go](internal/mcp/skills.go): `Pool.ListSkills`
+  (`skills/list`, follows `nextCursor`; a 20-page cap or a repeated cursor is an
+  error, never a partial list — a partial list would prune), `Pool.ReadSkillFile`
+  (`resources/read`, text or base64 blob, 16 MiB decoded), `ConfiguredHTTPServers`
+  (HTTP servers of the config whose `skills` is not `false`), `ErrSkillsUnsupported`.
+  Both ride the Events client's stateless call (`statelessCall`, same headers,
+  `_meta`, owner token via `mcpOwner`, 30 s); errors map like Events (-32601 ⇒
+  unsupported, 401/-32024 ⇒ `ErrNeedsSignIn`, missing `${input:}` ⇒
+  `ErrNeedsInput`). The path never starts a sign-in (stored token only).
+  [internal/mcpskills/](internal/mcpskills/): `cache.go` (`Sync`, `Installed`,
+  limits `MaxFiles` 512 / `MaxBytes` 16 MiB), `name.go` (`LocalName`,
+  `CacheRoot`, `ServerDir`), `scheduler.go` (`Scheduler`, `Status`).
+  [internal/skills/extra_dirs.go](internal/skills/extra_dirs.go) +
+  `skills.ToolsetFor(ctx, names, ToolsetOptions{ExtraDirs, Hide, HideFunc})`:
+  per-agent extra skill dirs. [agent/mcp_skills.go](agent/mcp_skills.go):
+  `agentSkillOptions` / `mountedSkillServers`. `Infrastructure.MCPSkills` (the
+  scheduler, process-wide, closed by `Infrastructure.Close`).
+- **Cache** = `$OMNIS_HOME/cache/mcp-skills/<server>/<local-name>/`
+  (`paths.ConfigWriteDir()`, **shared by every user even in cookie mode** — the
+  content is the same for all). Files 0600, dirs 0700. Each skill dir holds the
+  files at their paths under the skill root plus `.mcp-skill.json` {server, uri,
+  original name, manifest}. **Never in `paths.SkillsAllSearchDirs`**, so the
+  permission-overlay scan, the registry views and agents not mounting the server
+  never see it.
+- **Naming.** `<server>-<name>` lowercased, other chars ⇒ `-`, runs collapsed,
+  ends trimmed; over 64 chars cut to 57 + `-` + 6 hex of the SHA-256 of the full
+  name. A nested skill path uses its last segment. Within one listing a second
+  skill with the same local name is skipped before any download.
+- **Verification** (before a file is used): every manifest entry `sha256:` + 64
+  lowercase hex and a size; ≤ 512 files and ≤ 16 MiB per skill; paths under the
+  skill root (no `..`, absolute, backslash, `:`, Windows device names, nested
+  `SKILL.md`); each file's length and digest checked against the manifest.
+  Download into a `.tmp-*` dir then rename (per-skill atomic swap); a failed
+  verification keeps the previous copy. `resources: "dynamic"` skills are skipped
+  (cannot be verified). `permissions.json`, `requires.json` and `.mcp-skill.json`
+  inside a server skill are never downloaded or written. The stored `SKILL.md`
+  frontmatter keeps only `name` (= local name), `description` (original, cut,
+  + ` (from MCP server <server>)`, ≤ 1024), `license`, `compatibility`,
+  `metadata`; the body is byte-for-byte; it must parse with ADK or the skill is
+  skipped. Unchanged manifest ⇒ nothing downloaded. A skill no longer listed is
+  removed after a complete listing.
+- **Schedule** (`Scheduler.Start` on every surface: server, CLI, TUI): a sync of
+  every configured HTTP server at start, then a 1-minute tick syncs those whose
+  last attempt is ≥ 1 h old; `Trigger` on `mcp_auth_changed` connected
+  (`notifyAuthChanged`); `SyncNow` from the route. -32601 is remembered as "no
+  skills" until the next config reload (`Manager.Reload` calls `Reset`). Every
+  configured server's cache dir is created (empty) by `EnsureDirs` in
+  `BuildInfrastructure` and at the start of `Manager.Reload`, **before agents are
+  built**, so a skill synced later shows at the next model request without a
+  reload.
+- **Owner.** Background syncs try candidates in order (`SetOwners`): outside
+  cookie mode the configured user; in cookie mode the logins holding a stored
+  MCP OAuth token, then the other owners of visible sessions
+  (`skillOwnerCandidates`, [server/mcp_skills.go](server/mcp_skills.go)).
+  `ErrNeedsSignIn` / `ErrNeedsInput` ⇒ next candidate. No candidate ⇒ status
+  "No user has a credential for this server yet", retried at the next tick.
+- **Visibility** (`mountedSkillServers`): an agent sees a server's skills only
+  when it has **both** the `mcp` and `Skill` tool groups and names the server in
+  `mcp_servers` (case-insensitive; a read-only agent: `read_only` servers only —
+  the same rule as its tools). An explicit `skills` list still shows all mounted
+  servers' skills. **A local skill with the same name as a server skill wins**
+  (the server copy is skipped, logged once). **For an agent mounting the server,
+  a local skill whose name equals a server skill's ORIGINAL name is hidden**
+  (`HideFunc`, re-read at most every ~2 s, `hideCacheTTL`), so the plugin's Bash
+  `iaparc` disappears for an agent that gets `aiforge-iaparc`; other agents keep
+  it. The `requires` gate never applies to a server skill (keyed on the source
+  dir, not the name). Skill descriptions do not count against
+  `mcp_deferred_budget`.
+- **`plugin_mcp_servers`** (`agents.json`, map plugin → MCP server names, merged
+  by key across layers, tombstone `plugin_mcp_servers_removed`;
+  `pluginMCPServers` in [agent/runtime_config.go](agent/runtime_config.go)):
+  at conversion every agent of that plugin gets the servers in `mcp_servers`
+  **and** the `mcp` tool group (without it it would see no server skills), and
+  its translation note gains "When MCP tools for this service are available,
+  prefer them to running its command line in a shell." An unknown server name is
+  dropped with a log line, never a failed config. Settings → Agents → Plugins
+  shows the servers read-only (`PluginInfo.MCPServers`). **GOTCHA:** a Settings
+  overlay that sets a plugin agent's `tools` without `mcp` replaces the array
+  and so unmounts the servers (and their skills) for that agent. **Known limit:**
+  the names are checked against `mcp_config_path` from `agents.json` or the
+  merged chain; a server declared only in the CLI MCP config override is not
+  recognised (dropped).
+- **Routes** ([server/mcp_skills.go](server/mcp_skills.go)): `GET
+  /api/mcp/skills` → `{servers: [{server, skills, last_sync, last_error,
+  unsupported}]}` — **one global status** (the cache is shared, content
+  identical for all users; authenticated only). `skills` is read from disk, so it
+  is right after a restart or a failed sync. `POST /api/mcp/:server/skills/sync`
+  → `{skills}`: syncs now **with the caller's credential** (cookie mode: the
+  login; else the configured user); 404 unknown server, 409 not supported, 502
+  "Skills sync failed for <server>" (cause logged). **A caller without a
+  credential does not change the shared status** nor push back the hourly sync.
+- **Status texts** (`statusError`, fixed so nothing a server sent reaches the
+  page; the cause is logged): "No user has a credential for this server yet",
+  "Sign in to the server to sync its skills", "Answer the server's inputs to sync
+  its skills", "Skills sync failed (see the server log)"; unsupported is a flag,
+  not an error.
+- **`skills` per server** (`mcp_config.json`, `*bool`): absent = auto, `false`
+  = never synced and no cache dir. Settings → MCP → an HTTP server → **Skills**
+  select Auto / Off writes `skills: false` or removes the key (the save keeps
+  only `false`); below it the server's skills, last sync (tooltip), last error
+  and a **Sync** button ([web/mcp-skills.js](web/mcp-skills.js)
+  `skillsStatusLine`, tested by `web/tests/mcp_skills.test.mjs`). A stdio server
+  shows no Skills block.
+- **No-op contract:** no HTTP server, or every one `skills: false` ⇒ no request,
+  no cache dir, toolsets byte-identical (`ToolsetWith` with no extra dirs);
+  `plugin_mcp_servers` absent ⇒ plugin conversion byte-identical.
+
 ### MCP client layer (media, annotations)
 
 omnis owns its MCP toolset ([internal/mcp/toolset.go](internal/mcp/toolset.go))
@@ -3057,7 +3177,7 @@ and that plugin/agent is skipped, never a failure.
   Claude's tool set; this note is what stops the model calling tools that do not
   exist.
 - **Ignored on purpose**: agent-scoped frontmatter `hooks`, plugin `commands/`,
-  MCP and LSP declarations, output styles, and `maxTurns`.
+  MCP and LSP declarations, output styles, and `maxTurns`. (A plugin's own MCP declarations stay ignored; `agents.json` `plugin_mcp_servers` mounts configured omnis MCP servers on a plugin's agents instead — see "Skills over MCP".)
 
 **Resolution** (`ResolveRuntimeSettings`, [agent/runtime_config.go](agent/runtime_config.go)).
 The converted agents and squad are merged into the **base** config *below* every
@@ -3401,13 +3521,13 @@ per-user `agents.json` no longer freezes the whole config. The engine lives in
 
 | File | Purpose |
 |---|---|
-| `agents.json` | List of enabled agent names, squad composition, global paths, `router_squad` (Omnis router squad; absent ⇒ `omnis`, `"none"` disables), `start_squad` (the squad new chats start on instead of the router — see "Start squad" under the Omnis router; unknown/hidden ⇒ ignored), `lessons` (`{enabled}` — the fleet-wide agent-lessons switch, absent ⇒ **off**, `OMNIS_LESSONS` overrides; a per-agent `"lessons": false` in `agent.json` opts one agent out — see "Agent lessons"), `mcp_deferred_budget` (tokens of MCP tool declarations an agent may carry before the largest servers are loaded on demand; default 10000, `0` = never automatic — see "Deferred tools"), and `turn_budget` (`{max_tool_calls, max_tokens}` — the per-turn spend ceiling before the user is asked whether to continue; both `0` ⇒ unbounded. See "Per-turn spend budget") |
+| `agents.json` | List of enabled agent names, squad composition, global paths, `router_squad` (Omnis router squad; absent ⇒ `omnis`, `"none"` disables), `start_squad` (the squad new chats start on instead of the router — see "Start squad" under the Omnis router; unknown/hidden ⇒ ignored), `lessons` (`{enabled}` — the fleet-wide agent-lessons switch, absent ⇒ **off**, `OMNIS_LESSONS` overrides; a per-agent `"lessons": false` in `agent.json` opts one agent out — see "Agent lessons"), `mcp_deferred_budget` (tokens of MCP tool declarations an agent may carry before the largest servers are loaded on demand; default 10000, `0` = never automatic — see "Deferred tools"), `plugin_mcp_servers` (map Claude Code plugin → MCP server names mounted on all its agents, with the `mcp` tool group — see "Skills over MCP"), and `turn_budget` (`{max_tool_calls, max_tokens}` — the per-turn spend ceiling before the user is asked whether to continue; both `0` ⇒ unbounded. See "Per-turn spend budget") |
 | `models.json` | Providers (credentials + endpoint) and reusable model profiles referenced by agents via `model_ref`. Per-model `"disable_streaming": true` forces agents using that model onto the non-streaming endpoint (for backends whose streamed output misbehaves). Per-model `"max_output_tokens"` (int, 0/absent ⇒ none sent) is sent as `max_tokens` on every request unless the request sets its own, on both the openai/openai_compat and native anthropic adapters (replaces the latter's 4096 default) — needed because a LiteLLM gateway fills a missing `max_tokens` with `DEFAULT_ANTHROPIC_CHAT_MAX_TOKENS` (4096) for Anthropic models absent from its bundled cost map (its deployment `model_info` is registered as `anthropic/<m>` but looked up as bare `<m>`, so it never applies), cutting replies and tool-call arguments mid-way; deliberately not auto-filled from `/model/info` (a vLLM backend rejects a `max_tokens` that doesn't fit beside the prompt). Both adapters also map the stop reason (`finish_reason` / `stop_reason`) onto `LLMResponse.FinishReason` — ADK's flow ignores it — and on `MAX_TOKENS` [core/llm/finish.go](core/llm/finish.go) `markTruncated` drops tool calls whose arguments were cut mid-JSON (`argsFromJSON`'s `_raw`), appends a `[Reply cut: …]` notice (also yielded as a partial when streaming, merged into the leading text part so surfaces' repeat-filter still skips the final), and logs `llm: <model> reply cut at the output limit`; since it lives in the adapter it reaches every surface and sub-agent. Per-model `"vision"` (`*bool`, absent ⇒ false, persisted only when true; `premium` ships `true`; Settings → Models toggle, auto-filled from LiteLLM `supports_vision`): only vision models receive MCP tool images. Per-model `"prompt_cache"` (tri-state `*bool`) adds Anthropic `cache_control` breakpoints for an upstream LiteLLM proxy; **default ON for `openai_compat`, OFF for plain `openai`**, explicit `true`/`false` overrides (see "Prompt caching via LiteLLM" below). Also: embedding models (`"embedding": true` + `"dim"`) and `"embed_model_ref"` selecting the internal embedder for semantic recall, plus `"eval_model_ref"` selecting the cheap "small fast" model for the `/goal` completion evaluator (falls back to the leader model). Top-level `"override_model_ref"` + `"override_model_enabled"` implement the **single-model override** ("run the whole fleet on one model"): when enabled, `applyModelOverride` ([agent/runtime_config.go](agent/runtime_config.go)) forces **every** agent onto that one model (overwriting each agent's own `model_ref`-resolved connection + pricing) at `ResolveRuntimeSettings` time — so it's hot-reloadable; disabling restores the per-agent config. The ref is kept while disabled so the toggle flips cleanly. Scoped to **agents only** — the internal embedder + `/goal` evaluator are untouched (and an `embedding:true` ref is ignored). Web UI: Settings → Models → General card ("Use one model for all agents"). Env: `OMNIS_OVERRIDE_MODEL_REF`/`OMNIS_OVERRIDE_MODEL_ENABLED` |
 | `registry/agents/<name>/agent.json` | Per-agent definition (model_ref, tools, skills, builtin flag, etc.) |
 | `registry/agents/<name>/instruction.md` | Per-agent system instruction (markdown) |
 | `registry/agents/default.md` | Fallback system instruction for agents without their own |
 | `registry/skills/<name>/SKILL.md` | Authored skill playbooks (YAML front matter: name, description) |
-| `mcp_config.json` | MCP server definitions (name, command, args, env, `deferred`: `true` = tools loaded on demand via `tool_search`, `false` = always declared, absent = automatic under `mcp_deferred_budget`; a server's tool annotations are honoured, see "MCP client layer"; `auth: "oauth"` + `oauth: {client_id, client_secret, scopes}` make an HTTP server per-user OAuth, see "MCP OAuth per user"; `server.yaml` `public_url` is its web callback base) |
+| `mcp_config.json` | MCP server definitions (name, command, args, env, `deferred`: `true` = tools loaded on demand via `tool_search`, `false` = always declared, absent = automatic under `mcp_deferred_budget`; a server's tool annotations are honoured, see "MCP client layer"; `auth: "oauth"` + `oauth: {client_id, client_secret, scopes}` make an HTTP server per-user OAuth, see "MCP OAuth per user"; `server.yaml` `public_url` is its web callback base; `skills: false` stops syncing an HTTP server's skills, absent = auto, see "Skills over MCP") |
 | `a2a_config.json` | Remote A2A agent endpoints; each entry becomes an `a2a_<name>` tool on the leader |
 | `claude_model_map` (in `models.json`) | Overrides, alias by alias, which catalogue model a Claude Code plugin agent's `model:` alias (`haiku`/`sonnet`/`opus`) stands for; built-in `haiku→hosted, sonnet→high, opus→premium`. See "Claude Code plugins" |
 | `disabled_plugins` (in `agents.json`) | Names of installed Claude Code plugins that are switched off (agents, squad, skills, hooks not loaded). Toggled from Settings → Agents → Plugins (`PUT /api/plugins/:name`) |
@@ -3688,6 +3808,7 @@ Two roots, resolved by [internal/paths/paths.go](internal/paths/paths.go):
   ├── permissions.json  # editor writes — user permission overrides
   ├── schedules.json    # durable /schedule routines (scheduler; loops not persisted)
   ├── event_subscriptions.json  # MCP event subscriptions of the owner (internal/eventsub; users/<login>/ in cookie mode)
+  ├── cache/mcp-skills/ # skills of HTTP MCP servers, <server>/<server>-<name>/ (internal/mcpskills; shared by all users, not in the skill search chain)
   ├── collections.json  # ordered user-created session collections + colours + per-collection {squad,cwd} profiles (General is virtual)
   ├── collections/      # per collection: <name>/instructions.md (internal/collectionctx)
   │                    #   + <name>/memory/<mem>.md, one file per memory (internal/collmem)

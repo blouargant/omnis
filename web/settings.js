@@ -6274,6 +6274,102 @@ const BASE_PATH = window.BASE_PATH || "";
         return sec;
       }
 
+      // Skills (http servers): the skills the server publishes over MCP.
+      // The select writes `skills: false` (Off) or removes the key (Auto);
+      // for a saved server, the cached skills, last sync, last error and a
+      // Sync button (POST /api/mcp/:server/skills/sync, caller's credential).
+      function buildSkillsSection() {
+        const sec = mcpSection(tr("set.mcp.skills"));
+        sec.classList.add("mcp-skills-section");
+        const grid = document.createElement("div");
+        grid.className = "model-field-grid";
+        const f = document.createElement("div");
+        f.className = "model-field";
+        f.innerHTML = `
+          <label class="model-field-label model-field-label--title">${escHtml(tr("set.mcp.skillsMode"))}</label>
+          <select class="model-field-input">
+            <option value="auto">${escHtml(tr("set.mcp.skillsAuto"))}</option>
+            <option value="off">${escHtml(tr("set.mcp.skillsOff"))}</option>
+          </select>`;
+        f.setAttribute("data-tip", tr("set.mcp.skillsHint"));
+        const sel = f.querySelector("select");
+        sel.value = s.skills === false ? "off" : "auto";
+        sel.addEventListener("change", () => {
+          if (sel.value === "off") s.skills = false; else delete s.skills;
+          markFormDirty("mcp");
+        });
+        grid.appendChild(f);
+        sec.appendChild(grid);
+
+        const status = document.createElement("div");
+        status.className = "mcp-skills-status";
+        sec.appendChild(status);
+        const paint = async (syncError) => {
+          let row = null;
+          try {
+            const res = await apiFetch("/api/mcp/skills");
+            if (res.ok) row = ((await res.json()).servers || []).find(x => x.server === currentName);
+          } catch (_) { /* keep empty */ }
+          if (!status.isConnected) return;
+          status.innerHTML = "";
+          if (!row) return; // not saved yet, or not an HTTP server on the server side
+          const head = document.createElement("div");
+          head.className = "mcp-skills-head";
+          const line = document.createElement("span");
+          line.className = "mcp-skills-line" + (row.last_error && !row.unsupported ? " is-error" : "");
+          line.textContent = window.skillsStatusLine(row, { tr, locale: (window.I18N && I18N.locale) || "en" });
+          const syncedAt = window.skillsSyncTime ? window.skillsSyncTime(row.last_sync) : Date.parse(row.last_sync || "");
+          if (syncedAt) {
+            line.setAttribute("data-tip", tr("set.mcp.skillsLastSync", {
+              when: new Date(syncedAt).toLocaleString((window.I18N && I18N.locale) || undefined),
+            }));
+          }
+          head.appendChild(line);
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "btn-small";
+          btn.textContent = tr("set.mcp.skillsSync");
+          btn.setAttribute("data-tip", tr("set.mcp.skillsSyncHint"));
+          btn.disabled = !!row.unsupported;
+          btn.addEventListener("click", async () => {
+            btn.disabled = true;
+            btn.textContent = tr("set.mcp.skillsSyncing");
+            let err = "";
+            try {
+              const res = await apiFetch(`/api/mcp/${encodeURIComponent(currentName)}/skills/sync`, { method: "POST" });
+              if (!res.ok) {
+                let body = null;
+                try { body = await res.json(); } catch (_) { /* no body */ }
+                err = (body && body.error) || `HTTP ${res.status}`;
+              }
+            } catch (e) { err = String(e && e.message || e); }
+            paint(err);
+          });
+          head.appendChild(btn);
+          status.appendChild(head);
+          if (syncError) {
+            const e = document.createElement("div");
+            e.className = "mcp-skills-error";
+            e.textContent = tr("set.mcp.skillsSyncFailed", { msg: syncError });
+            status.appendChild(e);
+          }
+          const names = Array.isArray(row.skills) ? row.skills : [];
+          if (names.length) {
+            const list = document.createElement("div");
+            list.className = "mcp-skills-names";
+            names.forEach(n => {
+              const chip = document.createElement("span");
+              chip.className = "mcp-skills-chip";
+              chip.textContent = n;
+              list.appendChild(chip);
+            });
+            status.appendChild(list);
+          }
+        };
+        paint();
+        return sec;
+      }
+
       function renderTransportSection() {
         transportSection.innerHTML = "";
         const inputHint = tr("set.mcp.inputEmbedHint");
@@ -6297,6 +6393,7 @@ const BASE_PATH = window.BASE_PATH || "";
             hint: inputHint,
           }));
           transportSection.appendChild(buildOAuthSection());
+          transportSection.appendChild(buildSkillsSection());
         } else {
           const exec = mcpSection(tr("set.mcp.execution"));
           const cmdGrid = document.createElement("div");
