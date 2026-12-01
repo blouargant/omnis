@@ -2077,7 +2077,7 @@ the surfaces. No `auth` ⇒ byte-identical to before.
   asking owner), `POST /api/mcp/oauth/:server/start` (sign in ahead of time:
   `Pool.Connect` + `WithSignInNotify`, returns the start path), `DELETE
   /api/mcp/oauth/:server` (sign out), `GET /oauth/client-metadata.json` (CIMD, 404
-  unless the public base is https). Event `mcp_auth_changed` `{server,state}`
+  unless `public_url` is https). Event `mcp_auth_changed` `{server,state}`
   (owner-scoped) once per sign-in.
 - **One 400 page for every bad start/callback** (R7): unknown, expired, used and
   wrong-owner ids/states answer the same page — no existence oracle. A callback
@@ -2089,9 +2089,12 @@ the surfaces. No `auth` ⇒ byte-identical to before.
 - **Public base**: `public_url` in `server.yaml` / `OMNIS_PUBLIC_URL`, else the
   request origin (+ `base_path`); the redirect is `<base>/api/mcp/oauth/callback`.
   go-sdk fixes it when the handler is built, so a proxy that **rewrites `Host`**
-  (or `X-Forwarded-Host` not honoured) needs `public_url`. An `https` base ⇒
-  CIMD is offered (client id = `<base>/oauth/client-metadata.json`), otherwise
-  DCR.
+  (or `X-Forwarded-Host` not honoured) needs `public_url`. CIMD is offered
+  **only under an https `public_url`** (client id =
+  `<public_url>/oauth/client-metadata.json`; `clientMetadataURL` and the
+  document route read `d.PublicURL` alone, R13); a request-derived base, even
+  https, registers dynamically (DCR) — it follows whichever address a browser
+  used, so it is no stable client id.
 - **CLI/TUI**: [internal/mcp/oauth_loopback.go](internal/mcp/oauth_loopback.go) —
   one listener per `Loopback`, started lazily on `127.0.0.1:<random>`; redirect
   `http://127.0.0.1:<port>/callback`; no CIMD (a DCR registration per run, since

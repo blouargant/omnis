@@ -305,7 +305,8 @@ func TestClientMetadataDocument(t *testing.T) {
 	if w := doGet(rh, "/oauth/client-metadata.json", nil); w.Code != http.StatusNotFound {
 		t.Fatalf("http public base = %d, want 404", w.Code)
 	}
-	// No public_url: the document follows the URL it is fetched at.
+	// No public_url: no document, even at an https request origin (R13: a
+	// request-derived base is not a stable client id; such sign-ins use DCR).
 	rn, _ := newOAuthTestEngine(t, nil)
 	if w := doGet(rn, "/oauth/client-metadata.json", nil); w.Code != http.StatusNotFound {
 		t.Fatalf("plain http request = %d, want 404", w.Code)
@@ -313,9 +314,8 @@ func TestClientMetadataDocument(t *testing.T) {
 	req := httptest.NewRequest("GET", "/oauth/client-metadata.json", nil)
 	req.Host = "omnis.example"
 	req.Header.Set("X-Forwarded-Proto", "https")
-	w = serve(rn, req)
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"client_id":"https://omnis.example/oauth/client-metadata.json"`) {
-		t.Fatalf("forwarded https = %d %s", w.Code, w.Body)
+	if w = serve(rn, req); w.Code != http.StatusNotFound {
+		t.Fatalf("forwarded https without public_url = %d %s, want 404", w.Code, w.Body)
 	}
 }
 
@@ -324,6 +324,9 @@ func TestPublicBaseOrder(t *testing.T) {
 	d.Origins.record("", "https://other.example")
 	if b, err := d.publicBase(""); err != nil || b != "https://pub.example/x" {
 		t.Fatalf("public_url = %q, %v", b, err)
+	}
+	if u := d.clientMetadataURL(""); u != "https://pub.example/x/oauth/client-metadata.json" {
+		t.Fatalf("https public_url: client metadata URL = %q", u)
 	}
 
 	r, d := newOAuthTestEngine(t, func(d *serverDeps) { d.BasePath = "/b" })
@@ -340,8 +343,9 @@ func TestPublicBaseOrder(t *testing.T) {
 	if b, err := d.publicBase(""); err != nil || b != "https://omnis.example/b" {
 		t.Fatalf("recorded origin = %q, %v", b, err)
 	}
-	if u := d.clientMetadataURL(""); u != "https://omnis.example/b/oauth/client-metadata.json" {
-		t.Fatalf("client metadata URL = %q", u)
+	// A request-derived https base registers dynamically: no CIMD (R13).
+	if u := d.clientMetadataURL(""); u != "" {
+		t.Fatalf("request-derived base offered CIMD %q", u)
 	}
 	// A non-browser request does not replace a browser origin.
 	script := bearer("GET", "/b/api/mcp/oauth", "")

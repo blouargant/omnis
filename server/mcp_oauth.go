@@ -139,14 +139,15 @@ func (d serverDeps) oauthRedirectURI(owner string) (string, error) {
 	return b + oauthCallbackPath, nil
 }
 
-// clientMetadataURL is the Client ID Metadata Document URL to offer for
-// owner's sign-ins, "" unless the public base is https.
-func (d serverDeps) clientMetadataURL(owner string) string {
-	b, err := d.publicBase(owner)
-	if err != nil || !isHTTPS(b) {
+// clientMetadataURL is the Client ID Metadata Document URL to offer, "" unless
+// public_url is set and https. A request-derived base is never a client id:
+// it is not stable (it follows whichever address a browser used), so such
+// sign-ins register dynamically instead (R13).
+func (d serverDeps) clientMetadataURL(string) string {
+	if !isHTTPS(d.PublicURL) {
 		return ""
 	}
-	return b + clientMetadataPath
+	return d.PublicURL + clientMetadataPath
 }
 
 func isHTTPS(u string) bool { return strings.HasPrefix(strings.ToLower(u), "https://") }
@@ -163,16 +164,11 @@ func (d serverDeps) oauthEnv() *mcpcfg.OAuthEnv {
 // ---- routes ----
 
 // handleClientMetadata serves the Client ID Metadata Document. Its URL is
-// its client_id, so the base is public_url, else the URL it was fetched at;
-// 404 unless that base is https.
+// its client_id, so it exists only under an https public_url; 404 otherwise
+// (see clientMetadataURL).
 func handleClientMetadata(d serverDeps) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		base := d.PublicURL
-		if base == "" {
-			if o := requestOrigin(c.Request); o != "" {
-				base = o + d.BasePath
-			}
-		}
 		if !isHTTPS(base) {
 			c.Status(http.StatusNotFound)
 			return

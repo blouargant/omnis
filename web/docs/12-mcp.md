@@ -118,8 +118,9 @@ The provider sends you back to omnis at
 order, `public_url` in `server.yaml` (or `OMNIS_PUBLIC_URL`), else the address
 your browser used. **Set `public_url` when omnis sits behind a proxy that
 rewrites the `Host` header** (or you reach it by an address the provider cannot
-return to). With an `https` public base omnis also publishes its client
-identity document, so providers that support it need no registration at all.
+return to). With an `https` `public_url` omnis also publishes its client
+identity document, so providers that support it need no registration at all
+(without `public_url`, omnis registers itself with the provider instead).
 
 ### CLI and TUI
 
