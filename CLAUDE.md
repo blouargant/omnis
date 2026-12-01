@@ -2072,11 +2072,17 @@ the surfaces. No `auth` ⇒ byte-identical to before.
   card (`ErrSignedInElsewhere` for waiters ⇒ retry).
 - **Expiry**: question-mode card has no timeout before the click; the state is
   single-use and valid 10 minutes from the click (`Start`); notify mode (ahead
-  of time) 10 minutes from creation. A tool call **supersedes** a notify-mode sign-in
-  the user never opened (`SignIns.register` → `supersedeLocked`: its id/state
-  die, its fetcher gets `ErrSignInSuperseded`) and raises its own card, so an
-  abandoned UI sign-in never blocks the owner's agent; once opened, the tool
-  call waits for it. `POST …/start` answers 409 at once when
+  of time) 10 minutes from creation. `SignIns` lets a question-mode fetcher
+  **supersede** a notify-mode sign-in the user never opened
+  (`SignIns.register` → `supersedeLocked`: its id/state die, its fetcher gets
+  `ErrSignInSuperseded`). **Known gap (parked, see the branch's final review):
+  through the pool this is unreachable** — the UI start-ahead `Pool.Connect`
+  holds `getSession`'s toolset lock on the owner's shared connection (and
+  `inflight > 0` makes `dropConn` a no-op), so after an abandoned UI sign-in the
+  agent's `connect_<server>` or 401 call waits until that sign-in expires (10
+  min) or the turn is stopped. Fix: run the start-ahead connect on a connection
+  not registered in `o.owners`, or supersede through `SignIns` before
+  `acquire`, with a pool-level test. `POST …/start` answers 409 at once when
   `SignIns.Pending(owner, server)`.
 - **Server routes** ([server/mcp_oauth.go](server/mcp_oauth.go)): `GET
   /api/mcp/oauth/start?id=` and `GET /api/mcp/oauth/callback` (both outside the
