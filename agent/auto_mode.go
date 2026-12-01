@@ -134,7 +134,8 @@ func fenced(label, text string) string {
 // not write: a cross-session message (server/mailbox_push.go), a spawned
 // session's result (server/spawn.go formatSpawnResultNotice) and background
 // task notifications (internal/bg FormatNotification), an inbound A2A call
-// (A2ATurnPrefix), an MCP event delivery (EventTurnPrefix). Earlier such
+// (A2ATurnPrefix), an MCP event delivery (EventTurnPrefix). A message an MCP
+// App sent for the user (AppTurnPrefix) is matched by appTurnRE. Earlier such
 // turns are in the recorded history as user-role messages; they are not the
 // user.
 var injectedPrefixes = []string{"[mailbox]", "[Spawned session ", "[Background ", "[Monitor ", A2ATurnPrefix, EventTurnPrefix}
@@ -152,6 +153,9 @@ func FrameA2APrompt(prompt string) string { return A2ATurnPrefix + "\n" + prompt
 
 func isInjectedText(s string) bool {
 	s = strings.TrimSpace(s)
+	if appTurnRE.MatchString(s) {
+		return true
+	}
 	for _, p := range injectedPrefixes {
 		if strings.HasPrefix(s, p) {
 			return true

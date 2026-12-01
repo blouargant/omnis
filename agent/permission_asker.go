@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"path"
 	"strings"
@@ -76,6 +77,17 @@ func (a *askUserPermissionAsker) Ask(tc adk.ToolContext, toolName, input, reason
 		return permissions.OutcomeDeny
 	}
 
+	return askPermissionCard(tc, a.reg, sid, toolName, input, reason)
+}
+
+// askPermissionCard puts the permission card (deny / once / tool this session
+// / project / always) to the user of session sid through reg and maps the
+// answer. ctx bounds the wait: the tool's run context for an agent call (a
+// Stop ends it, a disconnect does not), the request's for an app call.
+func askPermissionCard(ctx context.Context, reg *askuser.Registry, sid, toolName, input, reason string) permissions.AskOutcome {
+	if reg == nil || sid == "" {
+		return permissions.OutcomeDeny
+	}
 	choiceToolSession := toolSessionChoice(toolName)
 	q := askuser.Question{
 		Kind:    askuser.KindSingle,
@@ -90,12 +102,12 @@ func (a *askUserPermissionAsker) Ask(tc adk.ToolContext, toolName, input, reason
 		q.Group = "install"
 		q.Item = item
 	}
-	// Wait on the tool's own context (the run context) rather than
-	// context.Background(): with the ask-user timeout removed the prompt would
-	// otherwise block forever, wedging the run guard even after a Stop/shutdown.
-	// A disconnect does NOT cancel the run context, so an unanswered prompt
-	// still waits for the user to come back; only a genuine abort ends it.
-	ans, err := a.reg.Ask(tc, sid, q)
+	// Wait on the caller's context rather than context.Background(): with the
+	// ask-user timeout removed the prompt would otherwise block forever,
+	// wedging the run guard even after a Stop/shutdown. A disconnect does NOT
+	// cancel the run context, so an unanswered prompt still waits for the user
+	// to come back; only a genuine abort ends it.
+	ans, err := reg.Ask(ctx, sid, q)
 	if err != nil || ans.Cancelled {
 		return permissions.OutcomeDeny
 	}

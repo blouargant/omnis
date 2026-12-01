@@ -134,6 +134,9 @@ func (r *toolRecorder) resolve(c *sessions.ToolCallRecord, f recFrame) {
 			// Read before capJSON: a long output would turn the whole
 			// response into a truncated string and lose the refs.
 			c.Media = toolmedia.Refs(resp)
+			if ui, ok := resp[toolmedia.UIKey].(map[string]any); ok {
+				c.UI, _ = json.Marshal(ui)
+			}
 		}
 		c.Result = capJSON(f.Response)
 	}

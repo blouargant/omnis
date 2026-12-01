@@ -19,6 +19,7 @@
 
 ## 2.3 (in development) — Agents learn from their tool errors
 
+- **Apps from MCP servers** — a tool that comes with an app shows the server's web page in the chat as a card; the page can call its server's tools (through your permission rules), give the agent context, or send a message once you allow it. Runs in a sandboxed frame by default, or on a separate origin with `apps_origin` in `server.yaml`; turn it off per server with **Apps** in Settings → MCP.
 - **Shell-written files** — files an agent writes with a shell command appear in Results and refresh the open editor.
 - **Agents learn from their tool errors (opt-in)** — off by default; enable with `lessons: {"enabled": true}` in `agents.json` or `OMNIS_LESSONS=true`. When a tool call fails and then works, the agent keeps a one-line lesson; the next time the same error appears the lesson is added to the error, and lessons that keep coming back are placed in the agent's prompt. See and delete them in Settings → Agents → an agent → Lessons; leave one agent out with **Learn from errors**.
 - **Skills from MCP servers** — an HTTP MCP server's skills are offered, as `<server>-<name>`, to the agents that use the server, after every file is checked; see them and sync them in Settings → MCP → a server → Skills, or turn them off there. `plugin_mcp_servers` in `agents.json` gives a Claude Code plugin's agents MCP servers.
@@ -26,6 +27,7 @@
 - **MCP tools on demand** — an agent whose MCP servers declare too many tools (over `mcp_deferred_budget`, default 10000 tokens) loads the largest ones only when needed through `tool_search`; force it per server with **Load tools** in Settings → MCP.
 - **Images and audio from MCP tools** — images a tool returns show as thumbnails in the chat and are sent to vision models (turn on **Vision** in Settings → Models); audio plays in the chat. They survive a reload.
 - **Per-user OAuth for MCP servers** — set **Authentication: OAuth** on an HTTP MCP server in Settings → MCP; each user signs in once from a card in the chat (or Connect in the Connectors panel) and Sign out revokes only their own connection. The CLI and TUI sign in through a browser on 127.0.0.1.
+- **MCP permission rules use mcp__server__tool for agents too** — an agent's call of an MCP tool is checked, hooked and saved as `mcp__<server>__<tool>` (Claude Code's naming), like an app's call, so one rule covers both; rules written with the bare tool name keep working.
 - **Destructive MCP tools ask you in auto mode** — a tool a server marks destructive always shows a permission card instead of being judged by the auto classifier.
 
 ## 2.2 (in development) — Collection memory

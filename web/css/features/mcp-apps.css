@@ -1,0 +1,141 @@
+/* MCP app cards (MCP Apps): an app's view in the chat, after its tool run. */
+
+.mcp-app-card {
+  width: 100%;
+  max-width: min(var(--col-w), 100%);
+  margin: 4px auto 12px;
+  padding: 0 20px;
+  box-sizing: border-box;
+}
+.mcp-app-head,
+.mcp-app-consent,
+.mcp-app-body,
+.mcp-app-fallback {
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+.mcp-app-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--radius-md, 10px) var(--radius-md, 10px) 0 0;
+  border-bottom: none;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.mcp-app-title {
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mcp-app-badge {
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.mcp-app-badge:empty { display: none; }
+.mcp-app-spacer { flex: 1; }
+.mcp-app-btn {
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  font-size: 16px;
+  line-height: 1;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.mcp-app-btn:hover { background: var(--bg-raised-hover, var(--bg-active)); color: var(--text); }
+.mcp-app-btn[hidden] { display: none; }
+
+.mcp-app-consent {
+  border-top: none;
+  border-bottom: none;
+  padding: 10px 12px;
+  background: var(--warn-bg, var(--bg-panel));
+  color: var(--warn-fg, var(--text));
+  font-size: 13px;
+}
+.mcp-app-consent[hidden] { display: none; }
+.mcp-app-consent-text {
+  margin: 6px 0 8px;
+  padding: 6px 8px;
+  border-left: 3px solid var(--border-strong, var(--border));
+  white-space: pre-wrap;
+  unicode-bidi: plaintext;
+  overflow-wrap: anywhere;
+  max-height: 160px;
+  overflow-y: auto;
+  color: var(--text);
+}
+.mcp-app-consent-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+/* Freshly shown: clicks are ignored for a moment (no click-through from the frame). */
+.mcp-app-consent-actions.is-arming button { pointer-events: none; opacity: 0.6; }
+.mcp-app-consent-actions button {
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.mcp-app-consent-actions .mcp-app-allow { background: var(--text-strong, var(--text)); color: var(--bg); border-color: transparent; }
+
+.mcp-app-body { position: relative; background: var(--bg); }
+.mcp-app-status {
+  padding: 10px 12px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.mcp-app-status[hidden] { display: none; }
+.mcp-app-status.is-error { color: var(--danger-fg, var(--text)); }
+.mcp-app-frame {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: transparent;
+}
+.mcp-app-card.no-border .mcp-app-body { border-color: transparent; }
+
+.mcp-app-fallback {
+  border-top: none;
+  border-radius: 0 0 var(--radius-md, 10px) var(--radius-md, 10px);
+  padding: 4px 10px;
+  font-size: 12px;
+}
+.mcp-app-fallback[hidden] { display: none; }
+.mcp-app-fallback summary { cursor: pointer; color: var(--text-muted); }
+.mcp-app-fallback pre { max-height: 240px; overflow: auto; }
+
+/* Closed: header and fallback only. */
+.mcp-app-card.is-closed .mcp-app-body { min-height: 0; }
+
+/* Full screen: fixed over the chat pane (layoutAppCard sets the rect). */
+.mcp-app-card.is-fullscreen {
+  position: fixed;
+  z-index: 140;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+.mcp-app-card.is-fullscreen .mcp-app-head { border-radius: 0; }
+.mcp-app-card.is-fullscreen .mcp-app-body { flex: 1; min-height: 0; }
+.mcp-app-card.is-fullscreen .mcp-app-frame { height: 100%; }
+.mcp-app-card.is-fullscreen .mcp-app-fallback { display: none; }
+.mcp-app-card.is-fullscreen .mcp-app-consent { flex: none; }
+
+@media (max-width: 820px) {
+  .mcp-app-card { max-width: 100%; padding: 0 12px; }
+  .mcp-app-card.is-fullscreen { padding: 0; }
+}

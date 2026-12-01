@@ -337,6 +337,7 @@ function mountInPanel(panel, sessionId) {
   const t = panel.els.transcript;
   const next = sessionId ? getContainer(sessionId) : null;
   if (next && t.contains(next)) return;
+  if (t.firstChild) teardownAppCardsIn(t, "hidden"); // best effort: the frames go now
   while (t.firstChild) t.removeChild(t.firstChild);
   if (next) t.appendChild(next);
   // Pull the session's /goal state so the chip reflects an active goal (e.g.
@@ -530,6 +531,7 @@ function closePanel(panel) {
   }
   if (panel._editor) { panel._editor.dispose(); panel._editor = null; }
   if (panel._composerRO) { panel._composerRO.disconnect(); panel._composerRO = null; }
+  teardownAppCardsIn(panel.els.transcript, "hidden");
   rebuildChatDOM();
   setFocusedPanel(focusedPanelId);
   saveLayout();
@@ -6992,6 +6994,8 @@ function resolveToolCall(block, response, durationMs) {
     }
   }
   slot.replaceWith(outDiv);
+  // An MCP App tool result: its card shows after the run.
+  if (!isError) maybeAppendAppCard(block, response);
 }
 
 // ─── MCP tool media (images / audio) ──────────────────────────────────────────
@@ -7062,6 +7066,543 @@ function buildToolMediaGallery(refs, sessionId) {
   }
   return gallery;
 }
+
+// ─── MCP app cards (MCP Apps, SEP-1865) ───────────────────────────────────────
+// A tool result carrying `ui` ({server, resource_uri, tool, call_id, file})
+// renders an app card after its tool run: header (server · tool, sandbox badge,
+// fullscreen, close), the app's frame, the text result folded below. The frame
+// talks JSON-RPC over postMessage; window.MCPApps (mcp-apps.js) holds the
+// policy and lifecycle logic, this section the DOM and the server routes.
+// Sealed mode: an opaque-origin srcdoc iframe. Proxy mode: the sandbox proxy
+// page on apps_origin, which builds the View's frame from what we send.
+
+const APP_UI_FILE_RE = /^[A-Za-z0-9_-]+$/;
+const appCards = new Set();    // live card records (see buildAppCard)
+const appConsents = new Set(); // MCPApps.consentKey(session, server): "Allow for this app"
+let appsModePromise = null;
+
+// appsMode reads GET /api/mcp/apps once: {mode:"proxy", origin} or {mode:"sealed"}.
+function appsMode() {
+  if (!appsModePromise) {
+    appsModePromise = apiFetch("/api/mcp/apps")
+      .then(r => (r.ok ? r.json() : {}))
+      .catch(() => ({}))
+      .then(d => (d && d.mode === "proxy" && typeof d.apps_origin === "string" && d.apps_origin
+        ? { mode: "proxy", origin: d.apps_origin.replace(/\/+$/, "") }
+        : { mode: "sealed" }));
+  }
+  return appsModePromise;
+}
+
+// toolUIRef returns a tool response's view reference, or null.
+function toolUIRef(response) {
+  const ui = response && typeof response === "object" ? response.ui : null;
+  if (!ui || typeof ui !== "object") return null;
+  if (typeof ui.server !== "string" || !ui.server || typeof ui.tool !== "string"
+      || typeof ui.file !== "string" || !APP_UI_FILE_RE.test(ui.file)) return null;
+  return ui;
+}
+
+// maybeAppendAppCard adds the app card of a resolved tool block, after its run
+// (and after any card already following it, so cards keep call order).
+function maybeAppendAppCard(block, response) {
+  if (!window.MCPApps) return;
+  const ref = toolUIRef(response);
+  const sid = sessionIdOfNode(block);
+  if (!ref || !sid) return;
+  const group = block.closest(".tool-group");
+  if (!group || !group.parentNode) return;
+  let after = group;
+  while (after.nextElementSibling && after.nextElementSibling.classList.contains("mcp-app-card")) after = after.nextElementSibling;
+  if (group.parentNode.querySelector(`:scope > .mcp-app-card[data-call="${ref.file}"]`)) return;
+  const rec = buildAppCard(ref, sid, response);
+  after.after(rec.card);
+  scrollBottom(paneOfNode(rec.card));
+}
+
+function appResourceCSP(csp) {
+  if (!csp || typeof csp !== "object") return null;
+  const any = ["connect", "resource", "frame", "base_uri"].some(k => Array.isArray(csp[k]) && csp[k].length);
+  return any ? csp : null; // nothing declared: the spec's default policy
+}
+
+function appDeclaredDomains(csp) {
+  if (!csp) return [];
+  const out = [];
+  for (const k of ["connect", "resource", "frame", "base_uri"]) {
+    for (const d of (Array.isArray(csp[k]) ? csp[k] : [])) if (!out.includes(d)) out.push(d);
+  }
+  return out;
+}
+
+function buildAppCard(ref, sid, response) {
+  const card = document.createElement("div");
+  card.className = "mcp-app-card";
+  card.dataset.call = ref.file;
+  card.innerHTML = `
+    <div class="mcp-app-head">
+      <span class="mcp-app-title"></span>
+      <span class="mcp-app-badge"></span>
+      <span class="mcp-app-spacer"></span>
+      <button type="button" class="mcp-app-btn mcp-app-fs" hidden></button>
+      <button type="button" class="mcp-app-btn mcp-app-close"></button>
+    </div>
+    <div class="mcp-app-body"><div class="mcp-app-status"></div></div>
+    <div class="mcp-app-consent" hidden>
+      <div class="mcp-app-consent-label"></div>
+      <div class="mcp-app-consent-text"></div>
+      <div class="mcp-app-consent-actions">
+        <button type="button" class="mcp-app-deny"></button>
+        <button type="button" class="mcp-app-allow"></button>
+        <button type="button" class="mcp-app-allow-app"></button>
+      </div>
+    </div>
+    <details class="mcp-app-fallback"><summary></summary><pre class="tool-pre output"></pre></details>`;
+  card.querySelector(".mcp-app-title").textContent = `${ref.server} · ${ref.tool}`;
+  const fs = card.querySelector(".mcp-app-fs");
+  fs.textContent = "⤢";
+  fs.setAttribute("data-tip", tr("chat.app.fullscreen"));
+  fs.setAttribute("aria-label", tr("chat.app.fullscreen"));
+  const close = card.querySelector(".mcp-app-close");
+  close.textContent = "×";
+  close.setAttribute("data-tip", tr("chat.app.close"));
+  close.setAttribute("aria-label", tr("chat.app.close"));
+  card.querySelector(".mcp-app-consent-label").textContent = tr("chat.app.consent");
+  card.querySelector(".mcp-app-allow").textContent = tr("chat.app.allow");
+  card.querySelector(".mcp-app-allow-app").textContent = tr("chat.app.allowApp");
+  card.querySelector(".mcp-app-deny").textContent = tr("chat.app.deny");
+  card.querySelector(".mcp-app-fallback summary").textContent = tr("chat.app.textResult");
+  card.querySelector(".mcp-app-status").textContent = tr("chat.app.loading");
+
+  const rec = {
+    card, ref, sid, iframe: null, mode: "sealed", origin: "", res: null, data: null,
+    lc: null, lcWindow: null, declaredModes: null, displayMode: "inline", closed: false,
+    consent: null, messageBusy: false, height: 320,
+  };
+  appCards.add(rec);
+  setAppFallback(rec, response);
+  fs.addEventListener("click", () => setAppDisplayMode(rec, rec.displayMode === "fullscreen" ? "inline" : "fullscreen"));
+  close.addEventListener("click", () => closeAppCard(rec));
+  loadAppCard(rec);
+  return rec;
+}
+
+function setAppFallback(rec, response) {
+  let text = rec.data ? MCPApps.resultText(rec.data.result) : "";
+  if (!text && response && typeof response === "object") {
+    const rest = Object.fromEntries(Object.entries(response).filter(([k]) => k !== "ui"));
+    text = extractResponse(rest);
+  }
+  rec.card.querySelector(".mcp-app-fallback pre").textContent = text || "";
+  rec.card.querySelector(".mcp-app-fallback").hidden = !text;
+}
+
+function setAppStatus(rec, text, isError) {
+  const st = rec.card.querySelector(".mcp-app-status");
+  st.textContent = text || "";
+  st.hidden = !text;
+  st.classList.toggle("is-error", !!isError);
+}
+
+async function loadAppCard(rec) {
+  const base = `/api/sessions/${encodeURIComponent(rec.sid)}/apps`;
+  const q = `?call=${encodeURIComponent(rec.ref.file)}`;
+  const getJSON = async (url) => {
+    const r = await apiFetch(url);
+    if (!r.ok) throw new Error(String(r.status));
+    return r.json();
+  };
+  let mode, res, data;
+  try {
+    [mode, res, data] = await Promise.all([appsMode(), getJSON(base + "/resource" + q), getJSON(base + "/result" + q)]);
+  } catch (e) {
+    console.warn("mcp app: could not load", rec.ref.server, rec.ref.tool, e);
+    setAppStatus(rec, tr("chat.app.loadFailed"), true);
+    rec.card.querySelector(".mcp-app-fallback").open = true;
+    return;
+  }
+  if (rec.closed) return;
+  rec.mode = mode.mode;
+  rec.origin = mode.origin || "";
+  rec.res = res;
+  rec.data = data;
+  setAppFallback(rec, null);
+  const csp = appResourceCSP(res.csp);
+  const badge = rec.card.querySelector(".mcp-app-badge");
+  badge.textContent = tr(rec.mode === "proxy" ? "chat.app.isolated" : "chat.app.sandboxed");
+  const doms = appDeclaredDomains(csp);
+  badge.setAttribute("data-tip", doms.length ? tr("chat.app.domains", { domains: doms.join(", ") }) : tr("chat.app.noDomains"));
+  rec.card.querySelector(".mcp-app-fs").hidden = false;
+  if (res.prefers_border === false) rec.card.classList.add("no-border");
+
+  const iframe = document.createElement("iframe");
+  iframe.className = "mcp-app-frame";
+  iframe.setAttribute("aria-label", `${rec.ref.server} ${rec.ref.tool}`);
+  const allow = MCPApps.frameAllow(res.permissions);
+  if (allow) iframe.setAttribute("allow", allow);
+  iframe.style.height = rec.height + "px";
+  if (rec.mode === "proxy") {
+    iframe.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms");
+    iframe.src = MCPApps.proxyFrameSrc(rec.origin, location.origin);
+  } else {
+    iframe.setAttribute("sandbox", "allow-scripts allow-forms");
+    iframe.srcdoc = MCPApps.injectCSP(String(res.html || ""), MCPApps.buildCSP(csp, "sealed"));
+  }
+  // A frame re-inserted into the page (session switched back, panes rebuilt)
+  // is a new View: ensureAppLifecycle starts a fresh lifecycle for it.
+  // A second load of the same window in sealed mode is the View navigating its
+  // own frame: that page runs without our CSP, so the bridge stops.
+  iframe.addEventListener("load", () => onAppFrameLoad(rec));
+  rec.iframe = iframe;
+  rec.card.querySelector(".mcp-app-body").appendChild(iframe);
+  ensureAppLifecycle(rec);
+}
+
+function onAppFrameLoad(rec) {
+  if (rec.closed || !rec.iframe) return;
+  if (MCPApps.frameLoad(rec, rec.iframe.contentWindow, rec.mode) === "navigated") {
+    rec.navigated = true;
+    if (rec.lc) rec.lc.close();
+    setAppStatus(rec, tr("chat.app.navigated"), true);
+    rec.card.querySelector(".mcp-app-fallback").open = true;
+    return;
+  }
+  rec.navigated = false;
+  ensureAppLifecycle(rec);
+}
+
+// ensureAppLifecycle binds a lifecycle to the frame's current window, starting
+// a new one when the window changed (a reloaded View) or the last one closed.
+function ensureAppLifecycle(rec) {
+  if (rec.closed || rec.disposing || rec.navigated || !rec.iframe || !rec.data) return;
+  const w = rec.iframe.contentWindow;
+  if (!w) return;
+  if (rec.lc && rec.lcWindow === w && rec.lc.state !== "closed") return;
+  rec.lcWindow = w;
+  rec.declaredModes = null;
+  if (!rec.card.querySelector(".mcp-app-status").classList.contains("is-error")) setAppStatus(rec, tr("chat.app.loading"));
+  rec.lc = MCPApps.createLifecycle(msg => postToApp(rec, msg), {
+    initializeResult: params => appInitializeResult(rec, params),
+    onInitTimeout: () => {
+      if (!rec.card.isConnected) return;
+      setAppStatus(rec, tr("chat.app.notStarted"), true);
+      rec.card.querySelector(".mcp-app-fallback").open = true;
+    },
+  });
+  rec.lc.toolInput(rec.data.arguments || {});
+  if (rec.data.result) rec.lc.toolResult(rec.data.result);
+}
+
+function postToApp(rec, msg) {
+  if (rec.navigated) return;
+  const w = rec.iframe && rec.iframe.contentWindow;
+  if (!w) return;
+  w.postMessage(msg, rec.mode === "proxy" ? rec.origin : "*");
+}
+
+function appStyleVariables() {
+  const v = (name, fb) => cssHex(`var(${name})`, fb);
+  const font = getComputedStyle(document.documentElement).getPropertyValue("--font-ui").trim();
+  const out = {
+    "--color-background-primary": v("--bg", "#ffffff"),
+    "--color-background-secondary": v("--bg-panel", "#f5f5f5"),
+    "--color-text-primary": v("--text", "#000000"),
+    "--color-text-secondary": v("--text-muted", "#555555"),
+    "--color-border-primary": v("--border", "#cccccc"),
+    "--color-ring-primary": v("--accent", "#c96442"),
+  };
+  if (font) out["--font-sans"] = font;
+  return out;
+}
+
+function appHostContext(rec) {
+  let timeZone;
+  try { timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (_) { /* unknown */ }
+  return MCPApps.hostContext({
+    theme: themeIsLight() ? "light" : "dark",
+    locale: (window.I18N && I18N.locale) || "en",
+    timeZone,
+    displayMode: rec.displayMode,
+    tool: { name: rec.ref.tool },
+    variables: appStyleVariables(),
+  });
+}
+
+function appInitializeResult(rec, params) {
+  const caps = params && params.appCapabilities;
+  rec.declaredModes = caps && Array.isArray(caps.availableDisplayModes) ? caps.availableDisplayModes : null;
+  const st = updateStatus;
+  return {
+    protocolVersion: MCPApps.PROTOCOL_VERSION,
+    hostCapabilities: { openLinks: {}, serverTools: {}, serverResources: {}, logging: {}, sandbox: {} },
+    hostInfo: { name: "omnis", version: (st && st.current) || "dev" },
+    hostContext: appHostContext(rec),
+  };
+}
+
+function appContextChanged(rec) {
+  if (rec.lc && rec.lc.state === "initialized") {
+    postToApp(rec, { jsonrpc: "2.0", method: "ui/notifications/host-context-changed", params: appHostContext(rec) });
+  }
+}
+
+function setAppDisplayMode(rec, mode) {
+  const changed = rec.displayMode !== mode;
+  rec.displayMode = mode;
+  layoutAppCard(rec);
+  if (changed) appContextChanged(rec);
+}
+
+// layoutAppCard places a fullscreen card over its chat pane (fixed to the
+// pane's rect; nothing moves in the DOM, so the frame keeps its state).
+function layoutAppCard(rec) {
+  const full = rec.displayMode === "fullscreen";
+  rec.card.classList.toggle("is-fullscreen", full);
+  const fs = rec.card.querySelector(".mcp-app-fs");
+  const label = tr(full ? "chat.app.exitFullscreen" : "chat.app.fullscreen");
+  fs.setAttribute("data-tip", label);
+  fs.setAttribute("aria-label", label);
+  if (full) {
+    const pane = rec.card.closest(".chat-pane");
+    const r = (pane || document.body).getBoundingClientRect();
+    Object.assign(rec.card.style, { top: r.top + "px", left: r.left + "px", width: r.width + "px", height: r.height + "px" });
+    if (rec.iframe) rec.iframe.style.height = "";
+  } else {
+    rec.card.style.top = rec.card.style.left = rec.card.style.width = rec.card.style.height = "";
+    if (rec.iframe) rec.iframe.style.height = rec.height + "px";
+  }
+}
+
+// teardownAppCardsIn asks the Views of the cards under root to tear down
+// (each waits ≤ 1 s); dispose also forgets the cards (they will not come back).
+function teardownAppCardsIn(root, reason, dispose) {
+  const waits = [];
+  for (const rec of [...appCards]) {
+    if (!root || !root.contains(rec.card)) continue;
+    if (rec.displayMode === "fullscreen") { rec.displayMode = "inline"; layoutAppCard(rec); }
+    if (rec.consent) answerAppConsent(rec, "deny");
+    const done = rec.lc ? rec.lc.teardown(reason || "host") : Promise.resolve();
+    // A disposed card stays routable until its View answered the teardown.
+    if (dispose) { rec.disposing = true; waits.push(done.then(() => { rec.closed = true; appCards.delete(rec); })); }
+    else waits.push(done);
+  }
+  return Promise.all(waits);
+}
+
+async function closeAppCard(rec) {
+  if (rec.consent) answerAppConsent(rec, "deny");
+  if (rec.lc) await rec.lc.teardown("closed");
+  rec.closed = true;
+  appCards.delete(rec);
+  rec.displayMode = "inline";
+  layoutAppCard(rec);
+  if (rec.iframe) { rec.iframe.remove(); rec.iframe = null; }
+  rec.card.classList.add("is-closed");
+  rec.card.querySelector(".mcp-app-fs").hidden = true;
+  rec.card.querySelector(".mcp-app-close").hidden = true;
+  setAppStatus(rec, tr("chat.app.closed"));
+  rec.card.querySelector(".mcp-app-fallback").open = true;
+}
+
+function replyApp(rec, id, result) {
+  if (!rec.closed && rec.lc && rec.lc.state !== "closed") postToApp(rec, { jsonrpc: "2.0", id, result });
+}
+function replyAppError(rec, id, code, message) {
+  if (!rec.closed && rec.lc && rec.lc.state !== "closed") postToApp(rec, { jsonrpc: "2.0", id, error: { code, message } });
+}
+
+window.addEventListener("message", (ev) => {
+  for (const rec of appCards) {
+    if (!rec.iframe || rec.closed) continue;
+    const w = rec.iframe.contentWindow;
+    if (rec.navigated && ev.source === w) return; // a navigated View is no longer heard
+    if (!MCPApps.acceptsOnlyOwnFrame(ev, w, rec.mode === "proxy" ? rec.origin : "null")) continue;
+    onAppMessage(rec, ev.data);
+    return;
+  }
+});
+
+function onAppMessage(rec, msg) {
+  if (rec.mode === "proxy" && !rec.disposing && msg && msg.method === "ui/notifications/sandbox-proxy-ready") {
+    ensureAppLifecycle(rec);
+    if (!rec.lc || rec.lc.proxyReadySeen) return; // once per lifecycle (per View window)
+    rec.lc.proxyReadySeen = true;
+    postToApp(rec, {
+      jsonrpc: "2.0", method: "ui/notifications/sandbox-resource-ready",
+      params: {
+        html: String(rec.res.html || ""),
+        csp: MCPApps.buildCSP(appResourceCSP(rec.res.csp), "proxy"),
+        permissions: Array.isArray(rec.res.permissions) ? rec.res.permissions : [],
+      },
+    });
+    return;
+  }
+  const v = MCPApps.validateMessage(msg);
+  if (!v.ok) { console.warn(`mcp app ${rec.ref.server}/${rec.ref.tool}: rejected message: ${v.error}`); return; }
+  if (rec.disposing && v.kind !== "response") return;
+  ensureAppLifecycle(rec);
+  if (!rec.lc) return;
+  if (rec.lc.onMessage(msg)) {
+    if (msg.method === "ui/notifications/initialized" && rec.lc.state === "initialized") setAppStatus(rec, "");
+    return;
+  }
+  if (v.kind === "response") return;
+  if (v.kind === "notification") {
+    const p = msg.params || {};
+    if (msg.method === "ui/notifications/size-changed") {
+      const h = Number(p.height);
+      if (isFinite(h) && h > 0) {
+        rec.height = Math.min(Math.ceil(h), MCPApps.INLINE_MAX_HEIGHT);
+        if (rec.displayMode === "inline" && rec.iframe) rec.iframe.style.height = rec.height + "px";
+      }
+    } else if (msg.method === "notifications/message") {
+      console.log(`[app ${rec.ref.server}/${rec.ref.tool}]`, p.level || "info", p.data);
+    }
+    return;
+  }
+  if (rec.lc.state !== "initialized") { replyAppError(rec, msg.id, -32600, "not initialized"); return; }
+  const p = msg.params || {};
+  switch (msg.method) {
+    case "tools/call":
+    case "resources/read":
+      appRPC(rec, msg.id, msg.method, p);
+      return;
+    case "ui/open-link": {
+      const url = MCPApps.safeLink(p.url);
+      if (!url) { replyAppError(rec, msg.id, -32602, "only http and https links can be opened"); return; }
+      window.open(url, "_blank", "noopener,noreferrer");
+      replyApp(rec, msg.id, {});
+      return;
+    }
+    case "ui/request-display-mode": {
+      const mode = MCPApps.allowedDisplayMode(p.mode, rec.declaredModes);
+      setAppDisplayMode(rec, mode);
+      replyApp(rec, msg.id, { mode });
+      return;
+    }
+    case "ui/update-model-context":
+      appModelContext(rec, msg.id, p);
+      return;
+    case "ui/message":
+      appMessage(rec, msg.id, p);
+      return;
+    default:
+      replyAppError(rec, msg.id, -32601, "Method not found");
+  }
+}
+
+async function appRPC(rec, id, method, params) {
+  try {
+    const body0 = MCPApps.rpcBody({ call: rec.ref.file, method, params });
+    if (body0 === null) { replyAppError(rec, id, -32600, "request too large"); return; }
+    const r = await apiFetch(`/api/sessions/${encodeURIComponent(rec.sid)}/apps/rpc`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: body0,
+    });
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok) { replyAppError(rec, id, r.status === 429 ? -32000 : -32603, body.error || `HTTP ${r.status}`); return; }
+    if (body.error) { replyAppError(rec, id, body.error.code || -32603, body.error.message || "error"); return; }
+    replyApp(rec, id, body.result === undefined ? {} : body.result);
+  } catch (e) {
+    replyAppError(rec, id, -32603, "request failed");
+  }
+}
+
+async function appModelContext(rec, id, params) {
+  try {
+    const body0 = MCPApps.rpcBody({ call: rec.ref.file, text: MCPApps.modelContextText(params) });
+    if (body0 === null) { replyAppError(rec, id, -32600, "request too large"); return; }
+    const r = await apiFetch(`/api/sessions/${encodeURIComponent(rec.sid)}/apps/context`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: body0,
+    });
+    if (!r.ok) { const b = await r.json().catch(() => ({})); replyAppError(rec, id, -32603, b.error || `HTTP ${r.status}`); return; }
+    replyApp(rec, id, {});
+  } catch (e) {
+    replyAppError(rec, id, -32603, "request failed");
+  }
+}
+
+// appMessage handles ui/message: nothing is sent without the user's click in
+// the card (or an earlier "Allow for this app" for this server in this session).
+// One ui/message per card at a time (awaiting consent or being sent): the
+// strip sits below the frame (showing it never moves the frame under the
+// pointer) and its buttons ignore clicks for APP_CONSENT_ARM_MS, Deny focused.
+const APP_CONSENT_ARM_MS = 500;
+function appMessage(rec, id, params) {
+  if (rec.messageBusy) { replyAppError(rec, id, -32000, "busy"); return; }
+  const text = MCPApps.appMessageText(rec.ref.server, rec.ref.tool, MCPApps.messageText(params));
+  if (!text) { replyAppError(rec, id, -32602, "the message has no text"); return; }
+  rec.messageBusy = true;
+  if (appConsents.has(MCPApps.consentKey(rec.sid, rec.ref.server))) { sendAppMessage(rec, id, text); return; }
+  rec.consent = { id, text };
+  const box = rec.card.querySelector(".mcp-app-consent");
+  box.querySelector(".mcp-app-consent-text").textContent = MCPApps.visibleConsentText(text);
+  const actions = box.querySelector(".mcp-app-consent-actions");
+  const btns = {
+    allow: box.querySelector(".mcp-app-allow"),
+    app: box.querySelector(".mcp-app-allow-app"),
+    deny: box.querySelector(".mcp-app-deny"),
+  };
+  const armed = { at: Date.now() + APP_CONSENT_ARM_MS };
+  rec.consent.armed = armed;
+  actions.classList.add("is-arming");
+  for (const b of Object.values(btns)) b.disabled = true;
+  const click = (answer) => () => { if (Date.now() >= armed.at && rec.consent && rec.consent.armed === armed) answerAppConsent(rec, answer); };
+  btns.allow.onclick = click("allow");
+  btns.app.onclick = click("app");
+  btns.deny.onclick = click("deny");
+  box.hidden = false;
+  btns.deny.disabled = false; // focusable at once; its click still waits for the timer
+  btns.deny.focus({ preventScroll: true });
+  setTimeout(() => {
+    if (!rec.consent || rec.consent.armed !== armed) return;
+    actions.classList.remove("is-arming");
+    for (const b of Object.values(btns)) b.disabled = false;
+  }, APP_CONSENT_ARM_MS);
+}
+
+function answerAppConsent(rec, answer) {
+  const c = rec.consent;
+  if (!c) return;
+  rec.consent = null;
+  rec.card.querySelector(".mcp-app-consent").hidden = true;
+  if (answer === "deny") { rec.messageBusy = false; replyAppError(rec, c.id, -32000, "The user declined to send the message"); return; }
+  if (answer === "app") appConsents.add(MCPApps.consentKey(rec.sid, rec.ref.server));
+  sendAppMessage(rec, c.id, c.text);
+}
+
+// sendAppMessage sends through the normal send path (a steering note when a
+// turn is running), from a pane showing the session.
+function sendAppMessage(rec, id, text) {
+  const panel = panelsForSession(rec.sid)[0];
+  if (!panel) { rec.messageBusy = false; replyAppError(rec, id, -32000, "the conversation is not open"); return; }
+  if (archivedSessions.has(rec.sid)) { rec.messageBusy = false; replyAppError(rec, id, -32000, "the conversation is archived"); return; }
+  sendMessage(panel, { text })
+    .catch(e => console.error("mcp app message failed:", e))
+    .finally(() => { rec.messageBusy = false; });
+  replyApp(rec, id, {});
+}
+
+// Theme changes reach every running View.
+new MutationObserver(() => {
+  for (const rec of appCards) appContextChanged(rec);
+}).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+window.addEventListener("resize", () => {
+  for (const rec of appCards) if (rec.displayMode === "fullscreen") layoutAppCard(rec);
+});
+
+// Capture phase on window: Escape leaving an app's full screen must not also
+// reach the page's other Escape handlers (closing dialogs, panels…).
+window.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  for (const rec of appCards) {
+    if (rec.displayMode === "fullscreen") { setAppDisplayMode(rec, "inline"); e.preventDefault(); e.stopPropagation(); }
+  }
+}, true);
 
 // ─── API helpers ─────────────────────────────────────────────────────────────
 
@@ -9627,6 +10168,8 @@ function forgetSession(id) {
   sessionMeta.delete(id);
   sessionPermMode.delete(id);
   sessionTurnCounts.delete(id);
+  if (sessionContainers.has(id)) teardownAppCardsIn(sessionContainers.get(id), "deleted", true);
+  for (const k of [...appConsents]) { try { if (JSON.parse(k)[0] === id) appConsents.delete(k); } catch (_) {} }
   sessionContainers.delete(id);
   sessionCtxUsage.delete(id);
   sessionTokenAccum.delete(id);
@@ -10974,10 +11517,14 @@ function renderHistoryTurn(turn, container, index) {
 // back so the media render as they did live.
 function toolRecordResponse(c) {
   if (c.error) return { error: c.error };
-  const res = c.result == null ? {} : c.result;
-  if (!Array.isArray(c.media) || !c.media.length) return res;
-  if (res && typeof res === "object" && !Array.isArray(res)) return { ...res, media: c.media };
-  return { output: typeof res === "string" ? res : JSON.stringify(res, null, 2), media: c.media };
+  let res = c.result == null ? {} : c.result;
+  const extra = {};
+  if (Array.isArray(c.media) && c.media.length) extra.media = c.media;
+  // The MCP App view reference is kept apart too (the result may be capped).
+  if (c.ui && typeof c.ui === "object") extra.ui = c.ui;
+  if (!Object.keys(extra).length) return res;
+  if (res && typeof res === "object" && !Array.isArray(res)) return { ...res, ...extra };
+  return { output: typeof res === "string" ? res : JSON.stringify(res, null, 2), ...extra };
 }
 
 // rerenderSessionFromHistory clears a session's transcript and rebuilds it from
@@ -10991,6 +11538,7 @@ async function rerenderSessionFromHistory(sessionId) {
     const data = await res.json();
     const turns = data.turns || [];
     const container = getContainer(sessionId);
+    await teardownAppCardsIn(container, "rerender", true);
     container.innerHTML = "";
     for (let i = 0; i < turns.length; i++) renderHistoryTurn(turns[i], container, i);
     sessionTurnCounts.set(sessionId, turns.length);
@@ -11221,7 +11769,7 @@ function steerExtractFromQuestion(container, combined) {
 // steerMessage queues `note` on the in-flight turn. If the server reports no
 // live turn (it finished in the gap between keypress and POST), it falls back to
 // sending the note as an ordinary new turn.
-async function steerMessage(panel, sessionId, note) {
+async function steerMessage(panel, sessionId, note, keepComposer) {
   note = (note || "").trim();
   if (!sessionId || !note) return;
   // Show the note immediately, appended to the question it steers.
@@ -11244,6 +11792,7 @@ async function steerMessage(panel, sessionId, note) {
     // The turn had already finished — undo the append and send it normally.
     steerUndoFromQuestion(bubble);
     sessionSending.delete(sessionId);
+    if (keepComposer) { await sendMessage(panel, { text: note }); return; }
     if (!panel.els.prompt.value.trim()) {
       panel.els.prompt.value = note;
       autoGrowPrompt(panel);
@@ -11252,13 +11801,18 @@ async function steerMessage(panel, sessionId, note) {
   }
 }
 
-async function sendMessage(panel) {
+// sendMessage sends the composer's text (and attachments) as a turn. With
+// opts.text it sends that text instead, leaving the composer and attachments
+// untouched (an MCP app's ui/message, after the user's consent).
+async function sendMessage(panel, opts) {
   panel = panel || fp();
   if (!panel) return;
-  const prompt = panel.els.prompt.value.trim();
-  const pendingFiles = getAttachments(panel.sessionId);
+  const override = opts && typeof opts.text === "string" ? opts.text.trim() : null;
+  if (override !== null && !override) return;
+  const prompt = override !== null ? override : panel.els.prompt.value.trim();
+  const pendingFiles = override !== null ? [] : getAttachments(panel.sessionId);
   if (!prompt && pendingFiles.length === 0) return;
-  if (prompt.startsWith("/") && pendingFiles.length === 0) {
+  if (override === null && prompt.startsWith("/") && pendingFiles.length === 0) {
     panel.els.prompt.value = "";
     composerDrafts.delete(panel.activeTab);
     autoGrowPrompt(panel);
@@ -11268,7 +11822,7 @@ async function sendMessage(panel) {
   }
   // Bang shell-escape: "!<cmd>" runs directly on the host, bypassing the
   // agent (the hard safety floor still applies server-side).
-  if (prompt.startsWith("!") && pendingFiles.length === 0) {
+  if (override === null && prompt.startsWith("!") && pendingFiles.length === 0) {
     panel.els.prompt.value = "";
     composerDrafts.delete(panel.activeTab);
     autoGrowPrompt(panel);
@@ -11278,7 +11832,7 @@ async function sendMessage(panel) {
   }
   // Hash memory: "#<text>" appends a one-line memory to the project AGENT.md
   // instead of being sent to the agent (symmetric with the "!" shell-escape).
-  if (prompt.startsWith("#") && pendingFiles.length === 0) {
+  if (override === null && prompt.startsWith("#") && pendingFiles.length === 0) {
     panel.els.prompt.value = "";
     composerDrafts.delete(panel.activeTab);
     autoGrowPrompt(panel);
@@ -11299,11 +11853,13 @@ async function sendMessage(panel) {
   // are left in place for a normal turn once the current one finishes.
   if (sessionSending.has(panel.sessionId) || remoteBusy.has(panel.sessionId)) {
     const note = prompt;
-    panel.els.prompt.value = "";
-    composerDrafts.delete(panel.activeTab);
-    autoGrowPrompt(panel);
-    hideSlashMenu();
-    await steerMessage(panel, panel.sessionId, note);
+    if (override === null) {
+      panel.els.prompt.value = "";
+      composerDrafts.delete(panel.activeTab);
+      autoGrowPrompt(panel);
+      hideSlashMenu();
+    }
+    await steerMessage(panel, panel.sessionId, note, override !== null);
     return;
   }
 
@@ -11311,7 +11867,7 @@ async function sendMessage(panel) {
   // session mid-stream; these captured references keep writes flowing to the
   // right DOM.
   const sessionId = panel.sessionId;
-  const files = getAttachments(sessionId);
+  const files = override !== null ? [] : getAttachments(sessionId);
   const container = getContainer(sessionId);
   mountInPanel(panel, sessionId);
 
@@ -11326,11 +11882,13 @@ async function sendMessage(panel) {
   const newTurnIndex = sessionTurnCounts.get(sessionId) ?? 0;
   appendUserBubble(prompt, container, files.length > 0 ? files : null, newTurnIndex);
   scrollBottom(panel, true);
-  panel.els.prompt.value = "";
-  composerDrafts.delete(sessionId);
-  autoGrowPrompt(panel);
-  clearAttachments(sessionId);
-  renderAttachmentsUI(sessionId);
+  if (override === null) {
+    panel.els.prompt.value = "";
+    composerDrafts.delete(sessionId);
+    autoGrowPrompt(panel);
+    clearAttachments(sessionId);
+    renderAttachmentsUI(sessionId);
+  }
 
   // Per-segment state: each burst of text between tool calls gets its own bubble.
   let segBubble = null;     // current assistant text element

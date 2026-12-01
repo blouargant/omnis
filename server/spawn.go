@@ -258,6 +258,9 @@ func deleteSession(d serverDeps, id string) bool {
 	deleteSessionUploads(id)
 	forgetSessionState(d, id)
 	d.PermModes.Forget(id)
+	if d.Manager != nil && d.Manager.Infra() != nil {
+		d.Manager.Infra().AppContext.Forget(id) // MCP Apps model context
+	}
 	if d.GoalStore != nil { // permanent removal only on delete (kept across archive)
 		d.GoalStore.Forget(id)
 	}

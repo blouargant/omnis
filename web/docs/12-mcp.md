@@ -254,6 +254,110 @@ alphabetical order gets skills (the other is logged).
 **Limits.** Skills whose files the server builds on request ("dynamic") are not
 supported. Skills over MCP have not been tested against IA Parc yet.
 
+## Apps from MCP servers
+
+Some MCP tools come with an **app**: a small web page the server provides
+(MCP Apps). When an agent calls such a tool in the web UI, the page appears in
+the chat right after the tool's run, as a card with the server and tool name.
+The page can show the result, let you act on it, and talk to Omnis. The CLI
+and TUI show the tool's text result, as before.
+
+**The card.** It appears when the tool has finished (there is no placeholder
+while it runs). Its header has a badge (**sandboxed** or **isolated origin**,
+see below; hover it to see which web addresses the app may contact), a
+fullscreen button (Escape returns to the chat) and a close button. The tool's
+text result is folded below the page. A page that does not start within 10
+seconds is replaced by "This app did not start" and the text result. The card
+is still there after a reload; switching chats or splitting a pane restarts
+the page, so whatever it held in memory is lost. Cards are shown for the
+calls of chats you are working in, including a sub-agent's calls. Turns that
+run on their own (scheduled routines, mailbox messages, spawned sessions,
+event subscriptions, A2A calls) show the text result only.
+
+**What an app may do, and what it may not.**
+
+- **Call tools of its own server**, and only those the server marks for apps.
+  Each call goes through your permission rules, with the chat's permission
+  mode and your hooks, exactly like an agent's call. A call that needs
+  confirmation shows a permission card saying it comes from the app. In
+  `auto` mode the call is not judged by the classifier: you are asked. A tool
+  the server marks destructive always asks, even when a rule allows it; in
+  `dontAsk` mode, which never shows a card, it is refused instead (in
+  `bypassPermissions` mode nothing asks). "Allow all … this
+  session" on an app's card covers that app's server only, and never what an
+  agent may do; an agent's session grants do not cover the app either. Rules
+  saved with "in this project" or "always" apply to both.
+- **Read its own server's app pages** (nothing else from the server).
+- **Send a message in the chat for you.** You are asked each time, below the
+  page: **Deny**, **Allow**, or **Allow for this app** (no more questions from
+  this server's apps in this chat until you reload the page). The buttons work
+  half a second after they appear, so a click aimed at the page cannot hit
+  them by accident, and hidden characters in the text are shown as codes such
+  as `\u202E`. One message at a time. The message is sent as
+  `[App <server>/<tool>] …`; Omnis never treats it as your own words (it is not
+  used to save a memory, and in `auto` mode the classifier does not take it as
+  your request). If a turn is running, it is added to that turn.
+- **Give the agent context** ("update model context"): a short text (up to
+  8 KiB) the agent sees, marked as data from the app, with your next messages.
+  The latest update of each app replaces the previous one. It is kept when you
+  switch chats or reload, and removed when you rewind past the tool call or
+  delete the chat (and when the server restarts). Expect a slightly higher
+  cost per turn while an app gives context, because it changes what the model
+  sees each turn.
+- **Open links** in a new tab (http and https only).
+- Copy to the clipboard, if it asks for it. Camera, microphone and location
+  are never granted.
+
+The page never sees your Omnis token, cookies or other pages, and can only
+reach the web addresses it declared. Its tool calls and page reads are
+recorded in the event log. An error from the server reaches the app as
+"MCP server error" (the details stay in the server log).
+
+**Two modes.** Settings → MCP shows which one the server runs.
+
+- **Sandboxed** (default, nothing to set up). The page runs in a sealed frame
+  with no web origin. It works everywhere, but the app cannot use browser
+  storage (local storage, cookies), and this is not what the MCP Apps
+  specification asks of web hosts.
+- **Isolated origin.** Set `apps_origin` in `server.yaml` (or
+  `OMNIS_APPS_ORIGIN`) to a second address, for example
+  `https://apps.example.com` or `http://127.0.0.1:8091`. The page then runs on
+  that address, as the specification requires, and apps keep their browser
+  storage. All apps share that one address (and its storage). Requirements:
+  - `public_url` must be set too.
+  - With a platform sign-in cookie (`identity_mode: cookie`), the address must
+    be another site: the same host name, or the same domain (such as
+    `apps.example.com` for omnis at `omnis.example.com`), stops the server at
+    startup. With a token, another port on the same host is enough.
+  - `apps_addr` (for example `127.0.0.1:8091`) adds a listener that serves only
+    the app frame page; recommended. The app frame page is always at the root
+    of the apps address (`/mcp-app-proxy.html`), also when Omnis runs under a
+    `base_path`.
+  - Behind a reverse proxy, the proxy must keep the `Host` of requests to the
+    apps address, or set `X-Forwarded-Host` (or `Forwarded: host=`) to it.
+  - If Omnis is on `https`, the apps address must be `https` as well (an
+    `http` one gets no referrer, and the frame refuses to start).
+
+```yaml
+public_url: https://omnis.example.com
+apps_origin: https://omnis-apps.example.net
+apps_addr: 127.0.0.1:8091
+```
+
+**Per server.** In Settings → MCP → a server, **Apps** is **Auto** (show its
+apps) or **Off** (saved as `"apps": false`): the tools give their text result
+only and the server's app-only tools cannot be called. Tools a server marks
+for apps only are never offered to agents, even with apps off.
+
+**Limits.** In sandboxed mode, a page that navigates its own frame to another
+document loses the security policy Omnis added (a web platform limit): Omnis
+then stops talking to it and shows the text result with a note. The per-app
+`domain` a server may ask for is ignored. A forked chat shows "This app could
+not be loaded" on the app cards it copied (the fork does not copy the apps'
+stored data, as with tool images).
+Picture-in-picture is not offered. Apps have only been tested with test pages
+written for Omnis, not with a third-party app yet.
+
 ## Images and audio from tools
 
 A tool can return images or audio. omnis stores them under the session's
@@ -299,8 +403,23 @@ Cursor, etc.). When you paste:
 
 ## Tool naming
 
-The agent sees MCP tools under their server-qualified name (e.g.
-`mcp__github__list_repos`). The **Permissions** panel uses the same naming, so
-you can scope rules per-server (`mcp__github`), per-tool
+The model calls an MCP tool by its own name (e.g. `list_repos`), but
+permissions and hooks see it under its server-qualified name
+(`mcp__github__list_repos`), as in Claude Code. The **Permissions** panel uses
+that naming, so you can scope rules per-server (`mcp__github`), per-tool
 (`mcp__github__list_repos`), or across a server's traffic (`mcp__github__*`) in
-any of the `allow` / `ask` / `deny` tiers.
+any of the `allow` / `ask` / `deny` tiers. The same name is used when an app (a
+page an MCP tool shows in the chat) calls the tool, so one rule covers the
+agent's and the app's calls. **Allow always** / **Allow in this project** on an
+MCP tool's card saves a rule for that tool with exactly those arguments, under
+`mcp__<server>__<tool>`; it then covers the same call from the agent or an app.
+
+Rules written with the bare tool name (`list_repos`) still work for the
+agent's calls (the server log says once per rule that it should be written
+`mcp__github__list_repos`); a bare-name **deny** or **ask** rule also applies to
+an app's calls, a bare-name **allow** rule does not. An allow written as a
+regular expression must name the qualified tool from its start
+(`^mcp__github__…`) to cover it. Hook
+matchers are regular expressions over the tool name: an unanchored
+`list_repos` still matches `mcp__github__list_repos`, but an anchored
+`^list_repos$` no longer does — write `mcp__github__list_repos`.

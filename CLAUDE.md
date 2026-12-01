@@ -2430,6 +2430,209 @@ skills). Design:
   no cache dir, toolsets byte-identical (`ToolsetWith` with no extra dirs);
   `plugin_mcp_servers` absent ⇒ plugin conversion byte-identical.
 
+### MCP Apps
+
+The web UI is an **MCP Apps host** (extension `io.modelcontextprotocol/ui`,
+SEP-1865, spec 2026-01-26): a tool whose `_meta.ui.resourceUri` names a
+`ui://` resource shows that HTML page (a "View") as a card in the chat, and the
+View talks to omnis over the spec's JSON-RPC messages. Design:
+[docs/superpowers/specs/2026-12-02-mcp-apps-design.md](docs/superpowers/specs/2026-12-02-mcp-apps-design.md)
+(where it and the code differ, the code below is right). **Tested only against
+self-written test apps** (no third-party app, no ext-apps SDK download).
+
+- **Two modes, one protocol.** **Sealed** (default, no setting): `<iframe
+  sandbox="allow-scripts allow-forms" srcdoc=…>`, opaque origin, CSP injected
+  as a `<meta>` at the very start of the document (`injectCSP`, never searched
+  for `<head>` — a comment or script before `<head>` would bypass it). No
+  browser storage for apps, and it breaks the spec's "web hosts MUST use a
+  sandbox proxy" (documented). **Proxy** (`apps_origin` in `server.yaml` /
+  `OMNIS_APPS_ORIGIN`, optional `apps_addr`): the card frames
+  `<apps_origin>/mcp-app-proxy.html?host=<omnis origin>` (`sandbox="allow-scripts
+  allow-same-origin allow-forms"`); the proxy page ([web/mcp-app-proxy.html](web/mcp-app-proxy.html)
+  + [web/mcp-app-proxy.js](web/mcp-app-proxy.js), split because no inline
+  script) checks `?host=` equals `document.referrer`'s origin, answers
+  `sandbox-proxy-ready`, builds the inner srcdoc frame from
+  `sandbox-resource-ready {html, csp, permissions}` and forwards the rest
+  (parent messages only from the host origin, upward posts targeted at it).
+  Spec parity; apps keep storage, but **all apps share the one apps origin**
+  (per-app `_meta.ui.domain` ignored). `GET /api/mcp/apps` → `{mode:
+  "proxy"|"sealed", apps_origin}`; Settings → MCP shows it in a line above the
+  server list (`paintMCPAppsMode`).
+- **`apps_origin` rules** (`resolveApps` [server/main.go](server/main.go),
+  `checkAppsOrigin` [server/mcp_apps.go](server/mcp_apps.go), startup errors):
+  an http(s) origin, no path; **requires `public_url`** (omnis's origin feeds
+  `frame-ancestors` and the cookie check); never omnis's own origin; **cookie
+  mode needs another site** — same hostname (any port) or same registrable
+  domain (`publicsuffix`) is refused, since the platform cookie is scoped by
+  host and may span sibling subdomains; token mode: another port is enough (the
+  token lives in the origin's local storage). `apps_addr` without
+  `apps_origin` is logged and ignored. An https omnis framing an http apps
+  origin sends no referrer ⇒ the proxy refuses to start.
+- **Apps host lockdown.** `appsHostMiddleware` runs first on the engine
+  (before recovery, logger and every auth chain): a request is for the apps
+  origin when its Host **or the first** `X-Forwarded-Host` value **or** the
+  `host=` of the first `Forwarded` element matches (normalised: lower case,
+  default port dropped; one match is enough — fail closed); there only `GET
+  /mcp-app-proxy.html` and `.js` pass, everything else (API, assets,
+  OAuth callback, terminal WS) 404s, so a View sharing the proxy's origin never
+  reaches omnis. Those two files are served **at the root path** by the
+  middleware itself (`appsProxyFile`), whatever `base_path` — the card always
+  loads `<apps_origin>/mcp-app-proxy.html` (`proxyFrameSrc`); there is no
+  route for them under the base. `apps_addr` gets its own handler
+  (`appsOnlyHandler`) serving only those two files at the root whatever the
+  Host — the recommended setup; its bind failure is fatal
+  (`TestAppsProxyAtRootWithBasePath`). **Deployment:** the reverse proxy must
+  preserve Host for the apps hostname or set `X-Forwarded-Host`/`Forwarded host=` (a proxy that
+  rewrites Host and sets neither makes the apps host look like omnis).
+  **GOTCHA — the proxy page carries only `frame-ancestors <omnis origin>`**
+  (+ nosniff, no-cache): its srcdoc child inherits the page's CSP, so any
+  `script-src`/`default-src` there blocks every View's inline script; the
+  View's injected `<meta>` CSP governs the View. **The proxy realm is bound in
+  the page instead (R21):** `build()` first appends to the proxy document's
+  own `<head>` a CSP `<meta>` carrying the View's policy (`bindProxyRealm`,
+  the host's string or the spec default when invalid), then creates the inner
+  frame. The inner frame is same-origin with the proxy (`allow-same-origin`),
+  so without it a View could call `parent.fetch(…)` under the proxy's policy,
+  which has no `connect-src`. `mcp-app-proxy.js` exports its pure helpers for
+  the node tests (`web/tests/mcp_app_proxy.test.mjs`); its browser part runs
+  only with a `window`.
+- **Negotiation and tool metadata** ([internal/mcp/apps.go](internal/mcp/apps.go)).
+  `mcp.EnableApps(true)` is called only by the web server, **before
+  `BuildInfrastructure`** (capabilities are fixed at `mcp.NewClient`); every
+  client (pool, OAuth owner connections, toolset fallback, the stateless
+  Events/Skills call) then advertises the extension with `{"mimeTypes":
+  ["text/html;profile=mcp-app"]}`. Off (CLI/TUI, tests) ⇒ byte-identical.
+  `_meta.ui.resourceUri` kept only when `ui://` (else logged once per tool);
+  `_meta.ui.visibility` default `["model","app"]`; the flat
+  `_meta["ui/resourceUri"]` is not read. **App-only tools** (visibility without
+  `model`) are never declared to the model, never counted in the deferred
+  budget, never found by `tool_search` — **even when apps are off** (ruling:
+  a tool meant for a page is useless to a model; a server mislabelling tools
+  loses them in CLI/TUI). They sit in a per-server registry (`Pool.AppTool`,
+  refreshed by `Pool.ListAppTools` as the owner on a miss).
+- **Tool result.** With apps on and the server's `apps` not `false`, the
+  result map gains `ui` = `UIRef{server, resource_uri, tool, call_id, file}`,
+  stripped before the model (`core/llm`, the Gemini pass-through via
+  `stripHostKeys`, `internal/compress`). Arguments + full `CallToolResult` are
+  stored as **`<file>.app.json` under `mcp.MediaDir(session)`** (O_EXCL, a
+  reused call id gets `-2`…; > 1 MiB ⇒ text content only; still over ⇒ no
+  `ui`). `UIRef.File` is the stem routes load by (`LoadAppCall` refuses
+  anything outside `[A-Za-z0-9_-]`). The tool record keeps `ui` apart from the
+  capped result (`ToolCallRecord.UI`), so reload re-renders the card.
+- **Routes** ([server/mcp_apps.go](server/mcp_apps.go), `auth` group,
+  `ownerGuard`-covered; every pool call as the **session's** stored owner):
+  `GET /api/sessions/:id/apps/resource?call=<file>` → `{html, csp:{connect,
+  resource, frame, base_uri}, permissions, prefers_border}` (server + URI from
+  the stored call only; MIME must be exactly `text/html;profile=mcp-app` else
+  422; ≤ 2 MiB; CSP domains `ValidCSPDomain`-filtered; `permissions` at most
+  `["clipboardWrite"]`; cached 5 min per (owner, server, uri)); `GET
+  …/apps/result?call=` → `{tool, arguments, result}`; `POST …/apps/rpc
+  {call, method, params}` (≤ 64 KiB ⇒ 413, 10 req/s per (session, call) ⇒
+  429, archived 409); `POST …/apps/context {call, text}` → 204 (same
+  per-(session, call) limiter as rpc, shared budget ⇒ 429). The resource cache
+  keeps at most 64 pages / 32 MiB of HTML, oldest evicted
+  (`appResourceCacheMax`, `appResourceCacheMaxBytes`). MCP server
+  failures reach the View as the fixed `"MCP server error"` (detail in the log
+  only).
+- **What a View may do** (rpc methods): `ping`; **`tools/call`** — only a tool
+  of the **same server** whose visibility includes `app` (else -32601) →
+  `Manager.CheckAppToolCall` ([agent/mcp_apps.go](agent/mcp_apps.go)):
+  PreToolUse hooks (`agent_name` `app:<server>`, counters keyed
+  `app:<server>/<tool>`; block ⇒ refused; hook ask ⇒ bypass allows, dontAsk
+  refuses, otherwise the hook-escalation card; hook allow clears only a
+  default ask), then `Gate.CheckExternal`
+  ([core/permissions/external.go](core/permissions/external.go)) under the
+  session's mode: deny always wins; bypass allows; **auto asks (the judge is
+  never used — no agent turn)**; a `destructiveHint` tool always asks, even
+  over an allow rule — except in `dontAsk`, which never shows a card: there it
+  is **denied** (as is an unmatched call);
+  grants from an app's card are cached under **`app:<server>`**, never shared
+  with agents' grants either way; persisted rules apply to both — an agent's
+  call of the tool is evaluated under the same `mcp__<server>__<tool>` name (see
+  "MCP tools are evaluated as…" in the permissions section), so a rule saved from
+  either card, or a deny rule, covers both paths. Refused ⇒
+  -32000 `Denied: <reason>`. An unpinned (not active) session is refused.
+  Then `Pool.CallAppTool`, then `RunAppPostHooks` — a PostToolUse block ⇒
+  `{isError:true, content:"[BLOCKED BY HOOK] <reason>"}` to the View.
+  **`resources/read`** — only `ui://` app resources of the same server
+  (stricter than the spec). Anything else -32601. Every dispatched request
+  (rate-limited ones included) emits **`EventAppRPC`** (`app_rpc`: session,
+  server, method, tool, outcome) on the bus and in the audit log; requests
+  rejected before dispatch (413/404/409) are not audited.
+- **`ui/message`** never reaches a route: the card asks consent **below** the
+  frame (showing it never moves the frame — clickjacking), buttons armed after
+  `APP_CONSENT_ARM_MS` (500 ms), Deny first and focused, bidi/invisible
+  characters shown as `\uXXXX` (`visibleConsentText`); one message in flight
+  per card (else -32000 "busy"). "Allow for this app" = `consentKey(session,
+  server)` in browser memory (lost on reload). Allowed ⇒ the browser's normal
+  send path (`sendMessage(panel, {text})`; steer route when a turn runs) with
+  text `[App <server>/<tool>] …` (≤ 8 KiB; whitespace, `/` and `]` in either
+  name become `_` so the prefix stays matchable). `appTurnRE` in
+  `isInjectedText` makes the memory provenance check and the auto judge file
+  it as not the user's words. **Sent while a turn runs**, it reaches the model
+  through `injectSteering`, which puts such a note in **its own part** — the
+  `[App …]` text then a line saying it is the app's text, not the user's —
+  never inside the `[The user sent the following …]` wrapper (a batch of only
+  app notes gets no wrapper at all), so the first-text-part reading of
+  `userWordsFromContents` files it as injected; memory provenance filters the
+  pending steering notes through `userSteeringNotes` (= `isInjectedText`).
+  Known gap: the surface's `[Sent while working]` fold still writes the note
+  into the persisted prompt, which a restart reseed reads as part of the
+  user's turn.
+- **`ui/update-model-context`** → `/apps/context` → `AppContextStore`
+  (`Infrastructure.AppContext`, **process memory**): last wins per (session,
+  call file), ≤ 8 KiB; the `app_context` plugin (non-router roots, after
+  `turn_reminder`) appends `Context from the <server> app:` +
+  `<<<BEGIN/END APP CONTEXT>>>` fenced data as the last part of the **newest**
+  typed user message. Kept across chat switch, page reload and teardown;
+  cleared by rewind past the call (`ForgetCalls` from the dropped turns' tool
+  records) or session delete (`Forget`); lost on server restart. **Cost:** it
+  moves to each new user message, so the previous one changes once per turn —
+  one prompt-cache miss per turn while an app holds context.
+- **Other host messages** ([web/mcp-apps.js](web/mcp-apps.js), pure +
+  node-tested in `web/tests/mcp_apps.test.mjs`; the card is the "MCP app cards"
+  section of [web/app.js](web/app.js), CSS
+  [web/css/features/mcp-apps.css](web/css/features/mcp-apps.css)):
+  `ui/initialize` → `protocolVersion "2026-01-26"`, modes `["inline",
+  "fullscreen"]` (no pip), inline `maxHeight` 640, theme + `styles.variables`
+  from omnis tokens; nothing sent before `initialized`; tool-input before
+  tool-result; `ui/open-link` http/https only (`noopener,noreferrer`); the
+  iframe `allow` is `clipboard-write` at most (no camera/mic/geolocation);
+  messages accepted only from the card's own frame window (`"null"` origin
+  sealed, the apps origin proxy); 10 s without initialize ⇒ "This app did not
+  start" + text fallback; client refuses rpc/context bodies over 64 KiB.
+  CSP: the spec's default (verbatim) followed by ` form-action 'none';` when
+  nothing is declared, else built from declared domains and ending with
+  `form-action 'none'` — **never `'self'` in `connect-src`**.
+- **Which calls get a card:** root and sub-agent MCP calls of **interactive**
+  turns (the sub-agent's card nests under its delegation); injected turns
+  (scheduled, mailbox, spawned, A2A, events) show text only (no tool record).
+  The card appears **when the tool finishes** (the `ui` ref exists only in the
+  result — no placeholder, no `tool-cancelled`). Teardown
+  (`ui/resource-teardown`, ≤ 1 s) is awaited on rewind/re-render and the close
+  button, **best effort** on chat switch / tab close (the frame leaves the DOM
+  at once). Splitting or closing a pane rebuilds the DOM, which restarts every
+  visible View.
+- **`apps` per server** (`mcp_config.json`, `*bool`, any transport): absent =
+  on, `false` = no `ui` key and app-only tools not callable; part of the pool's
+  `configKey`. Settings → MCP → a server → **Apps** select Auto / Off (General
+  Settings; the save keeps only `false`; `TestMCPConfigRoundTripKeepsApps`).
+- **Known limits:** a sealed View that navigates its own frame runs the new
+  document without its injected CSP (web platform limit). The card detects it
+  — a second `load` of the same frame window (`MCPApps.frameLoad`; a
+  re-inserted frame is a new window) — closes the lifecycle (`lc.close()`:
+  nothing more posted, the frame's messages ignored) and shows the text
+  fallback with a note (`chat.app.navigated`); it cannot stop the navigated
+  page itself from running. All apps share the apps origin in proxy mode; the
+  AppTool registry is per server, not per owner. **A fork copies the tool
+  records but not the media dir**, so a forked chat's app cards (like its tool
+  images) show "could not load": `<file>.app.json` stays under the source
+  session's `MediaDir`.
+- **No-op contract:** CLI/TUI never call `EnableApps` ⇒ no capability, no `ui`
+  key, no stored file; app-only tools are still hidden (see above). A server
+  with no UI tools ⇒ byte-identical. No `apps_origin` ⇒ sealed mode, no extra
+  listener, the apps-host middleware is a no-op.
+
 ### MCP client layer (media, annotations)
 
 omnis owns its MCP toolset ([internal/mcp/toolset.go](internal/mcp/toolset.go))
@@ -2443,7 +2646,9 @@ only once a real new session exists; a stdio server gets a fresh process.
   20 MiB cap per file. Files are created exclusively (`O_EXCL`): a reused call id
   gets `-2`, `-3`, … before the extension, never overwrites an earlier call's file.
   **`mcp.MediaDir` is the single source of the media
-  directory** — the store, the HTTP route and replay all derive from it.
+  directory** — the store, the HTTP route and replay all derive from it. The
+  same directory holds MCP Apps call data, `<call file>.app.json` (see "MCP
+  Apps").
 - **To the model** ([core/llm/toolimage.go](core/llm/toolimage.go),
   [core/llm/toolmedia.go](core/llm/toolmedia.go)): only to **vision** models
   (`models.json` `vision`). The model copy is ≤ 2000×2000 px and ≤ 4.5 MB base64
@@ -3554,7 +3759,7 @@ per-user `agents.json` no longer freezes the whole config. The engine lives in
 | `registry/agents/<name>/instruction.md` | Per-agent system instruction (markdown) |
 | `registry/agents/default.md` | Fallback system instruction for agents without their own |
 | `registry/skills/<name>/SKILL.md` | Authored skill playbooks (YAML front matter: name, description) |
-| `mcp_config.json` | MCP server definitions (name, command, args, env, `deferred`: `true` = tools loaded on demand via `tool_search`, `false` = always declared, absent = automatic under `mcp_deferred_budget`; a server's tool annotations are honoured, see "MCP client layer"; `auth: "oauth"` + `oauth: {client_id, client_secret, scopes}` make an HTTP server per-user OAuth, see "MCP OAuth per user"; `server.yaml` `public_url` is its web callback base; `skills: false` stops syncing an HTTP server's skills, absent = auto, see "Skills over MCP") |
+| `mcp_config.json` | MCP server definitions (name, command, args, env, `deferred`: `true` = tools loaded on demand via `tool_search`, `false` = always declared, absent = automatic under `mcp_deferred_budget`; a server's tool annotations are honoured, see "MCP client layer"; `auth: "oauth"` + `oauth: {client_id, client_secret, scopes}` make an HTTP server per-user OAuth, see "MCP OAuth per user"; `server.yaml` `public_url` is its web callback base; `skills: false` stops syncing an HTTP server's skills, absent = auto, see "Skills over MCP"; `apps: false` turns off MCP Apps cards for a server and makes its app-only tools uncallable, absent = on, see "MCP Apps") |
 | `a2a_config.json` | Remote A2A agent endpoints; each entry becomes an `a2a_<name>` tool on the leader |
 | `claude_model_map` (in `models.json`) | Overrides, alias by alias, which catalogue model a Claude Code plugin agent's `model:` alias (`haiku`/`sonnet`/`opus`) stands for; built-in `haiku→hosted, sonnet→high, opus→premium`. See "Claude Code plugins" |
 | `disabled_plugins` (in `agents.json`) | Names of installed Claude Code plugins that are switched off (agents, squad, skills, hooks not loaded). Toggled from Settings → Agents → Plugins (`PUT /api/plugins/:name`) |
@@ -3971,6 +4176,7 @@ mistaken for a broken reference.
 | `OMNIS_AUTH_LOGIN_URL` | The platform's login URL, returned in a cookie-mode 401's `login_url` field so the web UI can redirect there (with a `{return}` placeholder replaced by the current page URL) instead of showing the bearer-token prompt. Overrides `server.yaml` `auth_login_url`. Optional — empty logs a startup warning ("the web UI cannot redirect to the platform login") but does not fail |
 | `OMNIS_AUTH_CACHE_TTL` | Go duration bounding how long an accepted token is cached before re-validating (default 15m, further capped by the token's own JWT `exp` when it decodes as one). Overrides `server.yaml` `auth_cache_ttl` |
 | `OMNIS_PUBLIC_URL` | Externally reachable base URL of the server (overrides `server.yaml` `public_url`, trailing slash dropped). Builds the MCP OAuth redirect URI `<url>/api/mcp/oauth/callback`; an `https` value also enables the client metadata document. Needed behind a proxy that rewrites `Host`. See "MCP OAuth per user" |
+| `OMNIS_APPS_ORIGIN` | MCP Apps **proxy mode**: the second origin app pages run on (overrides `server.yaml` `apps_origin`, trailing slash dropped), e.g. `https://apps.example.com` or `http://127.0.0.1:8091`. Unset ⇒ sealed mode. Requires `public_url`; in cookie mode it must be another site (same host or registrable domain ⇒ startup error). `server.yaml` `apps_addr` (no env var) adds a listener serving only the proxy page — recommended. See "MCP Apps" |
 | `OMNIS_APP_NAME` | Application name reported by the server (default `omnis-server`) |
 | `OMNIS_SESSION_REBIND_IDLE` | Idle delay before an idle session is rebound to the current generation (Go duration, default `5s`; `0` disables — [server/idle_rebind.go](server/idle_rebind.go) `resolveRebindIdle`) |
 | `OMNIS_NON_INTERACTIVE` | `1`/`true`/`yes`/`on` — declares that **nobody can answer a prompt in this process**, so a `PreToolUse` hook's `ask` escalation is **refused** instead of waiting on a card no one will ever resolve (`askuser.DefaultTimeout` is `0` by design, so that wait ends only with the run context). What a bench or a CI run needs. Opt-in and deliberately DECLARED, never inferred from "does this session have a listener" — see `canEscalate` in [agent/hooks_ask.go](agent/hooks_ask.go) for why that inference is unsound. Scoped to the hook escalation only: the permission layer already has `defaultMode: bypassPermissions` for the same need, and the `ask_user` tool is untouched. It also makes **`AskUserQuestion` answer itself** at once (`Cancelled` + `tools.NonInteractiveAnswer`: "nobody will answer — decide, state the assumption, continue") instead of waiting on a card nobody resolves (the first Harbor smoke had the coder ask which branch to use). `askuser.NonInteractive()` is the one reader |
@@ -4010,6 +4216,47 @@ calls fall through to the mode default (ask in `default` mode).
   word-boundary, compound-command splitting, wrapper stripping, built-in
   read-only allowlist); paths use gitignore anchors in
   [match_path.go](core/permissions/match_path.go).
+- **MCP tools are evaluated as `mcp__<server>__<tool>`** (Claude Code's
+  naming), though the model still calls the bare MCP tool name. An MCP tool
+  reports it through `PermissionName()` (`permissions.PermissionNamed`,
+  [core/permissions/names.go](core/permissions/names.go); `mcpTool` in
+  [internal/mcp/toolset.go](internal/mcp/toolset.go), forwarded by
+  `deferredTool` — **any new wrapper around an MCP tool must forward it**, like
+  `MCPAnnotations()`; the `connect_<server>` sign-in placeholder keeps its own
+  name and marker). `permissions.PermissionName(t)` is used by the gate (rules
+  via `CheckToolVerdictMode`, the approval cache incl. per-tool session grants,
+  the card's tool label, deny/judge messages, persisted rules), by the hooks
+  (`PreToolUse`/`PostToolUse` matcher subject, input `tool_name`, attempt
+  counters) and by hook clearances (Grant and Take keys agree). The app path
+  (`appToolName` = `permissions.MCPToolName`) produces the identical name, so a
+  rule or a persisted grant applies to an agent's and an app's call alike;
+  **session** grants stay separate (`app:<server>` cache key for apps). "Allow
+  always / in this project" on an MCP tool keeps its breadth — **exact
+  arguments** — under the qualified name (regex `^mcp__<srv>__<tool> <args>$`).
+  **Transition — never widens** (`ruleMatchesTier`): the call is also matched as
+  before (bare name, bare probe, Grep's `path`), but per tier. **Deny/ask**:
+  either way, including the old class coverage through the bare name (an MCP
+  tool named `Grep` under `Read(.env)`) and a regex over either probe.
+  **Allow**: a regex rule matches the qualified probe only when anchored
+  `^mcp__…` (what "Allow always" persists; an allow regex `github` does not start
+  covering `mcp__github__*`), else only the bare probe; the bare fallback applies
+  only to a rule written for the tool itself (spec named after it,
+  `Agent(<tool>)`, a regex) — never a class rule — and **never on the app path**
+  (`CheckExternal` passes `noBareAllow`: an app's call had no bare-name allow
+  before). A tool-specific bare match logs once per (rule, cwd, tools):
+  `rule "t" matched MCP tool "t" by its bare name; write it as "mcp__srv__t"`.
+  The **mode and Bash steps** (plan-mode edit/shell denies, read-only Bash
+  allowlist, acceptEdits, `bashAllowed`'s every-subcommand check) key on the
+  bare name for an MCP tool named like a built-in (`Edit`, `Bash`…): refusing
+  steps always (`denyKind`), allowing steps only where a bare allow applies
+  (`allowKind`, not the app path). An MCP `Bash` call is allowed only by
+  `bashAllowed` on the bare call or a rule for the qualified name
+  (`firstMatchQualified`). An allow regex counts as anchored only when it
+  starts `^mcp__` **and** has no `|`. An **unanchored** bare hook matcher (`show_counter`) still matches
+  the qualified name; an **anchored** one (`^show_counter$`) no longer fires and
+  must be rewritten `mcp__<srv>__show_counter`. Agent lessons keep keying on the
+  bare tool name (their files stay readable; nothing compares them to rules), and
+  the budget/caps key on agent names or non-MCP tools, so they are unchanged.
 - **An output redirection disqualifies a read-only command**
   (`hasWriteRedirect`, checked first in `isReadOnlyCommand`, so it covers step 5
   of `CheckArgs`, `bashAllowed`, `allReadOnly` — plan mode and read-only agents —
@@ -4233,7 +4480,9 @@ broaden to a bare class spec (`Edit`, `Read`, `Write`) so approving the first of
 N file writes covers the rest — the `cwd` field still scopes "Allow in this
 project". `Bash` keeps an **exact-command** match via the regex escape hatch (a
 blanket persisted shell allow is a footgun; use the ephemeral "Allow all Bash
-this session" grant for command bursts instead). The web UI Permissions form
+this session" grant for command bursts instead). Any other tool, MCP tools included,
+persists an exact-probe regex — for an MCP tool under its qualified name
+(`^mcp__<server>__<tool> <args>$`). The web UI Permissions form
 ([web/settings.js](web/settings.js) `renderPermissionsForm`/`renderPermRule`)
 edits the `deny`/`ask`/`allow` tiers + `defaultMode`, preserving `cwd`/`tools`
 on edited rules.

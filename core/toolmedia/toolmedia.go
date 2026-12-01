@@ -9,6 +9,11 @@ import "encoding/json"
 // Key is the result-map key holding the []MediaRef.
 const Key = "media"
 
+// UIKey is the result-map key holding an MCP Apps view reference (the UI a
+// tool call shows in the web UI). It is for the host only: the model layer
+// strips it from what the model receives.
+const UIKey = "ui"
+
 // MediaRef points at one image or audio block a tool returned.
 type MediaRef struct {
 	Kind  string `json:"kind"` // "image" or "audio"

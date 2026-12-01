@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/adk/v2/tool"
 
 	"github.com/blouargant/omnis/core/adk"
@@ -537,4 +538,37 @@ func TestOAuthStoredTokenRefreshedAfterRestart(t *testing.T) {
 // isRealList reports a listing of the server's real tools (no placeholder).
 func isRealList(names []string) bool {
 	return len(names) > 0 && slices.Contains(names, "whoami") && !slices.Contains(names, "connect_srv")
+}
+
+func TestOAuthAppCallsUseTheOwnersSession(t *testing.T) {
+	withApps(t, true)
+	fx := newOAuthFixture(t, "")
+	fx.signIn(t, "alice")
+	fx.signIn(t, "bob")
+	for _, owner := range []string{"alice", "bob"} {
+		if names := toolNames(fx.tools(t, owner)); slices.Contains(names, "app_whoami") {
+			t.Fatalf("%s: app-only tool listed to the model: %v", owner, names)
+		}
+	}
+	for _, owner := range []string{"alice", "bob"} {
+		ctx := ownerCtx(t, owner)
+		res, err := fx.pool.CallAppTool(ctx, "srv", owner, "app_whoami", nil)
+		if err != nil {
+			t.Fatalf("%s: CallAppTool: %v", owner, err)
+		}
+		if tc, ok := res.Content[0].(*mcp.TextContent); !ok || tc.Text != owner {
+			t.Fatalf("%s: app call answered as %#v", owner, res.Content[0])
+		}
+		ui, err := fx.pool.ReadUIResource(ctx, "srv", owner, "ui://srv/who.html")
+		if err != nil {
+			t.Fatalf("%s: ReadUIResource: %v", owner, err)
+		}
+		if ui.HTML != "<p>"+owner+"</p>" {
+			t.Fatalf("%s: resource read as %q", owner, ui.HTML)
+		}
+	}
+	// An owner with no token is refused, never served another owner's session.
+	if _, err := fx.pool.CallAppTool(ownerCtx(t, "carol"), "srv", "carol", "app_whoami", nil); err == nil {
+		t.Fatal("carol's app call ran without a sign-in")
+	}
 }

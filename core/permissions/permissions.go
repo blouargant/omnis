@@ -265,7 +265,15 @@ func parseConfig(data []byte) (*Config, error) {
 
 // matchCtx carries the resolved fields a single Check consults.
 type matchCtx struct {
-	toolName    string
+	toolName string
+	// bareName is the name an MCP tool is called by ("" otherwise), bare the
+	// call as it was matched before MCP tools were evaluated as
+	// mcp__<server>__<tool> (bare name, bare probe, Grep's path), and noBareAllow
+	// refuses the bare fallback in the allow tier (an app's call, which never
+	// had one). See ruleMatchesTier.
+	bareName    string
+	bare        *matchCtx
+	noBareAllow bool
 	probe       string // "toolName <json args>" (legacy regex probe)
 	command     string // Bash command arg
 	filePath    string // file_path arg
@@ -323,16 +331,34 @@ func (c *Config) CheckArgsVerdict(toolName string, args map[string]any, cwd stri
 // CheckArgsVerdictMode is CheckArgsVerdict under an explicit mode (a session's
 // effective mode) instead of the configured defaultMode.
 func (c *Config) CheckArgsVerdictMode(toolName string, args map[string]any, cwd string, mode Mode) Verdict {
+	return c.CheckToolVerdictMode(toolName, "", args, cwd, mode)
+}
+
+// CheckToolVerdictMode is CheckArgsVerdictMode for a tool whose permission name
+// differs from the name it is called by (an MCP tool: name mcp__<server>__<tool>,
+// bareName <tool>). Rules are matched against name; a rule written for the bare
+// name (a spec naming it, or a regex over the bare probe) still matches, with a
+// log line once per rule. bareName "" ⇒ CheckArgsVerdictMode.
+func (c *Config) CheckToolVerdictMode(toolName, bareName string, args map[string]any, cwd string, mode Mode) Verdict {
+	return c.checkToolVerdict(toolName, bareName, false, args, cwd, mode)
+}
+
+// checkToolVerdict is CheckToolVerdictMode; noBareAllow (an app's call) keeps
+// the bare-name fallback out of the allow tier.
+func (c *Config) checkToolVerdict(toolName, bareName string, noBareAllow bool, args map[string]any, cwd string, mode Mode) Verdict {
+	if bareName == toolName {
+		bareName = ""
+	}
 	if toolName == "MultiEdit" {
 		if files, ok := args["files"].([]any); ok && len(files) > 0 {
 			return c.checkMultiEdit(files, args, cwd, mode)
 		}
 	}
-	return c.checkArgsVerdict(toolName, args, cwd, mode)
+	return c.checkArgsVerdict(toolName, bareName, noBareAllow, args, cwd, mode)
 }
 
 func (c *Config) checkMultiEdit(files []any, args map[string]any, cwd string, mode Mode) Verdict {
-	whole := c.checkArgsVerdict("MultiEdit", args, cwd, mode)
+	whole := c.checkArgsVerdict("MultiEdit", "", false, args, cwd, mode)
 	if whole.Decision == DecisionDeny {
 		return whole
 	}
@@ -347,7 +373,7 @@ func (c *Config) checkMultiEdit(files []any, args map[string]any, cwd string, mo
 			continue
 		}
 		one := map[string]any{"file_path": fm["file_path"], "edits": fm["edits"]}
-		v := c.checkArgsVerdict("MultiEdit", one, cwd, mode)
+		v := c.checkArgsVerdict("MultiEdit", "", false, one, cwd, mode)
 		switch v.Decision {
 		case DecisionDeny:
 			return v
@@ -377,7 +403,7 @@ func (c *Config) checkMultiEdit(files []any, args map[string]any, cwd string, mo
 	return whole
 }
 
-func (c *Config) checkArgsVerdict(toolName string, args map[string]any, cwd string, mode Mode) Verdict {
+func (c *Config) checkArgsVerdict(toolName, bareName string, noBareAllow bool, args map[string]any, cwd string, mode Mode) Verdict {
 	ps := &c.Permissions
 	// bash_background and monitor run shell commands exactly like Bash (same
 	// "command" arg), so they are governed by the same Bash(...) allow/ask/deny
@@ -402,6 +428,7 @@ func (c *Config) checkArgsVerdict(toolName string, args map[string]any, cwd stri
 	}
 	ctx := matchCtx{
 		toolName:    toolName,
+		bareName:    bareName,
 		probe:       toolName + " " + flattenArgs(args),
 		command:     stringArg(args, "command"),
 		filePath:    stringArg(args, "file_path"),
@@ -415,9 +442,21 @@ func (c *Config) checkArgsVerdict(toolName string, args map[string]any, cwd stri
 	if ctx.filePath == "" && toolName == "Grep" {
 		ctx.filePath = stringArg(args, "path")
 	}
+	if bareName != "" {
+		if bareName == "bash_background" || bareName == "monitor" {
+			bareName = "Bash"
+		}
+		b := ctx
+		b.toolName, b.bareName = bareName, ""
+		b.probe = bareName + " " + flattenArgs(args)
+		if b.filePath == "" && bareName == "Grep" {
+			b.filePath = stringArg(args, "path")
+		}
+		ctx.bare, ctx.noBareAllow = &b, noBareAllow
+	}
 
 	// 1. Explicit deny always wins.
-	if rl, ok := firstMatch(ps.Deny, ctx); ok {
+	if rl, ok := firstMatch(ps.Deny, ctx, tierDeny); ok {
 		return Verdict{Decision: DecisionDeny, Reason: reasonOr(rl, "denied by rule")}
 	}
 	// 2. bypassPermissions: allow everything else (the hard safety floor in
@@ -425,42 +464,67 @@ func (c *Config) checkArgsVerdict(toolName string, args map[string]any, cwd stri
 	if mode == ModeBypass {
 		return Verdict{Decision: DecisionAllow, Reason: "bypassPermissions mode"}
 	}
+	// The mode-specific and Bash-specific steps key on what the tool IS. An
+	// MCP tool whose bare name is a built-in (Edit, Bash…) was decided by that
+	// name before MCP tools were evaluated as mcp__<server>__<tool>, and must
+	// still be — never more loosely. denyKind drives the steps that refuse;
+	// allowKind those that allow, and is the bare name only where a bare-name
+	// allow applies (an agent's call, not an app's: noBareAllow).
+	denyKind, allowKind := toolName, toolName
+	fp := ctx.filePath
+	if ctx.bare != nil {
+		denyKind, fp = ctx.bare.toolName, ctx.bare.filePath
+		if !noBareAllow {
+			allowKind = denyKind
+		}
+	}
 	// 3. plan mode is authoritative: reads allowed, edits / non-read-only
 	//    shell denied.
 	if mode == ModePlan {
 		switch {
-		case isReadTool(toolName):
-			return Verdict{Decision: DecisionAllow, Reason: "plan mode (read-only)"}
-		case isEditTool(toolName):
+		case isEditTool(denyKind):
 			return Verdict{Decision: DecisionDeny, Reason: "plan mode forbids edits"}
-		case toolName == "Bash" && ctx.command != "" && !allReadOnly(ctx.command):
+		case denyKind == "Bash" && ctx.command != "" && !allReadOnly(ctx.command):
 			return Verdict{Decision: DecisionDeny, Reason: "plan mode forbids non-read-only commands"}
+		case isReadTool(allowKind):
+			return Verdict{Decision: DecisionAllow, Reason: "plan mode (read-only)"}
 		}
 	}
 	// 4. Explicit ask.
-	if rl, ok := firstMatch(ps.Ask, ctx); ok {
+	if rl, ok := firstMatch(ps.Ask, ctx, tierAsk); ok {
 		return Verdict{Decision: DecisionAsk, Reason: reasonOr(rl, defaultAskReason)}
 	}
 	// 5. Built-in read-only Bash commands run without prompting (overridable
 	//    by deny/ask above).
-	if toolName == "Bash" && ctx.command != "" && allReadOnly(ctx.command) {
+	if allowKind == "Bash" && ctx.command != "" && allReadOnly(ctx.command) {
 		return Verdict{Decision: DecisionAllow, Reason: "read-only command"}
 	}
 	// 6. acceptEdits auto-allows edits in the working dir + common fs commands.
 	if mode == ModeAcceptEdits || mode == ModeAuto {
-		if isEditTool(toolName) && underWorkingDir(ctx.filePath, cwd, ps) {
+		if isEditTool(allowKind) && underWorkingDir(fp, cwd, ps) {
 			return Verdict{Decision: DecisionAllow, Reason: "acceptEdits mode"}
 		}
-		if toolName == "Bash" && ctx.command != "" && isCommonFsCommand(ctx.command, cwd, ps) {
+		if allowKind == "Bash" && ctx.command != "" && isCommonFsCommand(ctx.command, cwd, ps) {
 			return Verdict{Decision: DecisionAllow, Reason: "acceptEdits mode"}
 		}
 	}
-	// 7. Explicit allow.
-	if toolName == "Bash" && ctx.command != "" {
-		if bashAllowed(ps.Allow, ctx) {
+	// 7. Explicit allow. A Bash call must have every subcommand covered; for an
+	//    MCP tool named Bash that check runs on the bare call, and only a rule
+	//    written for the qualified name may allow it otherwise.
+	if allowKind == "Bash" && ctx.command != "" {
+		bctx := ctx
+		if ctx.bare != nil {
+			bctx = *ctx.bare
+		}
+		if bashAllowed(ps.Allow, bctx) {
 			return Verdict{Decision: DecisionAllow, Reason: "allowed by rule"}
 		}
-	} else if rl, ok := firstMatch(ps.Allow, ctx); ok {
+		if ctx.bare != nil {
+			if rl, ok := firstMatchQualified(ps.Allow, ctx); ok {
+				return Verdict{Decision: DecisionAllow, Reason: reasonOr(rl, "allowed by rule")}
+			}
+		}
+	} else if rl, ok := firstMatch(ps.Allow, ctx, tierAllow); ok {
 		return Verdict{Decision: DecisionAllow, Reason: reasonOr(rl, "allowed by rule")}
 	}
 	// 8. Mode-based default.
@@ -482,17 +546,90 @@ func reasonOr(r *Rule, fallback string) string {
 // firstMatch returns the first rule in the tier that matches the call. Bash
 // specs match if ANY subcommand matches (so a deny/ask on a compound command
 // fires when any part triggers it).
-func firstMatch(rules []Rule, ctx matchCtx) (*Rule, bool) {
+func firstMatch(rules []Rule, ctx matchCtx, tier ruleTier) (*Rule, bool) {
 	for i := range rules {
-		if ruleMatches(&rules[i], ctx) {
+		if ruleMatchesTier(&rules[i], ctx, tier) {
 			return &rules[i], true
 		}
 	}
 	return nil, false
 }
 
-// ruleMatches reports whether a single rule matches the call.
-func ruleMatches(r *Rule, ctx matchCtx) bool {
+// ruleTier is the tier a rule is matched in: the bare-name transition may
+// tighten (deny, ask) but never widen (allow) what an MCP call matched before.
+type ruleTier int
+
+const (
+	tierDeny ruleTier = iota
+	tierAsk
+	tierAllow
+)
+
+// ruleMatches reports whether a rule matches the call in the deny/ask sense
+// (every fallback applies).
+func ruleMatches(r *Rule, ctx matchCtx) bool { return ruleMatchesTier(r, ctx, tierDeny) }
+
+// ruleMatchesTier reports whether a rule matches the call under the tool's
+// permission name or, for an MCP tool, as the call was matched before (bare
+// name and probe):
+//
+//   - deny / ask: either way — a regex over either probe, and the old class
+//     coverage through the bare name (an MCP tool named Grep under Read(.env));
+//   - allow: a regex rule through the bare probe, and through the qualified
+//     one only when it is anchored on an MCP name ("^mcp__…", what "Allow
+//     always" persists) — so an allow regex "github" does not start covering
+//     mcp__github__*;
+//     and the bare fallback only for a rule written for the tool itself (no
+//     class rule) and never for an app's call (noBareAllow).
+func ruleMatchesTier(r *Rule, ctx matchCtx, tier ruleTier) bool {
+	if !(ctx.bare != nil && tier == tierAllow && unanchoredRegex(r)) && ruleMatchesName(r, ctx) {
+		return true
+	}
+	if ctx.bare == nil {
+		return false
+	}
+	specific := bareFallbackApplies(r, ctx.bareName)
+	if tier == tierAllow && (ctx.noBareAllow || !specific) {
+		return false
+	}
+	if !ruleMatchesName(r, *ctx.bare) {
+		return false
+	}
+	if specific {
+		logBareRule(r, ctx.bareName, ctx.toolName)
+	}
+	return true
+}
+
+// unanchoredRegex reports a regex rule not written for a qualified MCP name:
+// its pattern does not start with "^mcp__", or contains an alternation (fail
+// closed: "^mcp__x__t|github" is not anchored).
+func unanchoredRegex(r *Rule) bool {
+	var pat string
+	switch {
+	case r.re != nil:
+		pat = r.Regex
+	case r.spec != nil && r.spec.IsRegex:
+		pat = r.spec.Arg
+	default:
+		return false
+	}
+	return !strings.HasPrefix(strings.ToLower(pat), "^mcp__") || strings.Contains(pat, "|")
+}
+
+// firstMatchQualified returns the first allow rule matching an MCP call under
+// its qualified name alone (no bare-name fallback, no unanchored regex).
+func firstMatchQualified(rules []Rule, ctx matchCtx) (*Rule, bool) {
+	for i := range rules {
+		r := &rules[i]
+		if !unanchoredRegex(r) && ruleMatchesName(r, ctx) {
+			return r, true
+		}
+	}
+	return nil, false
+}
+
+func ruleMatchesName(r *Rule, ctx matchCtx) bool {
 	if r.CWD != "" && !cwdMatches(r.CWD, ctx.cwd) {
 		return false
 	}
@@ -939,6 +1076,11 @@ type Gate struct {
 	Cleaner  SessionCleaner
 	// Source is the gate's live rule source (cfg.Source).
 	Source Source
+
+	// cfg and cache back CheckExternal: the same rules, mode store and
+	// approval cache as the callback, for a call made with no tool context.
+	cfg   PluginConfig
+	cache *sessionApprovalCache
 }
 
 // NewPluginFromConfig wires the permissions plugin with live-reloadable rules,
@@ -982,11 +1124,19 @@ func NewGate(cfg PluginConfig) (*Gate, error) {
 	}
 
 	cb := func(tc adk.ToolContext, t tool.Tool, args map[string]any) (map[string]any, error) {
+		// name is the tool's permission name (mcp__<server>__<tool> for an MCP
+		// tool, which the model calls by its bare name): rules, the approval
+		// cache, the card, persisted rules and clearances all use it.
+		name := PermissionName(t)
+		bare := ""
+		if n := t.Name(); n != name {
+			bare = n
+		}
 		input := flattenArgs(args)
 		cwd := cfg.CWDFunc(tc)
-		probeKey := t.Name() + "\x00" + input
+		probeKey := name + "\x00" + input
 		sid := cfg.SessionFunc(tc)
-		cleared := cfg.Clearances.Take(sid, tc.InvocationID(), tc.FunctionCallID(), t.Name())
+		cleared := cfg.Clearances.Take(sid, tc.InvocationID(), tc.FunctionCallID(), name)
 
 		snap := cfg.Source.Snapshot()
 		mode := snap.Permissions.DefaultMode
@@ -998,48 +1148,48 @@ func NewGate(cfg PluginConfig) (*Gate, error) {
 		if mode == ModePlan {
 			// Plan mode beats cached grants: a grant made earlier must not
 			// let an edit through once the session switched to plan.
-			v = snap.CheckArgsVerdictMode(t.Name(), args, cwd, mode)
+			v = snap.CheckToolVerdictMode(name, bare, args, cwd, mode)
 			haveVerdict = true
 			if v.Decision == DecisionDeny {
-				logf("DENY sid=%q tool=%s reason=%q", sid, t.Name(), v.Reason)
+				logf("DENY sid=%q tool=%s reason=%q", sid, name, v.Reason)
 				return map[string]any{
-					"output": fmt.Sprintf(DeniedPrefix+" %s: %s", t.Name(), v.Reason),
+					"output": fmt.Sprintf(DeniedPrefix+" %s: %s", name, v.Reason),
 				}, nil
 			}
 		}
 
-		if cache.hasTool(sid, t.Name()) {
-			logf("tool-grant hit sid=%q tool=%s", sid, t.Name())
+		if cache.hasTool(sid, name) {
+			logf("tool-grant hit sid=%q tool=%s", sid, name)
 			return nil, nil
 		}
 		if cache.has(sid, probeKey) {
-			logf("cache hit sid=%q tool=%s", sid, t.Name())
+			logf("cache hit sid=%q tool=%s", sid, name)
 			return nil, nil
 		}
 
 		if !haveVerdict {
-			v = snap.CheckArgsVerdictMode(t.Name(), args, cwd, mode)
+			v = snap.CheckToolVerdictMode(name, bare, args, cwd, mode)
 		}
 		// omnis's MCP sign-in placeholder only opens a sign-in card: allowed
 		// in every mode unless a rule names it.
 		if v.Unmatched && IsSignInPlaceholder(t) {
-			logf("sign-in placeholder ALLOW sid=%q tool=%s", sid, t.Name())
+			logf("sign-in placeholder ALLOW sid=%q tool=%s", sid, name)
 			return nil, nil
 		}
 		decision, reason := v.Decision, v.Reason
 		if decision == DecisionAsk && v.DefaultAsk &&
 			(cleared || (cfg.DefaultAllow != nil && cfg.DefaultAllow(tc, t.Name()))) {
-			logf("default-ask cleared sid=%q tool=%s", sid, t.Name())
+			logf("default-ask cleared sid=%q tool=%s", sid, name)
 			return nil, nil
 		}
 		switch decision {
 		case DecisionDeny:
-			logf("DENY sid=%q tool=%s reason=%q", sid, t.Name(), reason)
+			logf("DENY sid=%q tool=%s reason=%q", sid, name, reason)
 			return map[string]any{
-				"output": fmt.Sprintf(DeniedPrefix+" %s: %s", t.Name(), reason),
+				"output": fmt.Sprintf(DeniedPrefix+" %s: %s", name, reason),
 			}, nil
 		case DecisionAllow:
-			logf("rule ALLOW sid=%q tool=%s reason=%q", sid, t.Name(), reason)
+			logf("rule ALLOW sid=%q tool=%s reason=%q", sid, name, reason)
 			return nil, nil
 		case DecisionAsk:
 			if v.DefaultAsk && mode == ModeAuto && cfg.AutoJudge != nil {
@@ -1049,64 +1199,64 @@ func NewGate(cfg PluginConfig) (*Gate, error) {
 				// judge: the user confirms it (annotations only tighten).
 				if IsDestructive(ann) {
 					if nonInt {
-						logf("auto DENY destructive sid=%q tool=%s", sid, t.Name())
-						return map[string]any{"output": DestructiveDeniedMessage(t.Name())}, nil
+						logf("auto DENY destructive sid=%q tool=%s", sid, name)
+						return map[string]any{"output": DestructiveDeniedMessage(name)}, nil
 					}
 				} else if nonInt || !cfg.Modes.AutoEscalated(sid) {
-					av, jerr := cfg.AutoJudge(tc, t.Name(), args, cwd, reason, ann)
+					av, jerr := cfg.AutoJudge(tc, name, args, cwd, reason, ann)
 					switch {
 					case jerr != nil:
-						logf("auto judge error sid=%q tool=%s: %v", sid, t.Name(), jerr)
+						logf("auto judge error sid=%q tool=%s: %v", sid, name, jerr)
 						if nonInt {
 							return map[string]any{
-								"output": fmt.Sprintf(DeniedPrefix+" %s: auto mode could not judge this call", t.Name()),
+								"output": fmt.Sprintf(DeniedPrefix+" %s: auto mode could not judge this call", name),
 							}, nil
 						}
 					case av.Allow:
 						cfg.Modes.AutoAllowed(sid)
-						logf("auto ALLOW sid=%q tool=%s", sid, t.Name())
+						logf("auto ALLOW sid=%q tool=%s", sid, name)
 						return nil, nil
 					default:
 						cfg.Modes.AutoBlocked(sid)
-						logf("auto BLOCK sid=%q tool=%s reason=%q", sid, t.Name(), av.Reason)
-						return map[string]any{"output": AutoBlockMessage(t.Name(), av.Reason)}, nil
+						logf("auto BLOCK sid=%q tool=%s reason=%q", sid, name, av.Reason)
+						return map[string]any{"output": AutoBlockMessage(name, av.Reason)}, nil
 					}
 				}
 			}
-			logf("ASK sid=%q tool=%s reason=%q", sid, t.Name(), reason)
-			outcome := cfg.Asker.Ask(tc, t.Name(), input, reason)
+			logf("ASK sid=%q tool=%s reason=%q", sid, name, reason)
+			outcome := cfg.Asker.Ask(tc, name, input, reason)
 			cfg.Modes.ResetAuto(sid)
 			switch outcome {
 			case OutcomeDeny:
-				logf("user DENY sid=%q tool=%s", sid, t.Name())
+				logf("user DENY sid=%q tool=%s", sid, name)
 				return map[string]any{
-					"output": fmt.Sprintf("[REJECTED BY USER] %s", t.Name()),
+					"output": fmt.Sprintf("[REJECTED BY USER] %s", name),
 				}, nil
 			case OutcomeAllowOnce:
 				cache.add(sid, probeKey)
-				logf("user ALLOW-ONCE sid=%q tool=%s", sid, t.Name())
+				logf("user ALLOW-ONCE sid=%q tool=%s", sid, name)
 				return nil, nil
 			case OutcomeAllowToolSession:
-				cache.addTool(sid, t.Name())
-				logf("user ALLOW-TOOL-SESSION sid=%q tool=%s", sid, t.Name())
+				cache.addTool(sid, name)
+				logf("user ALLOW-TOOL-SESSION sid=%q tool=%s", sid, name)
 				return nil, nil
 			case OutcomeAllowProject:
-				if err := persistApproval(cfg.UserConfigPath, t.Name(), input, cwd); err != nil {
+				if err := persistApproval(cfg.UserConfigPath, name, input, cwd); err != nil {
 					fmt.Fprintf(os.Stderr, "permissions: persist project rule: %v\n", err)
 				} else if cfg.OnPersist != nil {
 					cfg.OnPersist()
 				}
 				cache.add(sid, probeKey)
-				logf("user ALLOW-PROJECT sid=%q tool=%s cwd=%s", sid, t.Name(), cwd)
+				logf("user ALLOW-PROJECT sid=%q tool=%s cwd=%s", sid, name, cwd)
 				return nil, nil
 			case OutcomeAllowAlways:
-				if err := persistApproval(cfg.UserConfigPath, t.Name(), input, ""); err != nil {
+				if err := persistApproval(cfg.UserConfigPath, name, input, ""); err != nil {
 					fmt.Fprintf(os.Stderr, "permissions: persist global rule: %v\n", err)
 				} else if cfg.OnPersist != nil {
 					cfg.OnPersist()
 				}
 				cache.add(sid, probeKey)
-				logf("user ALLOW-ALWAYS sid=%q tool=%s", sid, t.Name())
+				logf("user ALLOW-ALWAYS sid=%q tool=%s", sid, name)
 				return nil, nil
 			}
 		}
@@ -1120,7 +1270,7 @@ func NewGate(cfg PluginConfig) (*Gate, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Gate{Plugin: p, Callback: callback, Cleaner: cache, Source: cfg.Source}, nil
+	return &Gate{Plugin: p, Callback: callback, Cleaner: cache, Source: cfg.Source, cfg: cfg, cache: cache}, nil
 }
 
 // ReadBypassDisabled reports whether the permissions file at path sets

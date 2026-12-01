@@ -157,6 +157,9 @@ type serverDeps struct {
 	// SuggestFn overrides the suggestion generator (tests). Nil ⇒
 	// Manager.SuggestNextPrompt.
 	SuggestFn suggestFunc
+	// Apps is the MCP Apps state (apps origin, View rate limiter, UI resource
+	// cache). Nil ⇒ newEngine installs a sealed-mode one.
+	Apps *appsHost
 }
 
 // sessionIndex resolves the session search index, nil-safe.
@@ -239,8 +242,13 @@ func (b *agentEventBroadcaster) unsubscribe(ch chan agentBusEvent) {
 
 func newEngine(d serverDeps) *gin.Engine {
 	gin.SetMode(gin.ReleaseMode)
+	if d.Apps == nil {
+		d.Apps = newAppsHost("", "")
+	}
 	r := gin.New()
-	r.Use(gin.Recovery(), requestLogger())
+	// The apps-host middleware runs before everything else, auth included: on
+	// the MCP Apps origin only the sandbox proxy page exists (see mcp_apps.go).
+	r.Use(appsHostMiddleware(d), gin.Recovery(), requestLogger())
 
 	// Propagate server shutdown into every request context so long-lived SSE
 	// handlers terminate promptly when rootCtx is cancelled (e.g. on restart).
@@ -343,6 +351,8 @@ func newEngine(d serverDeps) *gin.Engine {
 	api.GET("/mcp/oauth/callback", append(callbackChain, handleOAuthCallback(d))...)
 	// Client ID Metadata Document (no auth: the authorization server fetches it).
 	base.GET(clientMetadataPath, handleClientMetadata(d))
+	// The MCP Apps sandbox proxy page is served by appsHostMiddleware (apps
+	// host only, root path) — no route here.
 	// ownerGuard is last but one: it needs the identity the chain above
 	// established; recordBrowserOrigin then notes where the caller's browser
 	// reaches omnis (the OAuth redirect base when public_url is unset).
@@ -1097,6 +1107,12 @@ func newEngine(d serverDeps) *gin.Engine {
 	registerMCPRoutes(auth.Group("/mcp"))
 	// Per-user MCP OAuth: list, sign in ahead of time, sign out.
 	auth.GET("/mcp/oauth", handleOAuthList(d))
+	// MCP Apps: the View's routes (mcp_apps.go). Owner-scoped by ownerGuard.
+	auth.GET("/mcp/apps", handleAppsMode(d))
+	auth.GET("/sessions/:id/apps/resource", handleAppResource(d))
+	auth.GET("/sessions/:id/apps/result", handleAppResult(d))
+	auth.POST("/sessions/:id/apps/rpc", handleAppRPC(d))
+	auth.POST("/sessions/:id/apps/context", handleAppContext(d))
 	auth.GET("/mcp/:server/events", handleListServerEvents(d))
 	auth.POST("/mcp/oauth/:server/start", handleOAuthStartAhead(d))
 	auth.DELETE("/mcp/oauth/:server", handleOAuthSignOut(d))

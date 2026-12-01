@@ -1,9 +1,13 @@
 package llm
 
 import (
+	"context"
 	"encoding/base64"
 	"fmt"
+	"iter"
+	"maps"
 
+	"google.golang.org/adk/v2/model"
 	"google.golang.org/genai"
 
 	"github.com/blouargant/omnis/core/toolmedia"
@@ -143,4 +147,84 @@ func toolImageCaption(im plannedImage, fr *genai.FunctionResponse) string {
 // why (the modelImage note).
 func toolImageNoteText(im plannedImage, fr *genai.FunctionResponse) string {
 	return fmt.Sprintf("Image %d returned by %s (call %s): %s", im.Ref.Index, fr.Name, firstNonEmpty(fr.ID, fr.Name), im.Note)
+}
+
+// modelResponse is a function response as the model may see it: without the
+// host-only toolmedia.UIKey (an MCP Apps view reference). The caller's map is
+// never modified.
+func modelResponse(resp map[string]any) map[string]any {
+	if _, ok := resp[toolmedia.UIKey]; !ok {
+		return resp
+	}
+	out := maps.Clone(resp)
+	delete(out, toolmedia.UIKey)
+	return out
+}
+
+// stripHostKeys wraps an adapter that sends function responses as they are
+// (gemini, through ADK's own adapter) so the host-only UIKey never reaches the
+// model. The openai and anthropic adapters render responses through
+// renderFunctionResponse, which drops it already.
+func stripHostKeys(inner model.LLM) model.LLM {
+	if inner == nil {
+		return nil
+	}
+	return &hostKeyStripper{inner: inner}
+}
+
+type hostKeyStripper struct{ inner model.LLM }
+
+func (h *hostKeyStripper) Name() string { return h.inner.Name() }
+
+func (h *hostKeyStripper) GenerateContent(ctx context.Context, req *model.LLMRequest, stream bool) iter.Seq2[*model.LLMResponse, error] {
+	return h.inner.GenerateContent(ctx, withoutHostKeys(req), stream)
+}
+
+// withoutHostKeys returns req, or a shallow copy whose contents carrying a
+// UIKey are copied without it (req itself is left untouched).
+func withoutHostKeys(req *model.LLMRequest) *model.LLMRequest {
+	if req == nil {
+		return nil
+	}
+	var contents []*genai.Content
+	for i, c := range req.Contents {
+		if c == nil || !hasUIKey(c) {
+			continue
+		}
+		if contents == nil {
+			contents = append([]*genai.Content(nil), req.Contents...)
+		}
+		cp := *c
+		cp.Parts = make([]*genai.Part, len(c.Parts))
+		for j, p := range c.Parts {
+			if p != nil && p.FunctionResponse != nil {
+				if _, ok := p.FunctionResponse.Response[toolmedia.UIKey]; ok {
+					pp := *p
+					fr := *p.FunctionResponse
+					fr.Response = modelResponse(fr.Response)
+					pp.FunctionResponse = &fr
+					p = &pp
+				}
+			}
+			cp.Parts[j] = p
+		}
+		contents[i] = &cp
+	}
+	if contents == nil {
+		return req
+	}
+	out := *req
+	out.Contents = contents
+	return &out
+}
+
+func hasUIKey(c *genai.Content) bool {
+	for _, p := range c.Parts {
+		if p != nil && p.FunctionResponse != nil {
+			if _, ok := p.FunctionResponse.Response[toolmedia.UIKey]; ok {
+				return true
+			}
+		}
+	}
+	return false
 }

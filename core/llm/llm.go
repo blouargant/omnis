@@ -121,7 +121,11 @@ func NewWithSelection(ctx context.Context, sel Selection) (model.LLM, error) {
 		if apiKey == "" {
 			return nil, fmt.Errorf("llm: gemini requires GOOGLE_API_KEY or GEMINI_API_KEY")
 		}
-		return gemini.NewModel(ctx, modelName, &genai.ClientConfig{APIKey: apiKey})
+		m, err := gemini.NewModel(ctx, modelName, &genai.ClientConfig{APIKey: apiKey})
+		if err != nil {
+			return nil, err
+		}
+		return stripHostKeys(m), nil
 
 	case "anthropic":
 		if apiKey == "" {

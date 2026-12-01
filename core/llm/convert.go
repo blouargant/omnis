@@ -200,5 +200,5 @@ func renderFunctionResponse(r *genai.FunctionResponse) string {
 			}
 		}
 	}
-	return jsonString(r.Response)
+	return jsonString(modelResponse(r.Response))
 }
