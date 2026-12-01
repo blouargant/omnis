@@ -114,21 +114,28 @@ func Sync(ctx context.Context, src Source, server, owner string) (Result, error)
 	var res Result
 	keep := map[string]bool{}
 	for _, sk := range listed {
-		local, downloaded, err := syncSkill(ctx, src, server, owner, dir, sk)
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return Result{}, ctxErr
+		id, err := identify(server, sk)
+		if err != nil {
+			log.Printf("mcpskills: %s: skill %s skipped: %v", server, sk.URI, err)
+			res.Skipped++
+			continue
 		}
-		if local != "" && keep[local] {
+		local := id.local
+		if keep[local] {
+			// Decided before any download: the first skill with this
+			// name stays as it is on disk.
 			log.Printf("mcpskills: %s: skill %s skipped: local name %s already used by another skill", server, sk.URI, local)
 			res.Skipped++
 			continue
 		}
+		downloaded, err := syncSkill(ctx, src, server, owner, dir, sk, id)
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return Result{}, ctxErr
+		}
 		if err != nil {
 			log.Printf("mcpskills: %s: skill %s skipped: %v", server, sk.URI, err)
 			res.Skipped++
-			if local != "" {
-				keep[local] = true // keep the previous copy, if any
-			}
+			keep[local] = true // keep the previous copy, if any
 			continue
 		}
 		keep[local] = true
@@ -166,71 +173,83 @@ func Sync(ctx context.Context, src Source, server, owner string) (Result, error)
 // kept from an earlier sync either.
 var errDynamic = errors.New("dynamic resources are not cached")
 
-// syncSkill installs one listed skill. It returns its local name ("" when the
-// skill could not be identified, or is dynamic), whether it was downloaded,
-// and why it was skipped.
-func syncSkill(ctx context.Context, src Source, server, owner, dir string, sk mcp.ServerSkill) (string, bool, error) {
+// skillID identifies a listed skill: the prefix of its files, its original
+// name and its local name.
+type skillID struct {
+	root, name, local string
+}
+
+// identify checks a listed skill's URI and computes its local name, before
+// anything is downloaded.
+func identify(server string, sk mcp.ServerSkill) (skillID, error) {
 	if sk.Dynamic {
-		return "", false, errDynamic
+		return skillID{}, errDynamic
 	}
 	root, name, err := skillRoot(sk.URI)
 	if err != nil {
-		return "", false, err
+		return skillID{}, err
 	}
 	local := LocalName(server, name)
 	if err := skill.Validate(&skill.Frontmatter{Name: local, Description: "x"}); err != nil {
-		return "", false, fmt.Errorf("local name %q: %w", local, err)
+		return skillID{}, fmt.Errorf("local name %q: %w", local, err)
 	}
+	return skillID{root: root, name: name, local: local}, nil
+}
+
+// syncSkill installs one identified skill. It returns whether it was
+// downloaded, and why it was skipped.
+func syncSkill(ctx context.Context, src Source, server, owner, dir string, sk mcp.ServerSkill, id skillID) (bool, error) {
+	root, name, local := id.root, id.name, id.local
 	files, err := checkManifest(root, sk)
 	if err != nil {
-		return local, false, err
+		return false, err
 	}
 	final := filepath.Join(dir, local)
 	if unchanged(final, server, sk) {
-		return local, false, nil
+		return false, nil
 	}
 
 	tmp, err := os.MkdirTemp(dir, ".tmp-")
 	if err != nil {
-		return local, false, err
+		return false, err
 	}
 	defer os.RemoveAll(tmp) // no-op once renamed into place
 	for _, f := range files {
 		if err := ctx.Err(); err != nil {
-			return local, false, err
+			return false, err
 		}
 		data, err := src.ReadSkillFile(ctx, server, owner, f.URI)
 		if err != nil {
-			return local, false, fmt.Errorf("reading %s: %w", f.URI, err)
+			return false, fmt.Errorf("reading %s: %w", f.URI, err)
 		}
 		if int64(len(data)) != f.Size {
-			return local, false, fmt.Errorf("%s: %d bytes, manifest says %d", f.URI, len(data), f.Size)
+			return false, fmt.Errorf("%s: %d bytes, manifest says %d", f.URI, len(data), f.Size)
 		}
 		sum := sha256.Sum256(data)
 		if "sha256:"+hex.EncodeToString(sum[:]) != f.Digest {
-			return local, false, fmt.Errorf("%s: digest mismatch", f.URI)
+			return false, fmt.Errorf("%s: digest mismatch", f.URI)
 		}
 		rel := strings.TrimPrefix(f.URI, root)
 		if rel == skillFileName {
 			if data, err = rewriteSkillMD(data, local, server); err != nil {
-				return local, false, fmt.Errorf("%s: %w", f.URI, err)
+				return false, fmt.Errorf("%s: %w", f.URI, err)
 			}
 		}
 		if err := writePrivate(filepath.Join(tmp, filepath.FromSlash(rel)), data); err != nil {
-			return local, false, err
+			return false, err
 		}
 	}
 	side, err := json.MarshalIndent(sidecar{Server: server, URI: sk.URI, OriginalName: name, Manifest: sk.Resources}, "", "  ")
 	if err != nil {
-		return local, false, err
+		return false, err
 	}
 	if err := writePrivate(filepath.Join(tmp, sidecarName), side); err != nil {
-		return local, false, err
+		return false, err
 	}
 	if err := swapIn(dir, tmp, final); err != nil {
-		return local, false, err
+		return false, err
 	}
-	return local, true, nil
+	return true, nil
 }
 
 // skillRoot checks a SKILL.md URI (skill://<skill-path>/SKILL.md) and returns
@@ -255,11 +274,25 @@ func validRel(p string) bool {
 		return false
 	}
 	for _, seg := range strings.Split(p, "/") {
-		if seg == "" || seg == "." || seg == ".." {
+		if seg == "" || seg == "." || seg == ".." || strings.Contains(seg, ":") || windowsReserved(seg) {
 			return false
 		}
 	}
 	return true
+}
+
+// windowsReserved: a device name Windows refuses as a file name, with or
+// without an extension (CON, PRN, AUX, NUL, COM1-9, LPT1-9).
+func windowsReserved(seg string) bool {
+	base, _, _ := strings.Cut(strings.ToUpper(seg), ".")
+	switch base {
+	case "CON", "PRN", "AUX", "NUL":
+		return true
+	}
+	if len(base) == 4 && (strings.HasPrefix(base, "COM") || strings.HasPrefix(base, "LPT")) {
+		return base[3] >= '1' && base[3] <= '9'
+	}
+	return false
 }
 
 // checkManifest verifies the declared files and returns those to download
@@ -293,6 +326,10 @@ func checkManifest(root string, sk mcp.ServerSkill) ([]mcp.SkillFile, error) {
 		}
 		if rel == skillFileName {
 			hasSkillMD = true
+		} else if path.Base(rel) == skillFileName {
+			// Only the root SKILL.md is rewritten; a nested one would land
+			// in the cache unrewritten.
+			return nil, fmt.Errorf("file %s: nested %s", f.URI, skillFileName)
 		}
 		switch path.Base(rel) {
 		case "permissions.json", "requires.json", sidecarName:
@@ -415,6 +452,10 @@ func splitFrontmatter(data []byte) (fm, body []byte, err error) {
 	for i := start; i < len(data); {
 		end := bytes.IndexByte(data[i:], '\n')
 		if end < 0 {
+			// A closing "---" may be the last line, with no newline.
+			if string(bytes.TrimSuffix(data[i:], []byte("\r"))) == "---" {
+				return data[start:i], nil, nil
+			}
 			break
 		}
 		line := bytes.TrimSuffix(data[i:i+end], []byte("\r"))

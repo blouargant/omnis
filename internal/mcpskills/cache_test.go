@@ -432,3 +432,65 @@ func TestSyncSharedDirDoesNotPruneOtherServer(t *testing.T) {
 		t.Fatalf("my-srv = %+v", e)
 	}
 }
+
+// Two nested skills with the same last segment share a local name: the first
+// wins, the second is skipped before any download, and a resync is free.
+func TestSyncDuplicateLocalNameSkippedBeforeDownload(t *testing.T) {
+	setHome(t)
+	f := &fakeSource{}
+	xmd := strings.Replace(skillMD, "name: iaparc", "name: x", 1)
+	f.addSkill("acme/a/x", map[string]string{"SKILL.md": xmd, "doc.md": "first"})
+	f.addSkill("acme/b/x", map[string]string{"SKILL.md": xmd, "doc.md": "second"})
+	res, err := Sync(context.Background(), f, "acme", "")
+	if err != nil || res.Skipped != 1 || res.Downloaded != 1 || len(res.Skills) != 1 {
+		t.Fatalf("res = %+v, err = %v", res, err)
+	}
+	if f.reads != 2 {
+		t.Fatalf("reads = %d, want 2 (first skill only)", f.reads)
+	}
+	if got := readFile(t, filepath.Join(ServerDir("acme"), "acme-x", "doc.md")); got != "first" {
+		t.Fatalf("doc.md = %q", got)
+	}
+	f.reads = 0
+	if _, err := Sync(context.Background(), f, "acme", ""); err != nil {
+		t.Fatal(err)
+	}
+	if f.reads != 0 {
+		t.Fatalf("resync reads = %d", f.reads)
+	}
+}
+
+func TestSyncRefusesUnportablePaths(t *testing.T) {
+	for _, rel := range []string{"a:b.md", "CON", "nul.txt", "sub/Com1.md", "lpt9", "aux.tar.gz", "sub/SKILL.md"} {
+		t.Run(rel, func(t *testing.T) {
+			setHome(t)
+			f := &fakeSource{}
+			f.addSkill("iaparc", map[string]string{"SKILL.md": skillMD, rel: "x"})
+			res, err := Sync(context.Background(), f, "aiforge", "")
+			if err != nil || res.Skipped != 1 || len(res.Skills) != 0 || f.reads != 0 {
+				t.Fatalf("res = %+v, err = %v, reads = %d", res, err, f.reads)
+			}
+		})
+	}
+	// Names merely starting like a reserved one are fine.
+	setHome(t)
+	f := &fakeSource{}
+	f.addSkill("iaparc", map[string]string{"SKILL.md": skillMD, "console.md": "x", "com10.md": "y"})
+	if res, err := Sync(context.Background(), f, "aiforge", ""); err != nil || res.Skipped != 0 {
+		t.Fatalf("res = %+v, err = %v", res, err)
+	}
+}
+
+func TestSyncFrontmatterClosedAtEOF(t *testing.T) {
+	setHome(t)
+	f := &fakeSource{}
+	f.addSkill("iaparc", map[string]string{"SKILL.md": "---\nname: iaparc\ndescription: d\n---"})
+	res, err := Sync(context.Background(), f, "aiforge", "")
+	if err != nil || res.Skipped != 0 || len(res.Skills) != 1 {
+		t.Fatalf("res = %+v, err = %v", res, err)
+	}
+	md := readFile(t, filepath.Join(ServerDir("aiforge"), "aiforge-iaparc", "SKILL.md"))
+	if !strings.Contains(md, "name: aiforge-iaparc") || !strings.HasSuffix(md, "---\n") {
+		t.Fatalf("SKILL.md = %q", md)
+	}
+}
