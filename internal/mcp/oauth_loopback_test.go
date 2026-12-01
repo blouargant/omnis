@@ -172,3 +172,18 @@ func TestLoopbackCloseReleasesFetchers(t *testing.T) {
 		t.Fatal("fetcher still waiting after Close")
 	}
 }
+
+func TestLoopbackFetcherExpires(t *testing.T) {
+	old := loopbackSignInTimeout
+	loopbackSignInTimeout = 50 * time.Millisecond
+	defer func() { loopbackSignInTimeout = old }()
+	lb := NewLoopback(nil, &syncBuf{})
+	defer lb.Close()
+	if _, err := lb.RedirectURI(); err != nil {
+		t.Fatal(err)
+	}
+	_, err := lb.Fetcher("srv")(WithToolCallSignIn(context.Background()), &auth.AuthorizationArgs{URL: authURLWithState("s")})
+	if !errors.Is(err, ErrSignInExpired) {
+		t.Fatalf("err = %v, want ErrSignInExpired", err)
+	}
+}

@@ -13,6 +13,10 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/auth"
 )
 
+// loopbackSignInTimeout is how long a printed sign-in URL stays valid (a
+// variable so tests can shorten it).
+var loopbackSignInTimeout = 10 * time.Minute
+
 // Loopback receives OAuth callbacks on 127.0.0.1 for the CLI and the TUI: one
 // listener, started on first use and kept for the Loopback's life, serves the
 // redirect URI http://127.0.0.1:<port>/callback of every sign-in.
@@ -140,7 +144,11 @@ func (l *Loopback) Fetcher(server string) auth.AuthorizationCodeFetcher {
 		if l.open != nil {
 			_ = l.open(args.URL) // the printed URL is the fallback
 		}
+		timer := time.NewTimer(loopbackSignInTimeout)
+		defer timer.Stop()
 		select {
+		case <-timer.C:
+			return nil, ErrSignInExpired
 		case o := <-ch:
 			return o.res, o.err
 		case <-ctx.Done():

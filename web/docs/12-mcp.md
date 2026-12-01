@@ -95,8 +95,8 @@ open the sign-in page, approve, and the turn resumes by itself. You can also
 sign in ahead of time from the **Connectors** card of the environment panel or
 from Settings -> MCP, and **Sign out** there. A sign-in is only offered during a
 turn you started: a scheduled or background run that needs a login simply
-reports that the server is not connected. A sign-in left unanswered expires
-after 10 minutes.
+reports that the server is not connected. The card waits as long as you like; once you
+open the sign-in page you have 10 minutes to finish it.
 
 **Each user has their own connection.** In a shared deployment one user's token
 is never used for another user's call. Tokens are refreshed automatically and
@@ -122,8 +122,8 @@ identity document, so providers that support it need no registration at all.
 
 There is no web callback in the terminal: omnis listens briefly on
 `127.0.0.1` on a random port, prints the sign-in URL (CLI) and opens your
-browser when it can. Sign-in is available during a turn; the TUI opens the
-browser without printing the URL.
+browser when it can. Sign-in is available during a turn; the TUI shows the URL in the chat
+pane.
 
 ### Provider notes
 

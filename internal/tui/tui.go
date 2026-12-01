@@ -220,6 +220,9 @@ func newChatTextView(changed func()) *tview.TextView {
 
 // Config bundles everything the TUI needs to run.
 type Config struct {
+	// OAuthSink, when non-nil, receives MCP OAuth sign-in lines; Run shows
+	// them in the chat pane.
+	OAuthSink *LineSink
 	// Manager owns the live agent generations. The TUI picks the runner
 	// for a session via Manager.LookupSquad(sessionID, squadName).
 	Manager *toolkitagent.Manager
@@ -704,6 +707,10 @@ func Run(ctx context.Context, cfg Config) error {
 				chat.ScrollToEnd()
 			}
 		})
+	}
+	if cfg.OAuthSink != nil {
+		cfg.OAuthSink.Set(func(line string) { appendChat("[yellow]%s[-]\n", tview.Escape(line)) })
+		defer cfg.OAuthSink.Set(nil)
 	}
 	appendTrace := func(format string, args ...any) {
 		if !appRunning.Load() {

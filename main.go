@@ -255,9 +255,10 @@ func runTUI(ctx context.Context, opts options) error {
 		return err
 	}
 	defer infra.Close()
-	// MCP OAuth sign-ins: the browser is opened; the URL is not printed
-	// because tview owns the terminal.
-	defer cli.InstallOAuth(infra.MCPPool, io.Discard)()
+	// MCP OAuth sign-ins: the browser is opened and the URL is shown in the
+	// chat pane (tview owns the terminal, so nothing goes to stderr).
+	oauthSink := &tui.LineSink{}
+	defer cli.InstallOAuth(infra.MCPPool, oauthSink)()
 	checkPermissionModeFlag(opts, infra.PermModes)
 	if agentOpts.Repo == "" {
 		agentOpts.Repo = infra.Repo
@@ -287,6 +288,7 @@ func runTUI(ctx context.Context, opts options) error {
 
 	leaderCfg := inst.LeaderCfg
 	return tui.Run(ctx, tui.Config{
+		OAuthSink:                         oauthSink,
 		Manager:                           manager,
 		Sessions:                          registry,
 		Bus:                               infra.Bus,

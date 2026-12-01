@@ -2079,7 +2079,7 @@ the surfaces. No `auth` ⇒ byte-identical to before.
 - **CLI/TUI**: [internal/mcp/oauth_loopback.go](internal/mcp/oauth_loopback.go) —
   one listener per `Loopback`, started lazily on `127.0.0.1:<random>`; redirect
   `http://127.0.0.1:<port>/callback`; no CIMD (a DCR registration per run, since
-  the port changes). The URL is printed (CLI, stderr; discarded in the TUI, which
+  the port changes). The URL is printed (CLI: stderr; TUI: a line in the chat pane via `tui.LineSink`, since tview
   owns the terminal) and the browser opened (`xdg-open`/`open`/`rundll32`).
   Installed in [main.go](main.go) for both, closed on exit.
 - **IA Parc facts**: the `url` must be exactly `https://<fqdn>/mcp` (the
