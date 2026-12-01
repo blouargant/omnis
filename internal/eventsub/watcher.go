@@ -142,13 +142,21 @@ func (w *Watcher) Start(ctx context.Context, stores []*Store) {
 			continue
 		}
 		for _, s := range list {
-			switch s.Status {
-			case StatusPaused, StatusUnsupported:
-			case StatusExpired:
+			if s.Owner == "" {
+				s.Owner = st.Owner()
+			} else if s.Owner != st.Owner() {
+				log.Printf("eventsub: skipping subscription %s: owner %q in the store of %q", s.ID, s.Owner, st.Owner())
+				continue
+			}
+			if s.Status == StatusExpired || w.expired(s) {
 				if err := st.Delete(s.ID); err != nil {
 					log.Printf("eventsub: %v", err)
 				}
 				changedOwners = append(changedOwners, st.Owner())
+				continue
+			}
+			switch s.Status {
+			case StatusPaused, StatusUnsupported:
 			default:
 				if w.loops[loopKey(s.Owner, s.ID)] == nil {
 					w.startLoopLocked(s, 0)
@@ -252,42 +260,49 @@ func (w *Watcher) Remove(owner, id string) error {
 // SetPaused pauses (stops polling) or resumes a subscription.
 func (w *Watcher) SetPaused(owner, id string, paused bool) error {
 	w.mu.Lock()
-	err := w.setPausedLocked(owner, id, paused)
+	removed, err := w.setPausedLocked(owner, id, paused)
 	w.mu.Unlock()
-	if err != nil {
-		return err
+	if err == nil || removed {
+		w.changed(owner)
 	}
-	w.changed(owner)
-	return nil
+	return err
 }
 
-func (w *Watcher) setPausedLocked(owner, id string, paused bool) error {
+// setPausedLocked reports whether it removed an expired subscription.
+func (w *Watcher) setPausedLocked(owner, id string, paused bool) (removed bool, err error) {
 	if w.closed {
-		return errClosed
+		return false, errClosed
 	}
 	st := w.storeFor(owner)
 	s, ok, err := st.Get(id)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if !ok {
-		return ErrNotFound
+		return false, ErrNotFound
+	}
+	if w.expired(s) {
+		w.stopLoopLocked(owner, id)
+		if err := st.Delete(id); err != nil {
+			return false, err
+		}
+		return true, ErrNotFound
 	}
 	if paused {
 		w.stopLoopLocked(owner, id)
 		s.Status = StatusPaused
-		return st.Put(s)
+		return false, st.Put(s)
 	}
 	if s.Status != StatusPaused {
-		return nil
+		return false, nil
 	}
 	s.Status = StatusActive
 	s.LastError = ""
 	if err := st.Put(s); err != nil {
-		return err
+		return false, err
 	}
 	w.startLoopLocked(s, 0)
-	return nil
+	return false, nil
 }
 
 // RemoveForSession removes owner's chat subscriptions bound to sessionID.
@@ -414,6 +429,15 @@ func (w *Watcher) sleep(ctx context.Context, l *loop, s Subscription, d time.Dur
 			d = until
 		}
 	}
+	var resume <-chan struct{}
+	if s.Status == StatusNeedsSignIn || s.Status == StatusNeedsInput {
+		resume = l.resume
+	} else {
+		select { // drop a token left by a Resume that raced a successful poll
+		case <-l.resume:
+		default:
+		}
+	}
 	if d == 0 {
 		return ctx.Err() == nil
 	}
@@ -425,7 +449,7 @@ func (w *Watcher) sleep(ctx context.Context, l *loop, s Subscription, d time.Dur
 	case <-ctx.Done():
 		return false
 	case <-timer:
-	case <-l.resume:
+	case <-resume:
 	}
 	return true
 }
@@ -466,6 +490,7 @@ func (w *Watcher) run(ctx context.Context, l *loop, s Subscription, delay time.D
 				if w.loops[l.key] == l {
 					delete(w.loops, l.key)
 				}
+				l.cancel()
 				w.mu.Unlock()
 				return
 			case errors.Is(err, mcp.ErrNeedsSignIn):
@@ -498,7 +523,11 @@ func (w *Watcher) run(ctx context.Context, l *loop, s Subscription, delay time.D
 
 		var wait func()
 		delivered := false
-		if len(matching) > 0 || res.Truncated {
+		missedNote := ""
+		if len(matching) == 0 && res.Truncated && s.Kind == KindStanding {
+			// Nothing to start a session for; record the gap instead.
+			missedNote = fmt.Sprintf("events may have been missed at %s", w.now().Format(time.RFC3339))
+		} else if len(matching) > 0 || res.Truncated {
 			wait, err = w.d.Deliver(ctx, Batch{Sub: s, Events: matching, Truncated: res.Truncated})
 			if ctx.Err() != nil {
 				return
@@ -518,13 +547,14 @@ func (w *Watcher) run(ctx context.Context, l *loop, s Subscription, delay time.D
 		backoff = 0
 		delay = interval(res)
 
-		dirty := s.Status != StatusActive || s.LastError != "" || len(fresh) > 0 || !sameCursor(s.Cursor, res.Cursor)
+		dirty := delivered || missedNote != "" || s.Status != StatusActive || s.LastError != "" ||
+			len(fresh) > 0 || !sameCursor(s.Cursor, res.Cursor)
 		if res.Cursor != nil {
 			s.Cursor = res.Cursor
 		}
 		s.SeenIDs = addSeen(s.SeenIDs, fresh)
 		s.Status = StatusActive
-		s.LastError = ""
+		s.LastError = missedNote
 		if delivered {
 			s.LastEventAt = w.now()
 			if s.Once {

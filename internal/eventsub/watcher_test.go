@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -655,4 +657,190 @@ func TestAddLimitAndErrors(t *testing.T) {
 	if _, err := r.w.Add(s); !errors.Is(err, ErrTooMany) {
 		t.Fatalf("over limit: %v", err)
 	}
+}
+
+func TestEmptyTruncatedBatchChatOnly(t *testing.T) {
+	poll := func(i int, req mcp.PollRequest) (mcp.PollResult, error) {
+		if i == 0 {
+			return mcp.PollResult{Events: []mcp.Event{ev("x1", "workspace", "ready")}, Cursor: strp("c1"), Truncated: true}, nil
+		}
+		return mcp.PollResult{Cursor: req.Cursor}, nil
+	}
+	t.Run("chat", func(t *testing.T) {
+		r := newRig(t, poll, nil)
+		s := baseSub(KindChat)
+		s.Cursor = strp("c0")
+		if _, err := r.w.Add(s); err != nil {
+			t.Fatal(err)
+		}
+		r.p.next(t)
+		waitFor(t, func() bool { return len(r.d.delivered()) == 1 })
+		if b := r.d.delivered()[0]; !b.Truncated || len(b.Events) != 0 {
+			t.Fatalf("batch %+v", b)
+		}
+	})
+	t.Run("standing", func(t *testing.T) {
+		r := newRig(t, poll, nil)
+		s := baseSub(KindStanding)
+		s.Cursor = strp("c0")
+		sub, err := r.w.Add(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.p.next(t)
+		waitFor(t, func() bool { st, _ := r.stored(t, sub.ID); return st.Cursor != nil && *st.Cursor == "c1" })
+		st, _ := r.stored(t, sub.ID)
+		want := "events may have been missed at " + r.clk.Now().Format(time.RFC3339)
+		if st.LastError != want || st.Status != StatusActive {
+			t.Fatalf("stored %q %s, want %q", st.LastError, st.Status, want)
+		}
+		if r.d.calls() != 0 {
+			t.Fatal("empty truncated batch delivered for a standing subscription")
+		}
+	})
+	t.Run("standing_nonempty", func(t *testing.T) {
+		r := newRig(t, func(i int, req mcp.PollRequest) (mcp.PollResult, error) {
+			if i == 0 {
+				return mcp.PollResult{Events: []mcp.Event{ev("e1", "job_run", "failed")}, Cursor: strp("c1"), Truncated: true}, nil
+			}
+			return mcp.PollResult{Cursor: req.Cursor}, nil
+		}, nil)
+		s := baseSub(KindStanding)
+		s.Cursor = strp("c0")
+		if _, err := r.w.Add(s); err != nil {
+			t.Fatal(err)
+		}
+		r.p.next(t)
+		waitFor(t, func() bool { return len(r.d.delivered()) == 1 })
+		if b := r.d.delivered()[0]; !b.Truncated || len(b.Events) != 1 {
+			t.Fatalf("batch %+v", b)
+		}
+	})
+}
+
+func TestStartIgnoresForeignOwner(t *testing.T) {
+	r := newRig(t, func(i int, req mcp.PollRequest) (mcp.PollResult, error) {
+		return mcp.PollResult{Cursor: req.Cursor}, nil
+	}, nil)
+	st := StoreIn(r.root, "alice")
+	// Forge a record naming bob inside alice's file.
+	raw, _ := json.Marshal(fileData{Owner: "alice", Subscriptions: []Subscription{
+		{ID: "b1", Owner: "bob", Server: "srv", Event: "ev", Kind: KindStanding, Cursor: strp("c0"), Status: StatusActive},
+		{ID: "a1", Server: "srv", Event: "ev", Kind: KindStanding, Cursor: strp("c0"), Status: StatusActive},
+	}})
+	if err := os.WriteFile(filepath.Join(r.root, fileName), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	owners := map[string]bool{}
+	pw := &ownerPoller{fakePoller: r.p, seen: func(o string) { mu.Lock(); owners[o] = true; mu.Unlock() }}
+	w := NewWatcher(pw, r.d, r.clk.Now, func(string) string { return r.root })
+	w.after = r.clk.After
+	defer w.Close()
+	w.Start(context.Background(), []*Store{st})
+	r.p.next(t)
+	time.Sleep(20 * time.Millisecond)
+	mu.Lock()
+	defer mu.Unlock()
+	if r.p.count() != 1 || owners["bob"] || !owners["alice"] {
+		t.Fatalf("polls %d owners %v", r.p.count(), owners)
+	}
+}
+
+type ownerPoller struct {
+	*fakePoller
+	seen func(owner string)
+}
+
+func (p *ownerPoller) PollEvents(ctx context.Context, server, owner string, req mcp.PollRequest) (mcp.PollResult, error) {
+	p.seen(owner)
+	return p.fakePoller.PollEvents(ctx, server, owner, req)
+}
+
+func TestExpiredChatRemovedWhateverStatus(t *testing.T) {
+	r := newRig(t, func(i int, req mcp.PollRequest) (mcp.PollResult, error) {
+		return mcp.PollResult{Cursor: req.Cursor}, nil
+	}, nil)
+	st := StoreIn(r.root, "alice")
+	past := r.clk.Now().Add(-time.Hour)
+	for _, x := range []struct {
+		id     string
+		status Status
+	}{{"p", StatusPaused}, {"u", StatusUnsupported}, {"a", StatusActive}} {
+		s := baseSub(KindChat)
+		s.ID, s.Status, s.Cursor, s.ExpiresAt = x.id, x.status, strp("c0"), past
+		if err := st.Put(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.w.Start(context.Background(), []*Store{st})
+	waitFor(t, func() bool { l, _ := st.List(); return len(l) == 0 })
+	if r.p.count() != 0 {
+		t.Fatal("polled an expired subscription")
+	}
+
+	// SetPaused on an expired subscription removes it.
+	s := baseSub(KindChat)
+	s.Cursor = strp("c0")
+	sub, err := r.w.Add(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.p.next(t)
+	if err := r.w.SetPaused("alice", sub.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	r.clk.Advance(8 * 24 * time.Hour)
+	if err := r.w.SetPaused("alice", sub.ID, false); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unpause expired: %v", err)
+	}
+	if _, ok := r.stored(t, sub.ID); ok {
+		t.Fatal("expired subscription kept by SetPaused")
+	}
+}
+
+func TestStaleResumeDoesNotShortenInterval(t *testing.T) {
+	gate := make(chan struct{})
+	r := newRig(t, func(i int, req mcp.PollRequest) (mcp.PollResult, error) {
+		switch i {
+		case 0:
+			return mcp.PollResult{}, mcp.ErrNeedsInput
+		case 1:
+			<-gate
+			return mcp.PollResult{Cursor: strp("c1"), NextPollMs: 30000}, nil
+		}
+		return mcp.PollResult{Cursor: req.Cursor}, nil
+	}, nil)
+	s := baseSub(KindStanding)
+	s.Cursor = strp("c0")
+	sub, _ := r.w.Add(s)
+	r.p.next(t)
+	waitFor(t, func() bool { st, _ := r.stored(t, sub.ID); return st.Status == StatusNeedsInput })
+	r.clk.waitTimers(t, 1)
+	r.clk.Advance(5 * time.Minute)
+	waitFor(t, func() bool { return r.p.count() == 2 }) // poll 1 in flight
+	r.w.Resume("alice", "srv")                          // token buffered during the poll
+	close(gate)
+	r.p.next(t)
+	r.clk.waitTimers(t, 2)
+	time.Sleep(20 * time.Millisecond)
+	if r.p.count() != 2 {
+		t.Fatalf("stale resume token shortened the interval (%d polls)", r.p.count())
+	}
+}
+
+func TestDeliveredBatchPersistsLastEventAtWithSameCursor(t *testing.T) {
+	r := newRig(t, func(i int, req mcp.PollRequest) (mcp.PollResult, error) {
+		if i == 0 {
+			return mcp.PollResult{Cursor: strp("c0"), Truncated: true}, nil
+		}
+		return mcp.PollResult{Cursor: req.Cursor}, nil
+	}, nil)
+	s := baseSub(KindChat)
+	s.Once = false
+	s.Cursor = strp("c0")
+	sub, _ := r.w.Add(s)
+	r.p.next(t)
+	waitFor(t, func() bool { return len(r.d.delivered()) == 1 })
+	waitFor(t, func() bool { st, _ := r.stored(t, sub.ID); return !st.LastEventAt.IsZero() })
 }
