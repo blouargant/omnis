@@ -125,6 +125,24 @@ func newFakeOAuth(t *testing.T, cimd bool) *fakeOAuth {
 			f.mu.Unlock()
 			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "pinged"}}}, nil, nil
 		})
+	// MCP Apps: an app-only tool and a UI resource, both naming the caller.
+	caller := func(extra *mcp.RequestExtra) string {
+		if extra != nil && extra.TokenInfo != nil {
+			return extra.TokenInfo.UserID
+		}
+		return ""
+	}
+	mcp.AddTool(server, &mcp.Tool{Name: "app_whoami", Description: "app only",
+		Meta: mcp.Meta{"ui": map[string]any{"resourceUri": "ui://srv/who.html", "visibility": []any{"app"}}}},
+		func(_ context.Context, req *mcp.CallToolRequest, _ emptyIn) (*mcp.CallToolResult, any, error) {
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: caller(req.Extra)}}}, nil, nil
+		})
+	server.AddResource(&mcp.Resource{URI: "ui://srv/who.html", Name: "who", MIMEType: "text/html;profile=mcp-app"},
+		func(_ context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+			return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{
+				URI: "ui://srv/who.html", MIMEType: "text/html;profile=mcp-app", Text: "<p>" + caller(req.Extra) + "</p>",
+			}}}, nil
+		})
 	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, nil)
 	protected := auth.RequireBearerToken(f.verify, &auth.RequireBearerTokenOptions{
 		ResourceMetadataURL: f.srv.URL + "/.well-known/oauth-protected-resource/mcp",

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -287,11 +288,11 @@ func TestUIResultStoredAndStripped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := UIRef{Server: "app", ResourceURI: showURI, Tool: "show", CallID: "call-7"}
+	want := UIRef{Server: "app", ResourceURI: showURI, Tool: "show", CallID: "call-7", File: "call-7"}
 	if out[UIKey] != want {
 		t.Fatalf("ui = %#v", out[UIKey])
 	}
-	call, err := LoadAppCall("sess-1", "call-7")
+	call, err := LoadAppCall("sess-1", want.File)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -333,7 +334,7 @@ func TestUIResultOverCapStoresTextOnly(t *testing.T) {
 	if st.Size() > AppCallMaxBytes {
 		t.Fatalf("stored %d bytes, cap %d", st.Size(), AppCallMaxBytes)
 	}
-	call, err := LoadAppCall("sess-1", "call-big")
+	call, err := LoadAppCall("sess-1", out[UIKey].(UIRef).File)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -418,12 +419,13 @@ func TestReadUIResource(t *testing.T) {
 }
 
 func TestValidCSPDomain(t *testing.T) {
-	good := []string{"https://example.com", "https://a.b.example.com:8443", "https://*.example.com",
+	good := []string{"https://" + strings.Repeat("a", 63) + ".com", "https://*.a.b", "https://example.com", "https://a.b.example.com:8443", "https://*.example.com",
 		"http://localhost", "http://localhost:3000", "http://127.0.0.1:8080", "https://x"}
 	bad := []string{"", "*", "javascript:x", "http://evil.com", "https://", "https://a.com/path",
 		"https://a.com?x", "'self'", "data:", "https://*", "https://a.*.com", "http://*.localhost",
 		"https://a.com:0", "https://a.com:99999", "https://a b.com", "https://user@a.com", "wss://a.com",
-		"https://a.com;script-src *", "https://-a.com"}
+		"https://a.com;script-src *", "https://-a.com",
+		"https://*.com", "https://*.localhost", "https://" + strings.Repeat("a", 64) + ".com"}
 	for _, d := range good {
 		if !ValidCSPDomain(d) {
 			t.Errorf("ValidCSPDomain(%q) = false", d)
@@ -445,3 +447,75 @@ func TestConfigKeyIncludesApps(t *testing.T) {
 		t.Fatal("apps:false shares the handle of the same server with apps on")
 	}
 }
+
+func TestSameCallIDKeepsBothViews(t *testing.T) {
+	withApps(t, true)
+	ctx := testCtx(t)
+	ctx.callID = "call_0"
+	_, h := appPool(t, newAppServer(t, nil, false), nil)
+	tools, err := h.Toolset.Tools(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var refs []UIRef
+	for _, q := range []string{"a", "b"} {
+		out, err := findTool(t, tools, "show").Run(ctx, map[string]any{"q": q})
+		if err != nil {
+			t.Fatal(err)
+		}
+		refs = append(refs, out[UIKey].(UIRef))
+	}
+	if refs[0].CallID != "call_0" || refs[1].CallID != "call_0" {
+		t.Fatalf("call ids = %q, %q", refs[0].CallID, refs[1].CallID)
+	}
+	if refs[0].File == refs[1].File {
+		t.Fatalf("both calls stored as %q", refs[0].File)
+	}
+	for i, q := range []string{"a", "b"} {
+		call, err := LoadAppCall("sess-1", refs[i].File)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if call.Args["q"] != q {
+			t.Fatalf("file %q holds args %v, want q=%s", refs[i].File, call.Args, q)
+		}
+	}
+	for _, bad := range []string{"", "../x", "a/b", "a\\b", ".", "..", "x.app.json"} {
+		if _, err := LoadAppCall("sess-1", bad); err == nil {
+			t.Errorf("LoadAppCall(%q) accepted", bad)
+		}
+	}
+}
+
+func TestNonUIResourceURILoggedOnce(t *testing.T) {
+	var buf strings.Builder
+	var mu sync.Mutex
+	prevOut, prevFlags := log.Writer(), log.Flags()
+	log.SetOutput(writerFunc(func(p []byte) (int, error) { mu.Lock(); defer mu.Unlock(); return buf.Write(p) }))
+	log.SetFlags(0)
+	t.Cleanup(func() { log.SetOutput(prevOut); log.SetFlags(prevFlags) })
+	tl := &mcp.Tool{Name: "once", Meta: mcp.Meta{"ui": map[string]any{"resourceUri": "https://x/a"}}}
+
+	withApps(t, false)
+	parseToolUI("logsrv", tl)
+	mu.Lock()
+	if buf.Len() != 0 {
+		t.Fatalf("logged with apps off: %q", buf.String())
+	}
+	mu.Unlock()
+
+	withApps(t, true)
+	for range 3 {
+		parseToolUI("logsrv", tl)
+	}
+	parseToolUI("logsrv2", tl)
+	mu.Lock()
+	defer mu.Unlock()
+	if n := strings.Count(buf.String(), "ignoring UI resource"); n != 2 {
+		t.Fatalf("logged %d times, want once per (server, tool): %q", n, buf.String())
+	}
+}
+
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }

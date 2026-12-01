@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -123,8 +124,8 @@ func parseToolUI(server string, t *mcp.Tool) toolUI {
 	if uri, _ := m["resourceUri"].(string); uri != "" {
 		if strings.HasPrefix(uri, "ui://") {
 			out.ResourceURI = uri
-		} else {
-			log.Printf("mcp %s: tool %q: ignoring UI resource %q (not ui://)", server, t.Name, uri)
+		} else if AppsEnabled() {
+			logBadUIOnce(server, t.Name, uri)
 		}
 	}
 	if raw, ok := m["visibility"]; ok {
@@ -139,6 +140,16 @@ func parseToolUI(server string, t *mcp.Tool) toolUI {
 		out.Visibility = vis
 	}
 	return out
+}
+
+// badUILogged remembers the (server, tool) pairs already logged for a
+// non-ui:// resource, so a listing or an AppTool lookup does not log again.
+var badUILogged sync.Map
+
+func logBadUIOnce(server, tool, uri string) {
+	if _, seen := badUILogged.LoadOrStore(server+"\x00"+tool, true); !seen {
+		log.Printf("mcp %s: tool %q: ignoring UI resource %q (not ui://)", server, tool, uri)
+	}
 }
 
 // ---- the per-server registry of listed tools ----
@@ -359,12 +370,16 @@ func ValidCSPDomain(d string) bool {
 	if !secure {
 		return host == "localhost" || host == "127.0.0.1"
 	}
-	host = strings.TrimPrefix(host, "*.")
+	host, wild := strings.CutPrefix(host, "*.")
 	if host == "" {
 		return false
 	}
-	for _, label := range strings.Split(host, ".") {
-		if !cspLabelRE.MatchString(label) {
+	labels := strings.Split(host, ".")
+	if wild && len(labels) < 2 { // *.com, *.localhost: a whole namespace
+		return false
+	}
+	for _, label := range labels {
+		if len(label) > 63 || !cspLabelRE.MatchString(label) {
 			return false
 		}
 	}
@@ -379,10 +394,14 @@ type UIRef struct {
 	ResourceURI string `json:"resource_uri"`
 	Tool        string `json:"tool"`
 	CallID      string `json:"call_id"`
+	// File is the stem of the stored call data (LoadAppCall's key): the
+	// sanitised call id, suffixed -2, -3, … when a server reused the id.
+	File string `json:"file"`
 }
 
 // AppCall is one UI tool call as stored for its view:
-// <MediaDir(session)>/<call id>.app.json.
+// <MediaDir(session)>/<call id>.app.json (<call id>-2.app.json, … when a
+// server reused the id; UIRef.File names it).
 type AppCall struct {
 	Server      string              `json:"server,omitempty"`
 	ResourceURI string              `json:"resource_uri,omitempty"`
@@ -391,22 +410,24 @@ type AppCall struct {
 	Result      *mcp.CallToolResult `json:"result"`
 }
 
-func appCallPath(sessionID, callID string) string {
-	return filepath.Join(MediaDir(sessionID), sanitiseName(callID)+".app.json")
-}
+const appCallExt = ".app.json"
 
-// LoadAppCall reads a stored UI call.
-func LoadAppCall(sessionID, callID string) (*AppCall, error) {
-	if callID == "" {
-		return nil, os.ErrNotExist
+// appCallStemRE is the charset of a stored call's stem (sanitiseName's, plus
+// the -N collision suffix).
+var appCallStemRE = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+
+// LoadAppCall reads a stored UI call by its file stem (UIRef.File).
+func LoadAppCall(sessionID, file string) (*AppCall, error) {
+	if !appCallStemRE.MatchString(file) {
+		return nil, fmt.Errorf("mcp: invalid stored app call name %q", file)
 	}
-	data, err := os.ReadFile(appCallPath(sessionID, callID))
+	data, err := os.ReadFile(filepath.Join(MediaDir(sessionID), file+appCallExt))
 	if err != nil {
 		return nil, err
 	}
 	var c AppCall
 	if err := json.Unmarshal(data, &c); err != nil {
-		return nil, fmt.Errorf("mcp: stored app call %q: %w", callID, err)
+		return nil, fmt.Errorf("mcp: stored app call %q: %w", file, err)
 	}
 	return &c, nil
 }
@@ -434,14 +455,20 @@ func saveAppCall(sessionID, callID, server, tool, uri string, args any, res *mcp
 			err = fmt.Errorf("text content alone is %d bytes", len(data))
 		}
 	}
+	// A new file per call, never replacing one: some backends reuse call
+	// ids (call_0) across turns, and an earlier view must keep its data.
+	var file string
 	if err == nil {
-		err = writeFileAtomic(appCallPath(sessionID, callID), data)
+		dir := MediaDir(sessionID)
+		if err = os.MkdirAll(dir, 0o755); err == nil {
+			file, _, err = writeNewFile(dir, sanitiseName(callID), appCallExt, data)
+		}
 	}
 	if err != nil {
 		log.Printf("mcp %s: tool %q call %s: not storing the view's data: %v", server, tool, callID, err)
 		return UIRef{}, false
 	}
-	return UIRef{Server: server, ResourceURI: uri, Tool: tool, CallID: callID}, true
+	return UIRef{Server: server, ResourceURI: uri, Tool: tool, CallID: callID, File: strings.TrimSuffix(file, appCallExt)}, true
 }
 
 // argsMap returns the call's arguments as a map.
@@ -457,31 +484,4 @@ func argsMap(args any) map[string]any {
 		_ = json.Unmarshal(raw, &out)
 	}
 	return out
-}
-
-// writeFileAtomic writes data to path through a temp file and a rename.
-func writeFileAtomic(path string, data []byte) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(dir, ".app-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	if _, err := f.Write(data); err != nil {
-		f.Close()
-		os.Remove(tmp)
-		return err
-	}
-	if err := f.Close(); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	return nil
 }
