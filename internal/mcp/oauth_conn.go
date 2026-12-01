@@ -1130,6 +1130,12 @@ func (c *connectTool) Declaration() *genai.FunctionDeclaration {
 		},
 	}
 }
+
+// OmnisSignInPlaceholder marks this tool for the permission gate
+// (core/permissions.SignInPlaceholder): it only opens a sign-in card, and a
+// name or argument rule could not tell it from a real tool called connect_x.
+func (c *connectTool) OmnisSignInPlaceholder() bool { return true }
+
 func (c *connectTool) MCPAnnotations() *mcp.ToolAnnotations {
 	return &mcp.ToolAnnotations{ReadOnlyHint: true}
 }

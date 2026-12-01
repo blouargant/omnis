@@ -313,7 +313,8 @@ func newEngine(d serverDeps) *gin.Engine {
 	// MCP OAuth sign-in tab: the start link and the provider's callback are
 	// followed by a browser tab, which cannot send the bearer header. The
 	// single-use pending id / OAuth state is their credential; in cookie mode
-	// the cookie identity must also be the sign-in's owner (checked inside).
+	// the start link also needs the cookie identity of the sign-in's owner
+	// (checked inside).
 	var oauthTabChain []gin.HandlerFunc
 	if d.Cookie != nil {
 		oauthTabChain = []gin.HandlerFunc{cookieIdentityMiddleware(d.Cookie)}
@@ -321,7 +322,15 @@ func newEngine(d serverDeps) *gin.Engine {
 		oauthTabChain = []gin.HandlerFunc{identityMiddleware(d.IdentityHeader, sessions.UserID())}
 	}
 	api.GET("/mcp/oauth/start", append(oauthTabChain, handleOAuthStart(d))...)
-	api.GET("/mcp/oauth/callback", append(oauthTabChain, handleOAuthCallback(d))...)
+	// The callback is the provider's cross-site redirect: a SameSite=Strict
+	// platform cookie is not sent on it, so in cookie mode the identity is
+	// optional there and the state alone authenticates a cookieless request
+	// (a present cookie must still be the sign-in's owner).
+	callbackChain := oauthTabChain
+	if d.Cookie != nil {
+		callbackChain = []gin.HandlerFunc{optionalCookieIdentity(d.Cookie)}
+	}
+	api.GET("/mcp/oauth/callback", append(callbackChain, handleOAuthCallback(d))...)
 	// Client ID Metadata Document (no auth: the authorization server fetches it).
 	base.GET(clientMetadataPath, handleClientMetadata(d))
 	// ownerGuard is last but one: it needs the identity the chain above

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"log"
 	"net/http"
 	"strings"
 	"sync"
@@ -18,6 +19,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/blouargant/omnis/core/events"
+	"github.com/blouargant/omnis/internal/identity"
 	mcpcfg "github.com/blouargant/omnis/internal/mcp"
 )
 
@@ -187,6 +189,23 @@ func handleClientMetadata(d serverDeps) gin.HandlerFunc {
 	}
 }
 
+// optionalCookieIdentity sets the cookie identity when a valid platform
+// cookie is present and passes through otherwise: a missing, rejected or
+// unverifiable cookie counts as absent.
+func optionalCookieIdentity(a *cookieAuth) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if tok := identity.TokenFromRequest(c.Request, a.cfg.Cookies); tok != "" {
+			if id, err := a.validator.Validate(c.Request.Context(), tok); err == nil {
+				if id.Login = identity.NormalizeLogin(id.Login); id.Login != "" {
+					c.Set("identity", id)
+					c.Request = c.Request.WithContext(identity.WithIdentity(c.Request.Context(), id))
+				}
+			}
+		}
+		c.Next()
+	}
+}
+
 // handleOAuthStart consumes a pending sign-in id and redirects to the
 // provider. Unknown, expired, used and other users' ids all get the same page.
 func handleOAuthStart(d serverDeps) gin.HandlerFunc {
@@ -214,8 +233,17 @@ func handleOAuthCallback(d serverDeps) gin.HandlerFunc {
 			oauthPage(c, http.StatusBadRequest, pageInvalid, "")
 			return
 		}
+		// Cookie mode without a (valid) cookie: the state alone authenticates
+		// the callback (see optionalCookieIdentity).
+		ownerKnown := d.Cookie == nil || owner != ""
 		if _, refused := c.GetQuery("error"); refused {
-			server, err := d.SignIns.Decline(state, owner)
+			var server string
+			var err error
+			if ownerKnown {
+				server, err = d.SignIns.Decline(state, owner)
+			} else {
+				server, err = d.SignIns.DeclineAny(state)
+			}
 			if err != nil {
 				oauthPage(c, http.StatusBadRequest, pageInvalid, "")
 				return
@@ -228,7 +256,13 @@ func handleOAuthCallback(d serverDeps) gin.HandlerFunc {
 			oauthPage(c, http.StatusBadRequest, pageInvalid, "")
 			return
 		}
-		server, err := d.SignIns.Complete(state, code, c.Query("iss"), owner)
+		var server string
+		var err error
+		if ownerKnown {
+			server, err = d.SignIns.Complete(state, code, c.Query("iss"), owner)
+		} else {
+			server, owner, err = d.SignIns.CompleteAny(state, code, c.Query("iss"))
+		}
 		if err != nil {
 			oauthPage(c, http.StatusBadRequest, pageInvalid, "")
 			return
@@ -336,19 +370,22 @@ func handleOAuthStartAhead(d serverDeps) gin.HandlerFunc {
 		done := make(chan error, 1)
 		go func() {
 			defer cancel()
-			err := oauthConnect(d.MCPPool, ctx, server, owner)
-			if err == nil {
-				d.MCPPool.InvalidateOwner(server, owner)
-				d.notifyAuthChanged(server, owner, mcpcfg.OAuthConnected)
-			}
-			done <- err
+			// No announcement here: a completed sign-in is announced once by
+			// the callback (afterSignIn); a caller already signed in changed
+			// nothing.
+			done <- oauthConnect(d.MCPPool, ctx, server, owner)
 		}()
 		select {
 		case p := <-paths:
 			c.JSON(http.StatusOK, gin.H{"url": p})
 		case err := <-done:
 			if err != nil {
-				c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+				log.Printf("mcp oauth: sign-in to %s could not start: %s", server, signInErrorSummary(err))
+				msg := "Sign-in could not start for " + server
+				if errors.Is(err, errNoPublicBase) {
+					msg += ": set public_url in server.yaml"
+				}
+				c.JSON(http.StatusBadGateway, gin.H{"error": msg})
 				return
 			}
 			c.JSON(http.StatusOK, gin.H{"state": mcpcfg.OAuthConnected})
@@ -357,6 +394,19 @@ func handleOAuthStartAhead(d serverDeps) gin.HandlerFunc {
 		case <-c.Request.Context().Done():
 		}
 	}
+}
+
+// signInErrorSummary describes a sign-in failure for the server log without
+// its text, which may quote a provider's response body: omnis's own sign-in
+// errors by message, anything else by type only.
+func signInErrorSummary(err error) string {
+	for _, known := range []error{errNoPublicBase, mcpcfg.ErrSignInExpired, mcpcfg.ErrSignInDeclined,
+		mcpcfg.ErrNonInteractive, mcpcfg.ErrSignInOutsideToolCall, context.Canceled, context.DeadlineExceeded} {
+		if errors.Is(err, known) {
+			return known.Error()
+		}
+	}
+	return fmt.Sprintf("%T", err)
 }
 
 // handleOAuthSignOut serves DELETE /api/mcp/oauth/:server.

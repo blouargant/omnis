@@ -40,3 +40,18 @@ func IsDestructive(a *ToolAnnotations) bool {
 func DestructiveDeniedMessage(tool string) string {
 	return fmt.Sprintf(DeniedPrefix+" %s: destructive tool, needs the user's confirmation", tool)
 }
+
+// SignInPlaceholder is implemented by omnis's own MCP sign-in placeholder tool
+// (connect_<server>, internal/mcp). The mark is in code, not in the name: a
+// real MCP tool may be called connect_x too.
+type SignInPlaceholder interface {
+	OmnisSignInPlaceholder() bool
+}
+
+// IsSignInPlaceholder reports whether t is omnis's sign-in placeholder. The
+// gate allows it unless an explicit deny or ask rule matches it: calling it
+// only opens a sign-in card.
+func IsSignInPlaceholder(t tool.Tool) bool {
+	p, ok := t.(SignInPlaceholder)
+	return ok && p.OmnisSignInPlaceholder()
+}

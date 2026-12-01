@@ -542,3 +542,34 @@ func TestDeclineEndsSignIn(t *testing.T) {
 		})
 	}
 }
+
+// CompleteAny / DeclineAny serve a callback that carries no identity: the
+// state alone (256-bit, single use) authenticates it.
+func TestCompleteAndDeclineWithoutOwner(t *testing.T) {
+	s, reg := newTestSignIns()
+	ctx := WithToolCallSignIn(context.Background())
+	out := runFetch(ctx, s.Fetcher("alice", "github", "s1", ""), "st")
+	waitQuestions(t, reg, "s1", 1)
+	server, owner, err := s.CompleteAny("st", "c", "iss")
+	if err != nil || server != "github" || owner != "alice" {
+		t.Fatalf("CompleteAny = %q, %q, %v", server, owner, err)
+	}
+	if o := <-out; o.err != nil || o.res.Code != "c" {
+		t.Fatalf("got %+v", o)
+	}
+	if _, _, err := s.CompleteAny("st", "c", ""); !errors.Is(err, ErrUnknownSignIn) {
+		t.Fatalf("replay: %v", err)
+	}
+
+	out = runFetch(ctx, s.Fetcher("alice", "github", "s2", ""), "st2")
+	waitQuestions(t, reg, "s2", 1)
+	if server, err := s.DeclineAny("st2"); err != nil || server != "github" {
+		t.Fatalf("DeclineAny = %q, %v", server, err)
+	}
+	if o := <-out; !errors.Is(o.err, ErrSignInDeclined) {
+		t.Fatalf("err = %v", o.err)
+	}
+	if _, err := s.DeclineAny("st2"); !errors.Is(err, ErrUnknownSignIn) {
+		t.Fatalf("second DeclineAny: %v", err)
+	}
+}

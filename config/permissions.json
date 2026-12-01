@@ -111,10 +111,6 @@
       "html_to_markdown",
       "calculate",
       "tool_search",
-      {
-        "regex": "^connect_[^\\s{]+ (\\{\"reason\":\"(?:[^\"\\\\]|\\\\.)*\"\\})?$",
-        "reason": "connect_<server> only opens the MCP OAuth sign-in card (its sole argument is an optional reason)"
-      },
       "list_registries",
       "browse_registry",
       "list_installed_skills",

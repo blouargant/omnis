@@ -415,20 +415,32 @@ func (s *SignIns) Start(id, owner string) (string, error) {
 // Complete hands the provider's callback to the waiting fetcher and returns
 // the server name.
 func (s *SignIns) Complete(state, code, iss, owner string) (string, error) {
+	server, _, err := s.complete(state, code, iss, owner, true)
+	return server, err
+}
+
+// CompleteAny is Complete for a callback that carries no identity (the
+// provider's redirect arrived without the platform cookie): the state alone
+// authenticates it. It also returns the sign-in's owner.
+func (s *SignIns) CompleteAny(state, code, iss string) (server, owner string, err error) {
+	return s.complete(state, code, iss, "", false)
+}
+
+func (s *SignIns) complete(state, code, iss, owner string, checkOwner bool) (string, string, error) {
 	s.mu.Lock()
 	p := s.byState[state]
 	if p == nil || p.completed {
 		s.mu.Unlock()
-		return "", ErrUnknownSignIn
+		return "", "", ErrUnknownSignIn
 	}
 	if !s.live(p) {
 		delete(s.byState, state)
 		s.mu.Unlock()
-		return "", ErrSignInExpired
+		return "", "", ErrSignInExpired
 	}
-	if p.owner != owner {
+	if checkOwner && p.owner != owner {
 		s.mu.Unlock()
-		return "", ErrWrongOwner
+		return "", "", ErrWrongOwner
 	}
 	p.completed = true
 	delete(s.byState, state)
@@ -439,7 +451,7 @@ func (s *SignIns) Complete(state, code, iss, owner string) (string, error) {
 	if qid != "" && s.reg != nil {
 		_ = s.reg.Resolve(session, qid, askuser.Answer{Text: "signed in"})
 	}
-	return p.server, nil
+	return p.server, p.owner, nil
 }
 
 // Decline ends the pending sign-in of state as declined (the provider
@@ -447,6 +459,15 @@ func (s *SignIns) Complete(state, code, iss, owner string) (string, error) {
 // name. Single use, owner-checked like Complete; the waiting fetcher returns
 // ErrSignInDeclined.
 func (s *SignIns) Decline(state, owner string) (string, error) {
+	return s.decline(state, owner, true)
+}
+
+// DeclineAny is Decline for a callback that carries no identity.
+func (s *SignIns) DeclineAny(state string) (string, error) {
+	return s.decline(state, "", false)
+}
+
+func (s *SignIns) decline(state, owner string, checkOwner bool) (string, error) {
 	s.mu.Lock()
 	p := s.byState[state]
 	if p == nil || p.completed {
@@ -458,7 +479,7 @@ func (s *SignIns) Decline(state, owner string) (string, error) {
 		s.mu.Unlock()
 		return "", ErrSignInExpired
 	}
-	if p.owner != owner {
+	if checkOwner && p.owner != owner {
 		s.mu.Unlock()
 		return "", ErrWrongOwner
 	}

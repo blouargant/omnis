@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -222,6 +223,50 @@ func TestCallbackRejectsOtherOwner(t *testing.T) {
 	if w := doGet(r, path, nil); w.Code != http.StatusUnauthorized {
 		t.Fatalf("start without the cookie = %d", w.Code)
 	}
+}
+
+// R9: the provider's redirect may arrive without the platform cookie (a
+// SameSite=Strict cookie is not sent on a cross-site redirect). The callback
+// then relies on the state alone; an invalid cookie counts as absent.
+func TestCallbackWithoutCookieUsesState(t *testing.T) {
+	r, d := newCookieOAuthEngine(t)
+	path, out := startPending(t, d.SignIns, "alice", "github", "st-1")
+	if w := doAs(r, "ta", "GET", path); w.Code != http.StatusFound {
+		t.Fatalf("alice start = %d", w.Code)
+	}
+	w := doGet(r, "/api/mcp/oauth/callback?code=c&state=st-1", nil)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Connected to github") {
+		t.Fatalf("cookieless callback = %d %s", w.Code, w.Body)
+	}
+	if o := <-out; o.err != nil || o.res.Code != "c" {
+		t.Fatalf("fetcher got %+v", o)
+	}
+	if w := doGet(r, "/api/mcp/oauth/callback?code=c&state=st-1", nil); w.Code != http.StatusBadRequest {
+		t.Fatalf("cookieless replay = %d", w.Code)
+	}
+
+	// error= path, with a cookie the validator rejects (counts as absent).
+	path, out = startPending(t, d.SignIns, "alice", "github", "st-2")
+	doAs(r, "ta", "GET", path)
+	if w := doAs(r, "bogus", "GET", "/api/mcp/oauth/callback?error=access_denied&state=st-2"); w.Code != http.StatusOK {
+		t.Fatalf("decline with an invalid cookie = %d %s", w.Code, w.Body)
+	}
+	if o := <-out; !errors.Is(o.err, mcpcfg.ErrSignInDeclined) {
+		t.Fatalf("fetcher err = %v", o.err)
+	}
+
+	// error= path with another owner's cookie: the R7 page, still pending.
+	path, out = startPending(t, d.SignIns, "alice", "github", "st-3")
+	doAs(r, "ta", "GET", path)
+	unknown := doAs(r, "tb", "GET", "/api/mcp/oauth/callback?error=access_denied&state=nope")
+	bob := doAs(r, "tb", "GET", "/api/mcp/oauth/callback?error=access_denied&state=st-3")
+	if bob.Code != http.StatusBadRequest || bob.Body.String() != unknown.Body.String() {
+		t.Fatalf("bob decline = %d", bob.Code)
+	}
+	if w := doAs(r, "ta", "GET", "/api/mcp/oauth/callback?code=c&state=st-3"); w.Code != http.StatusOK {
+		t.Fatalf("alice after bob's decline = %d (must still be pending)", w.Code)
+	}
+	<-out
 }
 
 func TestClientMetadataDocument(t *testing.T) {
@@ -468,7 +513,7 @@ func TestStartAheadReturnsStartPath(t *testing.T) {
 		t.Fatalf("already connected = %d %s", w.Code, w.Body)
 	}
 	oauthConnect = func(*mcpcfg.Pool, context.Context, string, string) error {
-		return errors.New("mcp: set public_url in server.yaml")
+		return fmt.Errorf("mcp gh: %w", errNoPublicBase)
 	}
 	w = serve(r, bearer("POST", "/api/mcp/oauth/gh/start", `{}`))
 	if w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), "set public_url") {
@@ -506,18 +551,81 @@ func TestMCPStatusViewOAuth(t *testing.T) {
 	}
 }
 
+// connect_<server> is allowed by the gate through its code marker
+// (core/permissions.IsSignInPlaceholder), never by a name rule: under the
+// shipped rules its call is unmatched (so the gate's placeholder allowance
+// applies), and a real MCP tool named connect_x keeps the default ask.
 func TestConnectToolAllowListed(t *testing.T) {
 	cfg, err := permissions.Load("../config/permissions.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range []map[string]any{nil, {}, {"reason": "list my repos"}} {
-		if dec, _ := cfg.CheckArgs("connect_github", args, "/proj"); dec != permissions.DecisionAllow {
-			t.Errorf("connect_github %v = %v, want allow", args, dec)
+	for _, args := range []map[string]any{nil, {"reason": "list my repos"}} {
+		if v := cfg.CheckArgsVerdict("connect_github", args, "/proj"); !v.Unmatched {
+			t.Errorf("connect_github %v matched a shipped rule: %+v", args, v)
 		}
 	}
-	// A real MCP tool that happens to start with connect_ is not covered.
-	if dec, _ := cfg.CheckArgs("connect_database", map[string]any{"dsn": "postgres://x"}, "/proj"); dec == permissions.DecisionAllow {
-		t.Error("connect_database with other arguments must not be allow-listed")
+	if v := cfg.CheckArgsVerdict("connect_vpn", nil, "/proj"); v.Decision != permissions.DecisionAsk {
+		t.Errorf("connect_vpn = %+v, want the default ask", v)
+	}
+}
+
+// A sign-in started ahead of time announces itself once (one
+// mcp_auth_changed), not once from the callback and again from the connect.
+func TestStartAheadAnnouncesOnce(t *testing.T) {
+	r, d := newOAuthTestEngine(t, nil)
+	acquireOAuth(t, d.MCPPool, "gh", "https://gh.example/mcp")
+	events := d.PushEvents.subscribeAll()
+	defer d.PushEvents.unsubscribeAll(events)
+	prev := oauthConnect
+	oauthConnect = func(p *mcpcfg.Pool, ctx context.Context, server, owner string) error {
+		res, err := d.SignIns.Fetcher(owner, server, "", "")(mcpcfg.WithToolCallSignIn(ctx), &auth.AuthorizationArgs{URL: testAuthorizeURL + "st-o"})
+		if err != nil {
+			return err
+		}
+		// The token exchange stores the owner's token.
+		return mcpcfg.OAuthTokensIn(userRoot(owner)).Save(server, "https://gh.example/mcp", &oauth2.Token{AccessToken: res.Code}, nil)
+	}
+	t.Cleanup(func() { oauthConnect = prev })
+	w := serve(r, bearer("POST", "/api/mcp/oauth/gh/start", `{}`))
+	var body struct{ URL string }
+	_ = json.Unmarshal(w.Body.Bytes(), &body)
+	doGet(r, body.URL, nil)
+	if w := doGet(r, "/api/mcp/oauth/callback?code=c&state=st-o", nil); w.Code != http.StatusOK {
+		t.Fatalf("callback = %d", w.Code)
+	}
+	n := 0
+	timeout := time.After(1500 * time.Millisecond)
+	for done := false; !done; {
+		select {
+		case m := <-events:
+			if m.Event == "mcp_auth_changed" {
+				n++
+				if m.Data["state"] != "connected" {
+					t.Errorf("state = %v", m.Data["state"])
+				}
+			}
+		case <-timeout:
+			done = true
+		}
+	}
+	if n != 1 {
+		t.Fatalf("mcp_auth_changed sent %d times, want 1", n)
+	}
+}
+
+// A failing ahead-of-time sign-in answers a fixed message: the provider's
+// error text stays in the server log.
+func TestStartAheadErrorIsFixed(t *testing.T) {
+	r, d := newOAuthTestEngine(t, nil)
+	acquireOAuth(t, d.MCPPool, "gh", "https://gh.example/mcp")
+	prev := oauthConnect
+	oauthConnect = func(*mcpcfg.Pool, context.Context, string, string) error {
+		return errors.New(`token endpoint said {"error":"invalid_client","access_token":"leak"}`)
+	}
+	t.Cleanup(func() { oauthConnect = prev })
+	w := serve(r, bearer("POST", "/api/mcp/oauth/gh/start", `{}`))
+	if w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), "Sign-in could not start for gh") || strings.Contains(w.Body.String(), "leak") {
+		t.Fatalf("connect error = %d %s", w.Code, w.Body)
 	}
 }

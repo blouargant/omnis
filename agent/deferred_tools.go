@@ -15,6 +15,7 @@ import (
 	"google.golang.org/genai"
 
 	"github.com/blouargant/omnis/core/adk"
+	"github.com/blouargant/omnis/core/permissions"
 	mcpcfg "github.com/blouargant/omnis/internal/mcp"
 )
 
@@ -90,6 +91,12 @@ func (t *deferredTool) MCPAnnotations() *gomcp.ToolAnnotations {
 		return at.MCPAnnotations()
 	}
 	return nil
+}
+
+// OmnisSignInPlaceholder forwards the MCP sign-in placeholder's marker, which
+// the permission gate keys on (core/permissions.IsSignInPlaceholder).
+func (t *deferredTool) OmnisSignInPlaceholder() bool {
+	return permissions.IsSignInPlaceholder(t.inner)
 }
 
 // ProcessRequest always registers the tool for dispatch (so a call by name

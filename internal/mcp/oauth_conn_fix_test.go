@@ -385,3 +385,16 @@ func TestPoolOAuthServersAndState(t *testing.T) {
 		t.Fatalf("plain server state = %q", st)
 	}
 }
+
+// The placeholder carries the sign-in marker the permission gate keys on; a
+// real tool does not, whatever its name.
+func TestConnectToolIsMarkedPlaceholder(t *testing.T) {
+	fx := newOAuthFixture(t, "")
+	pl, ok := runnable(t, fx.tools(t, "alice"), "connect_srv").(interface{ OmnisSignInPlaceholder() bool })
+	if !ok || !pl.OmnisSignInPlaceholder() {
+		t.Fatal("connect_srv carries no sign-in placeholder marker")
+	}
+	if _, ok := any(&mcpTool{name: "connect_vpn"}).(interface{ OmnisSignInPlaceholder() bool }); ok {
+		t.Fatal("a real MCP tool must not carry the marker")
+	}
+}
