@@ -292,7 +292,7 @@ event subscriptions, A2A calls) show the text result only.
   this server's apps in this chat until you reload the page). The buttons work
   half a second after they appear, so a click aimed at the page cannot hit
   them by accident, and hidden characters in the text are shown as codes such
-  as `‮`. One message at a time. The message is sent as
+  as `\u202E`. One message at a time. The message is sent as
   `[App <server>/<tool>] …`; Omnis never treats it as your own words (it is not
   used to save a memory, and in `auto` mode the classifier does not take it as
   your request). If a turn is running, it is added to that turn.
