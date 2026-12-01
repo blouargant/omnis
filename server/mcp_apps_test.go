@@ -44,6 +44,13 @@ func newFakeAppServer(t *testing.T, prefix string) *gomcp.Server {
 		func(context.Context, *gomcp.CallToolRequest, emptyArgs) (*gomcp.CallToolResult, any, error) {
 			return text("refreshed"), nil, nil
 		})
+	// An app-only tool whose call fails at the protocol level (raw handler
+	// error ⇒ a JSON-RPC error, not an isError result).
+	srv.AddTool(&gomcp.Tool{Name: prefix + "boom", InputSchema: json.RawMessage(`{"type":"object"}`),
+		Meta: ui(map[string]any{"visibility": []any{"app"}})},
+		func(context.Context, *gomcp.CallToolRequest) (*gomcp.CallToolResult, error) {
+			return nil, errors.New("backend down token=sk-SECRET-99")
+		})
 	gomcp.AddTool(srv, &gomcp.Tool{Name: prefix + "secret", Meta: ui(map[string]any{"visibility": []any{"model"}})},
 		func(context.Context, *gomcp.CallToolRequest, emptyArgs) (*gomcp.CallToolResult, any, error) {
 			return text("secret"), nil, nil
@@ -332,6 +339,21 @@ func TestAppServerErrorsStayInTheLog(t *testing.T) {
 	out := f.rpc(good, "resources/read", `{"uri":"ui://app/fail.html"}`)
 	if b := mustJSON(t, out); strings.Contains(b, "SECRET") || !strings.Contains(b, "MCP server error") {
 		t.Fatalf("resources/read error leaked or wrong: %s", b)
+	}
+}
+
+func TestAppToolCallServerErrorStaysInTheLog(t *testing.T) {
+	f := newAppsFixture(t, `{"permissions":{"defaultMode":"bypassPermissions"}}`)
+	call := storeCall(t, f.sid, "c1", "app", appShowURI, "show")
+	out := f.rpc(call, "tools/call", `{"name":"boom","arguments":{}}`)
+	b := mustJSON(t, out)
+	if rpcErrCode(out) != -32603 || strings.Contains(b, "SECRET") || !strings.Contains(b, "MCP server error") {
+		t.Fatalf("tools/call failure leaked or wrong: %s", b)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if n := len(f.events); n == 0 || f.events[n-1]["outcome"] != "error" || f.events[n-1]["tool"] != "boom" {
+		t.Fatalf("audit: %v", f.events)
 	}
 }
 
