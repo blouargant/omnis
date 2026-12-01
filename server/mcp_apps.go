@@ -111,6 +111,35 @@ func (h *appsHost) isAppsHost(reqHost string) bool {
 	return h != nil && h.host != "" && normalizeHost(reqHost, h.scheme) == h.host
 }
 
+// isAppsRequest reports whether r is for the apps origin: its Host, the first
+// X-Forwarded-Host value, or the host= of the first Forwarded element. Any one
+// of them matching is enough (fail closed): a reverse proxy that rewrites Host
+// to its upstream name must not open omnis's UI and API on the apps origin.
+func (h *appsHost) isAppsRequest(r *http.Request) bool {
+	if h == nil || h.host == "" {
+		return false
+	}
+	if h.isAppsHost(r.Host) {
+		return true
+	}
+	if xfh := r.Header.Get("X-Forwarded-Host"); xfh != "" {
+		first, _, _ := strings.Cut(xfh, ",")
+		if h.isAppsHost(first) {
+			return true
+		}
+	}
+	if fwd := r.Header.Get("Forwarded"); fwd != "" {
+		first, _, _ := strings.Cut(fwd, ",")
+		for _, pair := range strings.Split(first, ";") {
+			k, v, ok := strings.Cut(strings.TrimSpace(pair), "=")
+			if ok && strings.EqualFold(k, "host") && h.isAppsHost(strings.Trim(v, `"`)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (h *appsHost) mode() string {
 	if h.origin != "" {
 		return "proxy"
@@ -217,13 +246,19 @@ func parseOrigin(s string) (*url.URL, error) {
 	return u, nil
 }
 
+// Deployment requirement (proxy mode): the reverse proxy in front of omnis must
+// preserve the Host of a request for the apps hostname, or set
+// X-Forwarded-Host (or Forwarded host=) to it; otherwise the apps origin is
+// indistinguishable from omnis's. A dedicated apps_addr listener, which serves
+// only the proxy page whatever the Host, is the recommended setup.
+//
 // appsHostMiddleware runs first on every request: on the apps host only the
 // sandbox proxy page (and its script) is served; every other route — the API
 // and the assets included — answers 404, so a View sharing the proxy's origin
 // can never reach omnis. Other hosts pass through. appsHost "" ⇒ no-op.
 func appsHostMiddleware(apps *appsHost, basePath string) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if !apps.isAppsHost(c.Request.Host) {
+		if !apps.isAppsRequest(c.Request) {
 			c.Next()
 			return
 		}
@@ -240,7 +275,7 @@ func appsHostMiddleware(apps *appsHost, basePath string) gin.HandlerFunc {
 // apps host.
 func handleAppsProxy(d serverDeps, file, ctype string) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if !d.Apps.isAppsHost(c.Request.Host) {
+		if !d.Apps.isAppsRequest(c.Request) {
 			c.AbortWithStatus(http.StatusNotFound)
 			return
 		}

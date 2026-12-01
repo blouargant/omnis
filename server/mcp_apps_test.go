@@ -483,6 +483,43 @@ func TestAppsHostServesOnlyProxy(t *testing.T) {
 			t.Fatalf("%s vs host %s: api %d", tc.origin, tc.host, w.Code)
 		}
 	}
+	// A reverse proxy that rewrites Host: the forwarded headers still mark the
+	// request as the apps host (fail closed on any of them).
+	for name, hdr := range map[string][2]string{
+		"x-forwarded-host":       {"X-Forwarded-Host", "apps.example.com:8091"},
+		"x-forwarded-host list":  {"X-Forwarded-Host", "APPS.example.com:8091, omnis.example.com"},
+		"forwarded":              {"Forwarded", "for=1.2.3.4;host=apps.example.com:8091;proto=http"},
+		"forwarded quoted, list": {"Forwarded", `host="apps.example.com:8091", host=omnis.example.com`},
+	} {
+		for _, p := range []string{"/api/health", "/", "/assets/app.js"} {
+			req := httptest.NewRequest(http.MethodGet, p, nil)
+			req.Host = "omnis.example.com"
+			req.Header.Set(hdr[0], hdr[1])
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, req)
+			if w.Code != http.StatusNotFound {
+				t.Fatalf("%s %s: %d", name, p, w.Code)
+			}
+		}
+		req := httptest.NewRequest(http.MethodGet, "/mcp-app-proxy.html", nil)
+		req.Host = "omnis.example.com"
+		req.Header.Set(hdr[0], hdr[1])
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s proxy page: %d", name, w.Code)
+		}
+	}
+	// Forwarded headers naming another host leave omnis reachable.
+	req := httptest.NewRequest(http.MethodGet, "/api/health", nil)
+	req.Host = "omnis.example.com"
+	req.Header.Set("X-Forwarded-Host", "omnis.example.com")
+	req.Header.Set("Forwarded", "host=omnis.example.com")
+	fw := httptest.NewRecorder()
+	h.ServeHTTP(fw, req)
+	if fw.Code != http.StatusOK {
+		t.Fatalf("forwarded omnis host: %d", fw.Code)
+	}
 	// The apps_addr listener serves only the proxy, whatever the Host.
 	ah := appsOnlyHandler(d)
 	for host, want := range map[string]int{"localhost:8091": 200, "127.0.0.1:8091": 200, "omnis.example.com": 200} {
