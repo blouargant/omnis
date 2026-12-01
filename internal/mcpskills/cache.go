@@ -53,12 +53,16 @@ type Source interface {
 
 // Result reports one Sync. Skills are the local names in the cache after the
 // sync; Downloaded counts skills (re)written; Skipped counts listed skills
-// that were not cached this time (dynamic, invalid, or failed verification —
-// a previous copy of a failed one is kept).
+// that were not cached this time (dynamic, a duplicate local name, invalid,
+// or failed verification — a previous copy of a failed one is kept).
+// Unverified is the part of Skipped that could not be verified (bad URI or
+// paths, limits, size or digest mismatch, read error, unparsable SKILL.md):
+// the benign skips (dynamic, duplicate local name) are not counted there.
 type Result struct {
 	Skills     []string
 	Downloaded int
 	Skipped    int
+	Unverified int
 }
 
 // Entry is one cached skill, read from its sidecar.
@@ -118,6 +122,9 @@ func Sync(ctx context.Context, src Source, server, owner string) (Result, error)
 		if err != nil {
 			log.Printf("mcpskills: %s: skill %s skipped: %v", server, sk.URI, err)
 			res.Skipped++
+			if !errors.Is(err, errDynamic) {
+				res.Unverified++
+			}
 			continue
 		}
 		local := id.local
@@ -135,6 +142,7 @@ func Sync(ctx context.Context, src Source, server, owner string) (Result, error)
 		if err != nil {
 			log.Printf("mcpskills: %s: skill %s skipped: %v", server, sk.URI, err)
 			res.Skipped++
+			res.Unverified++
 			keep[local] = true // keep the previous copy, if any
 			continue
 		}

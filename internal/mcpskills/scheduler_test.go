@@ -437,3 +437,81 @@ func TestSchedulerSkipsCollidingServers(t *testing.T) {
 		t.Fatalf("SyncNow(skipped) err = %v", err)
 	}
 }
+
+// A sync that worked but could not verify a skill says so; the cached copy
+// stays; the next clean sync clears the text. Background and manual syncs
+// record it the same way.
+func TestSchedulerReportsUnverifiedSkills(t *testing.T) {
+	setHome(t)
+	src := newCountingSource()
+	src.addSkill("iaparc", map[string]string{"SKILL.md": skillMD, "doc.md": "v1\n"})
+	clk := &fakeClock{t: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)}
+	s, ticks := testScheduler(src, []string{"forge"}, []string{""}, clk)
+	defer s.Close()
+
+	s.Start(context.Background())
+	waitCall(t, src)
+	waitIdle(t, s, "forge")
+	doc := filepath.Join(ServerDir("forge"), "forge-iaparc", "doc.md")
+
+	// Tamper: the manifest announces v2, the server serves other bytes.
+	src.fakeSource.mu.Lock()
+	src.files["skill://iaparc/doc.md"] = []byte("vX\n")
+	for i := range src.skills[0].Resources {
+		if src.skills[0].Resources[i].URI == "skill://iaparc/doc.md" {
+			src.skills[0].Resources[i].Digest = digestOf([]byte("v2\n"))
+		}
+	}
+	src.fakeSource.mu.Unlock()
+
+	const want = "1 skill could not be verified; previous copy kept"
+	clk.add(time.Hour)
+	ticks <- clk.now()
+	waitCall(t, src)
+	waitIdle(t, s, "forge")
+	st := s.Status()
+	if st[0].LastError != want {
+		t.Fatalf("background status = %+v", st[0])
+	}
+	if !st[0].LastSync.Equal(clk.now()) {
+		t.Fatalf("last_sync = %v, want %v (the listing worked)", st[0].LastSync, clk.now())
+	}
+	if got := readFile(t, doc); got != "v1\n" {
+		t.Fatalf("cached file changed: %q", got)
+	}
+
+	// A manual sync records the same.
+	s.mu.Lock()
+	s.state["forge"].lastError = ""
+	s.mu.Unlock()
+	res, err := s.SyncNow(context.Background(), "forge", "")
+	if err != nil || res.Unverified != 1 {
+		t.Fatalf("SyncNow res = %+v, err = %v", res, err)
+	}
+	if st := s.Status(); st[0].LastError != want {
+		t.Fatalf("manual status = %+v", st[0])
+	}
+
+	// Clean again: the text is cleared.
+	src.fakeSource.mu.Lock()
+	src.files["skill://iaparc/doc.md"] = []byte("v2\n")
+	src.fakeSource.mu.Unlock()
+	if _, err := s.SyncNow(context.Background(), "forge", ""); err != nil {
+		t.Fatal(err)
+	}
+	if st := s.Status(); st[0].LastError != "" {
+		t.Fatalf("status after clean sync = %+v", st[0])
+	}
+	if got := readFile(t, doc); got != "v2\n" {
+		t.Fatalf("doc.md = %q", got)
+	}
+}
+
+func TestUnverifiedStatusText(t *testing.T) {
+	if got := unverifiedStatus(1); got != "1 skill could not be verified; previous copy kept" {
+		t.Fatal(got)
+	}
+	if got := unverifiedStatus(3); got != "3 skills could not be verified; previous copy kept" {
+		t.Fatal(got)
+	}
+}

@@ -3,6 +3,7 @@ package mcpskills
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"sort"
 	"sync"
@@ -202,18 +203,18 @@ func (s *Scheduler) attempt(server string) {
 		if s.ctx.Err() != nil {
 			return
 		}
-		_, err := Sync(s.ctx, s.src, server, owner)
+		res, err := Sync(s.ctx, s.src, server, owner)
 		if needsCredential(err) {
 			lastErr = err
 			continue
 		}
-		s.record(server, err)
+		s.record(server, res, err)
 		return
 	}
 	if lastErr == nil {
 		lastErr = errNoOwner
 	}
-	s.record(server, lastErr)
+	s.record(server, Result{}, lastErr)
 }
 
 // errNoOwner: there is no candidate owner yet (cookie mode right after boot).
@@ -244,13 +245,15 @@ func (s *Scheduler) SyncNow(ctx context.Context, server, owner string) (Result, 
 	// users may sync it fine, so the shared state (and the schedule) is left
 	// as it was.
 	if ctx.Err() == nil && !needsCredential(err) {
-		s.record(server, err)
+		s.record(server, res, err)
 	}
 	return res, err
 }
 
-// record stores the outcome of one sync attempt.
-func (s *Scheduler) record(server string, err error) {
+// record stores the outcome of one sync attempt. A successful sync that
+// could not verify some skills still advances last_sync (the listing worked
+// and the rest is current) but shows a fixed status text until a clean sync.
+func (s *Scheduler) record(server string, res Result, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st := s.stateLocked(server)
@@ -264,6 +267,9 @@ func (s *Scheduler) record(server string, err error) {
 	switch {
 	case err == nil:
 		st.lastSync, st.lastError = now, ""
+		if res.Unverified > 0 {
+			st.lastError = unverifiedStatus(res.Unverified)
+		}
 	case errors.Is(err, mcp.ErrSkillsUnsupported):
 		st.unsupported, st.lastError = true, ""
 	default:
@@ -287,6 +293,15 @@ func statusError(err error) string {
 	default:
 		return "Skills sync failed (see the server log)"
 	}
+}
+
+// unverifiedStatus is the fixed text for a sync that kept the previous copy
+// of n skills it could not verify (the causes are logged).
+func unverifiedStatus(n int) string {
+	if n == 1 {
+		return "1 skill could not be verified; previous copy kept"
+	}
+	return fmt.Sprintf("%d skills could not be verified; previous copy kept", n)
 }
 
 // Status reports every configured server, sorted by name. Skills are what

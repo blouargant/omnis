@@ -2334,7 +2334,10 @@ skills). Design:
   `SKILL.md`); each file's length and digest checked against the manifest.
   Download into a `.tmp-*` dir then rename (per-skill atomic swap); a failed
   verification keeps the previous copy. `resources: "dynamic"` skills are skipped
-  (cannot be verified). `permissions.json`, `requires.json` and `.mcp-skill.json`
+  (cannot be verified). `Result.Skipped` counts every skipped skill;
+  `Result.Unverified` only those that failed a check (bad URI or paths, limits,
+  size/digest, read error, unparsable SKILL.md) — a dynamic skill or a
+  duplicate local name is benign and not counted there. `permissions.json`, `requires.json` and `.mcp-skill.json`
   inside a server skill are never downloaded or written. The stored `SKILL.md`
   frontmatter keeps only `name` (= local name), `description` (original, cut,
   + ` (from MCP server <server>)`, ≤ 1024), `license`, `compatibility`,
@@ -2408,10 +2411,16 @@ skills). Design:
   page; the cause is logged): "No user has a credential for this server yet",
   "Sign in to the server to sync its skills", "Answer the server's inputs to sync
   its skills", "The server is not loaded yet", "Skills sync failed (see the
-  server log)"; unsupported is a flag,
-  not an error.
+  server log)"; and, after a sync that **succeeded** but had `Result.Unverified > 0`,
+  "<N> skill(s) could not be verified; previous copy kept" (`unverifiedStatus`;
+  "1 skill" / "N skills") — `last_sync` still advances (the listing worked and
+  the rest is current), the next fully verified sync clears it; background and
+  manual (`SyncNow`) syncs record it alike. Unsupported is a flag, not an
+  error.
 - **`skills` per server** (`mcp_config.json`, `*bool`): absent = auto, `false`
-  = never synced and no cache dir. Settings → MCP → an HTTP server → **Skills**
+  = never synced and no cache dir is created for it (a cache already synced
+  before the switch stays on disk, unused: `mountedSkillServers` skips the
+  server, so nothing mounts it). Settings → MCP → an HTTP server → **Skills**
   select Auto / Off writes `skills: false` or removes the key (the save keeps
   only `false`); below it the server's skills, last sync (tooltip), last error
   and a **Sync** button ([web/mcp-skills.js](web/mcp-skills.js)

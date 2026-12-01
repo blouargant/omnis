@@ -184,7 +184,7 @@ func syncThenBreak(t *testing.T, mutate func(f *fakeSource)) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Skipped != 1 || res.Downloaded != 0 || len(res.Skills) != 1 {
+	if res.Skipped != 1 || res.Unverified != 1 || res.Downloaded != 0 || len(res.Skills) != 1 {
 		t.Fatalf("result = %+v", res)
 	}
 	if got := readFile(t, filepath.Join(ServerDir("aiforge"), "aiforge-iaparc", "doc.md")); got != "v1\n" {
@@ -353,7 +353,7 @@ func TestSyncSkipsDynamic(t *testing.T) {
 	setHome(t)
 	f := &fakeSource{skills: []mcp.ServerSkill{{URI: "skill://dyn/SKILL.md", Dynamic: true}}}
 	res, err := Sync(context.Background(), f, "aiforge", "")
-	if err != nil || res.Skipped != 1 || len(res.Skills) != 0 || f.reads != 0 {
+	if err != nil || res.Skipped != 1 || res.Unverified != 0 || len(res.Skills) != 0 || f.reads != 0 {
 		t.Fatalf("res = %+v, err = %v, reads = %d", res, err, f.reads)
 	}
 }
@@ -442,7 +442,7 @@ func TestSyncDuplicateLocalNameSkippedBeforeDownload(t *testing.T) {
 	f.addSkill("acme/a/x", map[string]string{"SKILL.md": xmd, "doc.md": "first"})
 	f.addSkill("acme/b/x", map[string]string{"SKILL.md": xmd, "doc.md": "second"})
 	res, err := Sync(context.Background(), f, "acme", "")
-	if err != nil || res.Skipped != 1 || res.Downloaded != 1 || len(res.Skills) != 1 {
+	if err != nil || res.Skipped != 1 || res.Unverified != 0 || res.Downloaded != 1 || len(res.Skills) != 1 {
 		t.Fatalf("res = %+v, err = %v", res, err)
 	}
 	if f.reads != 2 {

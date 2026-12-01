@@ -200,7 +200,8 @@ description ends with "(from MCP server <server>)".
 **Checks.** Every file is checked against the size and checksum the server
 announces before it is used. A skill is limited to 512 files and 16 MiB, and
 its files must stay inside the skill's folder. If a check fails, the previous
-copy is kept. Server skills cannot change an agent's permissions: a
+copy is kept and Settings shows "1 skill could not be verified; previous copy
+kept" (or "N skills…") until a sync where every skill passes. Server skills cannot change an agent's permissions: a
 `permissions.json` or `requires.json` in a server skill is ignored, and so are
 frontmatter keys other than name, description, license, compatibility and
 metadata.
@@ -224,7 +225,9 @@ synced as soon as the agents are built.
 **Settings → MCP → a server.** For an HTTP server, the **Skills** block shows
 how many skills the server has, when they were last synced, the last error, and
 the skill names, with a **Sync** button. The **Skills** select is **Auto** (sync
-them) or **Off** (never ask this server for skills; saved as `"skills": false`):
+them) or **Off** (never ask this server for skills; saved as `"skills": false`).
+Off creates no skills folder for the server, but a folder already synced stays
+on disk, unused: no agent gets those skills.
 
 ```json
 { "servers": { "aiforge": { "type": "http", "url": "https://…/mcp", "skills": false } } }

@@ -39,3 +39,8 @@ test("translator is used when given", () => {
   assert.ok(seen.includes("set.mcp.skillsCount.one"));
   assert.ok(seen.includes("set.mcp.skillsSynced"));
 });
+
+test("unverified skills show as an error", () => {
+  assert.equal(skillsStatusLine({ skills: ["a-x"], last_sync: "2026-12-01T11:55:00Z", last_error: "1 skill could not be verified; previous copy kept" }, { now }),
+    "error: 1 skill could not be verified; previous copy kept");
+});
