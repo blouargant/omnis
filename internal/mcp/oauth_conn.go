@@ -151,7 +151,7 @@ func (p *Pool) Connect(ctx context.Context, server, owner string) error {
 	}
 	ctx, end := beginToolCall(ctx)
 	defer end()
-	return list[0].connect(withSignInAttemptIfNone(ctx), owner) // the newest configuration
+	return list[0].connectAhead(withSignInAttemptIfNone(ctx), owner) // the newest configuration
 }
 
 // OAuthServers returns the pooled OAuth servers, one per name (its newest
@@ -425,20 +425,59 @@ func (o *oauthServer) acquire(owner string) (*ownerConn, func(), error) {
 	return oc, release, nil
 }
 
-// newOwnerConnLocked builds owner's connection; o.mu must be held.
+// newOwnerConnLocked builds owner's connection and registers it; o.mu must be
+// held.
 func (o *oauthServer) newOwnerConnLocked(owner string) *ownerConn {
 	if len(o.owners) >= maxOwnerConns {
 		o.evictLocked()
 	}
+	oc := o.buildOwnerConn(owner)
+	o.owners[owner] = oc
+	return oc
+}
+
+// buildOwnerConn builds a connection for owner without registering it.
+func (o *oauthServer) buildOwnerConn(owner string) *ownerConn {
 	a := &ownerAuth{o: o, owner: owner, sem: make(chan struct{}, 1)}
 	a.ts = a.savedSource()
 	client := mcp.NewClient(&mcp.Implementation{Name: "omnis", Version: "dev"}, &mcp.ClientOptions{
 		ToolListChangedHandler: func(context.Context, *mcp.ToolListChangedRequest) { o.invalidate(owner) },
 	})
 	transport := &ownerTransport{o: o, auth: a}
-	oc := &ownerConn{owner: owner, set: newServerToolset(o.srv.Name, client, transport), auth: a}
-	o.owners[owner] = oc
-	return oc
+	return &ownerConn{owner: owner, set: newServerToolset(o.srv.Name, client, transport), auth: a}
+}
+
+// connectAhead signs owner in from the UI (Pool.Connect) on a connection of
+// its own, closed once it ends. Using the owner's shared connection would make
+// an abandoned UI sign-in hold its toolset lock: the agent's next call could
+// then neither use nor replace that connection, and would wait for the UI
+// sign-in to expire instead of raising its own card (SignIns lets a card
+// supersede a sign-in the user never opened).
+func (o *oauthServer) connectAhead(ctx context.Context, owner string) error {
+	if o.pool.oauthEnv() == nil {
+		return errOAuthUnavailable
+	}
+	oc := o.buildOwnerConn(owner)
+	_, err := oc.set.getSession(withSignInAttempt(ctx))
+	if cerr := oc.set.Close(); cerr != nil {
+		log.Printf("mcp %s: closing a sign-in connection: %v", o.srv.Name, cerr)
+	}
+	if err != nil {
+		if e := oc.auth.takeErr(); e != nil {
+			return e
+		}
+		return err
+	}
+	// The owner's shared connection, if idle, was built before this token
+	// existed: let the next call build a fresh one that loads it.
+	o.mu.Lock()
+	stale := o.owners[owner]
+	o.mu.Unlock()
+	if stale != nil {
+		o.dropConn(owner, stale)
+	}
+	o.invalidate(owner)
+	return nil
 }
 
 // evictLocked closes the least recently used idle connection.
@@ -1185,6 +1224,7 @@ func connectToolName(server string) string {
 
 // maxToolNameLen is the longest tool name providers accept.
 const maxToolNameLen = 64
+
 func (c *connectTool) Description() string {
 	return fmt.Sprintf("Sign in to %s to use its tools: %s", c.o.srv.Name, c.o.srv.URL)
 }

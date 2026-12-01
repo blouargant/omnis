@@ -101,7 +101,9 @@ session, a background-task notification, a spawned session's result and an
 inbound A2A call never show one: the tool call fails with "Sign in to
 <server> first", so sign in once (from the Connectors card) and those runs then
 use your token. The card waits as long as you like; once you
-open the sign-in page you have 10 minutes to finish it.
+open the sign-in page you have 10 minutes to finish it. If you click **Connect**
+and never open the page, nothing is blocked: clicking **Connect** again, or an
+agent needing the server, starts a fresh sign-in.
 
 **Each user has their own connection.** In a shared deployment one user's token
 is never used for another user's call. Tokens are refreshed automatically and

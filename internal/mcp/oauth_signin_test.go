@@ -604,8 +604,8 @@ func TestQuestionCallSupersedesUnstartedNotifySignIn(t *testing.T) {
 	nctx := WithSignInNotify(inToolCall(context.Background()), func(p string) { paths <- p })
 	old := runFetch(nctx, s.Fetcher("alice", "github", "", ""), "st-ui")
 	oldID := idFromLink(t, <-paths)
-	if !s.Pending("alice", "github") {
-		t.Fatal("Pending must report the UI sign-in")
+	if s.Pending("alice", "github") {
+		t.Fatal("an unopened UI sign-in must not count as pending")
 	}
 
 	out := runFetch(inToolCall(context.Background()), s.Fetcher("alice", "github", "s1", ""), "st-call")
