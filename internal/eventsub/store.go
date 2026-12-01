@@ -95,7 +95,10 @@ type Store struct {
 
 // StoreIn returns the store of owner rooted at root.
 func StoreIn(root, owner string) *Store {
-	return &Store{path: filepath.Join(root, fileName), owner: owner}
+	if abs, err := filepath.Abs(root); err == nil {
+		root = abs
+	}
+	return &Store{path: filepath.Join(filepath.Clean(root), fileName), owner: owner}
 }
 
 // Owner is the login the store belongs to.
@@ -124,6 +127,9 @@ func (s *Store) read() (fileData, error) {
 	if err != nil {
 		return fileData{}, fmt.Errorf("eventsub: read %s: %w", s.path, err)
 	}
+	if f.Owner != "" && f.Owner != s.owner {
+		return fileData{}, fmt.Errorf("eventsub: %s belongs to %q, not %q", s.path, f.Owner, s.owner)
+	}
 	return f, nil
 }
 
@@ -141,23 +147,30 @@ func (s *Store) write(f fileData) error {
 		return err
 	}
 	name := tmp.Name()
-	if err := tmp.Chmod(0o600); err == nil {
-		_, err = tmp.Write(data)
-		if cerr := tmp.Close(); err == nil {
-			err = cerr
-		}
-	} else {
-		tmp.Close()
+	err = tmp.Chmod(0o600)
+	if err == nil {
+		err = writeTemp(tmp, data)
+	}
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(name, s.path)
 	}
 	if err != nil {
 		os.Remove(name)
 		return err
 	}
-	if err := os.Rename(name, s.path); err != nil {
-		os.Remove(name)
+	return nil
+}
+
+// writeTemp writes and syncs the temp file; a variable so tests can inject a
+// failure.
+var writeTemp = func(f *os.File, data []byte) error {
+	if _, err := f.Write(data); err != nil {
 		return err
 	}
-	return nil
+	return f.Sync()
 }
 
 // List returns every subscription.
@@ -188,6 +201,11 @@ func (s *Store) Put(sub Subscription) error {
 	mu := lockFor(s.path)
 	mu.Lock()
 	defer mu.Unlock()
+	if sub.Owner == "" {
+		sub.Owner = s.owner
+	} else if sub.Owner != s.owner {
+		return fmt.Errorf("eventsub: subscription owner %q does not match store owner %q", sub.Owner, s.owner)
+	}
 	f, err := s.read()
 	if err != nil {
 		return err
@@ -231,23 +249,19 @@ func (s *Store) Delete(id string) error {
 }
 
 // LoadAll returns the stores to watch at boot. Outside cookie mode that is
-// home's own store; in cookie mode every users/*/ file whose recorded owner
+// home's own store for singleOwner (a corrupt file is skipped, logged); in cookie mode every users/*/ file whose recorded owner
 // maps (through segment) to its directory name.
-func LoadAll(home string, cookieMode bool, segment func(login string) string) ([]*Store, error) {
+func LoadAll(home string, cookieMode bool, singleOwner string, segment func(login string) string) ([]*Store, error) {
 	if !cookieMode {
-		p := filepath.Join(home, fileName)
-		b, err := os.ReadFile(p)
-		if errors.Is(err, os.ErrNotExist) {
+		st := StoreIn(home, singleOwner)
+		if _, err := os.Stat(st.path); errors.Is(err, os.ErrNotExist) {
 			return nil, nil
 		}
-		if err != nil {
-			return nil, err
+		if _, err := st.List(); err != nil {
+			log.Printf("eventsub: skipping %s: %v", home, err)
+			return nil, nil
 		}
-		var f fileData
-		if err := json.Unmarshal(b, &f); err != nil {
-			return nil, fmt.Errorf("eventsub: %s: %w", p, err)
-		}
-		return []*Store{StoreIn(home, f.Owner)}, nil
+		return []*Store{st}, nil
 	}
 	dirs, err := os.ReadDir(filepath.Join(home, "users"))
 	if errors.Is(err, os.ErrNotExist) {
