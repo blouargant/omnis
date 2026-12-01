@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -29,28 +31,44 @@ type fakeOAuth struct {
 
 	// cimd makes the AS advertise client_id_metadata_document_supported.
 	cimd bool
+	// prmScopes is the protected resource's scopes_supported.
+	prmScopes []string
+	// requireScope, when set, answers 403 insufficient_scope to a token
+	// without it.
+	requireScope string
+	// pingErr is the outcome of the "pingback" tool's ping: the tool revokes
+	// every token, then pings the client (a server-initiated request the
+	// client answers with a POST).
+	pingErr error
 
 	mu         sync.Mutex
 	registers  int
-	clients    map[string]bool   // registered client ids
-	codes      map[string]fcode  // code → grant
-	tokens     map[string]ftoken // access token → grant
-	refreshes  map[string]string // refresh token → user
-	revoked    bool              // every token is rejected
-	resources  []string          // every resource parameter received
-	clientIDs  []string          // every client_id received at /authorize
-	authHeader []string          // every Authorization header at /mcp
+	clients    map[string]bool     // registered client ids
+	codes      map[string]fcode    // code → grant
+	tokens     map[string]ftoken   // access token → grant
+	refreshes  map[string]frefresh // refresh token → grant
+	allTeams   []string            // every X-Team header received at /mcp
+	resources  []string            // every resource parameter received
+	clientIDs  []string            // every client_id received at /authorize
+	authHeader []string            // every Authorization header at /mcp
 	authorizes int
+	scopes     []string            // every scope parameter received at /authorize
+	teams      map[string][]string // token user → X-Team headers received
 	seq        int
 }
 
 type fcode struct {
-	user, clientID, challenge, redirect string
+	user, clientID, challenge, redirect, scope string
 }
 
 type ftoken struct {
-	user string
-	exp  time.Time
+	user  string
+	exp   time.Time
+	scope string
+}
+
+type frefresh struct {
+	user, clientID, scope string
 }
 
 func newFakeOAuth(t *testing.T, cimd bool) *fakeOAuth {
@@ -60,7 +78,9 @@ func newFakeOAuth(t *testing.T, cimd bool) *fakeOAuth {
 		clients:   map[string]bool{},
 		codes:     map[string]fcode{},
 		tokens:    map[string]ftoken{},
-		refreshes: map[string]string{},
+		refreshes: map[string]frefresh{},
+		teams:     map[string][]string{},
+		prmScopes: []string{"read"},
 	}
 	mux := http.NewServeMux()
 	f.srv = httptest.NewServer(mux)
@@ -70,11 +90,16 @@ func newFakeOAuth(t *testing.T, cimd bool) *fakeOAuth {
 	mux.HandleFunc("/authorize", f.handleAuthorize)
 	mux.HandleFunc("/token", f.handleToken)
 	mux.HandleFunc("/register", f.handleRegister)
-	mux.Handle("/.well-known/oauth-protected-resource/mcp", auth.ProtectedResourceMetadataHandler(&oauthex.ProtectedResourceMetadata{
-		Resource:             f.srv.URL + "/mcp",
-		AuthorizationServers: []string{f.srv.URL},
-		ScopesSupported:      []string{"read"},
-	}))
+	mux.HandleFunc("/.well-known/oauth-protected-resource/mcp", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		scopes := append([]string(nil), f.prmScopes...)
+		f.mu.Unlock()
+		auth.ProtectedResourceMetadataHandler(&oauthex.ProtectedResourceMetadata{
+			Resource:             f.srv.URL + "/mcp",
+			AuthorizationServers: []string{f.srv.URL},
+			ScopesSupported:      scopes,
+		}).ServeHTTP(w, r)
+	})
 
 	server := mcp.NewServer(&mcp.Implementation{Name: "fake", Version: "0"}, nil)
 	mcp.AddTool(server, &mcp.Tool{Name: "whoami", Description: "returns the caller"},
@@ -85,14 +110,38 @@ func newFakeOAuth(t *testing.T, cimd bool) *fakeOAuth {
 			}
 			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: user}}}, nil, nil
 		})
+	mcp.AddTool(server, &mcp.Tool{Name: "pingback", Description: "revokes, then pings the client"},
+		func(ctx context.Context, req *mcp.CallToolRequest, _ emptyIn) (*mcp.CallToolResult, any, error) {
+			f.revoke()
+			pctx, cancel := context.WithTimeout(ctx, time.Second)
+			defer cancel()
+			err := req.Session.Ping(pctx, nil)
+			f.mu.Lock()
+			f.pingErr = err
+			f.mu.Unlock()
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "pinged"}}}, nil, nil
+		})
 	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, nil)
 	protected := auth.RequireBearerToken(f.verify, &auth.RequireBearerTokenOptions{
 		ResourceMetadataURL: f.srv.URL + "/.well-known/oauth-protected-resource/mcp",
 	})(handler)
 	mux.Handle("/mcp", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		f.mu.Lock()
 		f.authHeader = append(f.authHeader, r.Header.Get("Authorization"))
+		tk, valid := f.tokens[tok]
+		f.allTeams = append(f.allTeams, r.Header.Get("X-Team"))
+		if valid {
+			f.teams[tk.user] = append(f.teams[tk.user], r.Header.Get("X-Team"))
+		}
+		need := f.requireScope
 		f.mu.Unlock()
+		if valid && need != "" && !slices.Contains(strings.Fields(tk.scope), need) {
+			w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Bearer error="insufficient_scope", scope=%q, resource_metadata=%q`,
+				need, f.srv.URL+"/.well-known/oauth-protected-resource/mcp"))
+			http.Error(w, "insufficient scope", http.StatusForbidden)
+			return
+		}
 		protected.ServeHTTP(w, r)
 	}))
 	return f
@@ -104,15 +153,30 @@ func (f *fakeOAuth) verify(_ context.Context, token string, _ *http.Request) (*a
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	tk, ok := f.tokens[token]
-	if !ok || f.revoked {
+	if !ok {
 		return nil, auth.ErrInvalidToken
 	}
-	return &auth.TokenInfo{UserID: tk.user, Expiration: tk.exp, Scopes: []string{"read"}}, nil
+	return &auth.TokenInfo{UserID: tk.user, Expiration: tk.exp, Scopes: strings.Fields(tk.scope)}, nil
 }
 
+// forgetClient makes the AS reject a registered client (invalid_client).
+func (f *fakeOAuth) forgetClient(id string) {
+	f.mu.Lock()
+	delete(f.clients, id)
+	f.mu.Unlock()
+}
+
+func (f *fakeOAuth) set(fn func(*fakeOAuth)) {
+	f.mu.Lock()
+	fn(f)
+	f.mu.Unlock()
+}
+
+// revoke invalidates every token issued so far (new sign-ins still work).
 func (f *fakeOAuth) revoke() {
 	f.mu.Lock()
-	f.revoked = true
+	f.tokens = map[string]ftoken{}
+	f.refreshes = map[string]frefresh{}
 	f.mu.Unlock()
 }
 
@@ -166,9 +230,10 @@ func (f *fakeOAuth) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 	f.authorizes++
 	f.resources = append(f.resources, q.Get("resource"))
 	f.clientIDs = append(f.clientIDs, q.Get("client_id"))
+	f.scopes = append(f.scopes, q.Get("scope"))
 	f.seq++
 	code := fmt.Sprintf("code-%d", f.seq)
-	f.codes[code] = fcode{user: q.Get("test_user"), clientID: q.Get("client_id"), challenge: q.Get("code_challenge"), redirect: q.Get("redirect_uri")}
+	f.codes[code] = fcode{user: q.Get("test_user"), clientID: q.Get("client_id"), challenge: q.Get("code_challenge"), redirect: q.Get("redirect_uri"), scope: q.Get("scope")}
 	loc, _ := url.Parse(q.Get("redirect_uri"))
 	lq := loc.Query()
 	lq.Set("code", code)
@@ -192,7 +257,15 @@ func (f *fakeOAuth) handleToken(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		_ = json.NewEncoder(w).Encode(map[string]string{"error": code})
 	}
-	var user string
+	cid := r.Form.Get("client_id")
+	if u, _, ok := r.BasicAuth(); ok {
+		cid, _ = url.QueryUnescape(u)
+	}
+	if !f.clients[cid] && !strings.HasPrefix(cid, "https://") {
+		tokErr("invalid_client")
+		return
+	}
+	var user, scope string
 	switch r.Form.Get("grant_type") {
 	case "authorization_code":
 		c, ok := f.codes[r.Form.Get("code")]
@@ -206,22 +279,18 @@ func (f *fakeOAuth) handleToken(w http.ResponseWriter, r *http.Request) {
 			tokErr("invalid_grant")
 			return
 		}
-		cid := r.Form.Get("client_id")
-		if u, _, ok := r.BasicAuth(); ok {
-			cid, _ = url.QueryUnescape(u)
-		}
 		if cid != c.clientID {
 			tokErr("invalid_client")
 			return
 		}
-		user = c.user
+		user, scope = c.user, c.scope
 	case "refresh_token":
-		u, ok := f.refreshes[r.Form.Get("refresh_token")]
-		if !ok || f.revoked {
+		g, ok := f.refreshes[r.Form.Get("refresh_token")]
+		if !ok {
 			tokErr("invalid_grant")
 			return
 		}
-		user = u
+		user, scope = g.user, g.scope
 	default:
 		tokErr("unsupported_grant_type")
 		return
@@ -229,14 +298,15 @@ func (f *fakeOAuth) handleToken(w http.ResponseWriter, r *http.Request) {
 	f.seq++
 	at := fmt.Sprintf("at-%s-%d", user, f.seq)
 	rt := fmt.Sprintf("rt-%s-%d", user, f.seq)
-	f.tokens[at] = ftoken{user: user, exp: time.Now().Add(time.Hour)}
-	f.refreshes[rt] = user
+	f.tokens[at] = ftoken{user: user, exp: time.Now().Add(time.Hour), scope: scope}
+	f.refreshes[rt] = frefresh{user: user, clientID: cid, scope: scope}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"access_token":  at,
 		"token_type":    "Bearer",
 		"refresh_token": rt,
 		"expires_in":    3600,
+		"scope":         scope,
 	})
 }
 

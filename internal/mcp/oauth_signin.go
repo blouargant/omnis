@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/url"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/blouargant/omnis/internal/askuser"
@@ -63,14 +64,30 @@ func declinedError(server string) error {
 type toolCallSignInKey struct{}
 type signInNotifyKey struct{}
 
+// toolCallScope is the permission to ask for a sign-in. It is a pointer with a
+// live flag rather than a plain marker because go-sdk keeps the values of the
+// context a session was opened with for the session's whole life (its
+// background requests and its replies to the server): ending the scope when
+// the call returns keeps those from ever raising a card.
+type toolCallScope struct{ live atomic.Bool }
+
 // WithToolCallSignIn marks ctx as a tool call, where a sign-in may be asked.
+// The mark never expires; code that owns the call's end uses beginToolCall.
 func WithToolCallSignIn(ctx context.Context) context.Context {
-	return context.WithValue(ctx, toolCallSignInKey{}, true)
+	ctx, _ = beginToolCall(ctx)
+	return ctx
+}
+
+// beginToolCall marks ctx as a tool call until end is called.
+func beginToolCall(ctx context.Context) (context.Context, func()) {
+	s := &toolCallScope{}
+	s.live.Store(true)
+	return context.WithValue(ctx, toolCallSignInKey{}, s), func() { s.live.Store(false) }
 }
 
 func toolCallSignIn(ctx context.Context) bool {
-	v, _ := ctx.Value(toolCallSignInKey{}).(bool)
-	return v
+	s, _ := ctx.Value(toolCallSignInKey{}).(*toolCallScope)
+	return s != nil && s.live.Load()
 }
 
 // WithSignInNotify makes the server fetcher hand the start path to notify

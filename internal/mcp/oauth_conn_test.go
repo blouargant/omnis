@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -27,12 +28,28 @@ type oauthFixture struct {
 	signIns *SignIns
 	reg     *askuser.Registry
 	home    string
+	srv     Server
+	inputs  []Input
+}
+
+type fixtureOpts struct {
+	cimd      string
+	oauth     *OAuthConfig
+	headers   map[string]string
+	inputs    []Input
+	resolver  bool // the pool gets an InputResolver on the fixture's registry
+	prmScopes []string
+	setPRM    bool // use prmScopes (even nil) instead of the default
 }
 
 // newOAuthFixture mounts one oauth server "srv" backed by a fake AS + MCP
 // server. Session "sess-<owner>" belongs to owner; each owner's state lives
 // under <home>/users/<owner>.
 func newOAuthFixture(t *testing.T, cimdURL string) *oauthFixture {
+	return newOAuthFixtureWith(t, fixtureOpts{cimd: cimdURL})
+}
+
+func newOAuthFixtureWith(t *testing.T, o fixtureOpts) *oauthFixture {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("OMNIS_HOME", home)
@@ -42,21 +59,47 @@ func newOAuthFixture(t *testing.T, cimdURL string) *oauthFixture {
 		SetOwnerResolver(nil)
 		SetOAuthRootResolver(nil)
 	})
-	f := newFakeOAuth(t, cimdURL != "")
+	f := newFakeOAuth(t, o.cimd != "")
+	if o.setPRM {
+		f.set(func(f *fakeOAuth) { f.prmScopes = o.prmScopes })
+	}
 	reg := askuser.NewRegistry()
 	s := NewSignIns(reg)
-	pool := NewPool(nil)
-	pool.SetOAuth(&OAuthEnv{
-		Fetcher:           s.Fetcher,
-		RedirectURI:       func(string) (string, error) { return "http://127.0.0.1:1/api/mcp/oauth/callback", nil },
-		ClientMetadataURL: func(string) string { return cimdURL },
-	})
-	h, err := pool.Acquire(Server{Name: "srv", Type: "http", URL: f.url(), Auth: "oauth"}, nil)
+	var resolver *InputResolver
+	if o.resolver {
+		resolver = NewInputResolver(reg)
+	}
+	pool := NewPool(resolver)
+	pool.SetOAuth(testEnv(s, o.cimd))
+	srv := Server{Name: "srv", Type: "http", URL: f.url(), Auth: "oauth", OAuth: o.oauth, Headers: o.headers}
+	h, err := pool.Acquire(srv, o.inputs)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = h.Toolset.(*CachedToolset).Close() })
-	return &oauthFixture{f: f, pool: pool, h: h, signIns: s, reg: reg, home: home}
+	return &oauthFixture{f: f, pool: pool, h: h, signIns: s, reg: reg, home: home, srv: srv, inputs: o.inputs}
+}
+
+func testEnv(s *SignIns, cimd string) *OAuthEnv {
+	return &OAuthEnv{
+		Fetcher:           s.Fetcher,
+		RedirectURI:       func(string) (string, error) { return "http://127.0.0.1:1/api/mcp/oauth/callback", nil },
+		ClientMetadataURL: func(string) string { return cimd },
+	}
+}
+
+// secondPool mounts the fixture's server in another pool sharing the
+// fixture's sign-ins (a second generation, or a restart).
+func (fx *oauthFixture) secondPool(t *testing.T) *Handle {
+	t.Helper()
+	pool := NewPool(nil)
+	pool.SetOAuth(testEnv(fx.signIns, ""))
+	h, err := pool.Acquire(fx.srv, fx.inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = h.Cached.Close() })
+	return h
 }
 
 func ownerCtx(t *testing.T, owner string) ctxOnly {
@@ -184,7 +227,7 @@ func TestOAuthSignInThenRealTools(t *testing.T) {
 		t.Fatalf("token file: %v %v", info, err)
 	}
 	list := fx.tools(t, "alice")
-	if got := toolNames(list); len(got) != 1 || got[0] != "whoami" {
+	if got := toolNames(list); !isRealList(got) {
 		t.Fatalf("tools = %v, want [whoami]", got)
 	}
 	out, err := runnable(t, list, "whoami").Run(ownerCtx(t, "alice"), map[string]any{})
@@ -243,7 +286,7 @@ func TestOAuthOwnersNeverShareSession(t *testing.T) {
 func TestRevokedTokenDuringListingFallsBackToPlaceholder(t *testing.T) {
 	fx := newOAuthFixture(t, "")
 	fx.signIn(t, "alice")
-	if got := toolNames(fx.tools(t, "alice")); len(got) != 1 || got[0] != "whoami" {
+	if got := toolNames(fx.tools(t, "alice")); !isRealList(got) {
 		t.Fatalf("tools = %v", got)
 	}
 	_, authorizesBefore, _, _, _ := fx.f.snapshot()
@@ -363,7 +406,7 @@ func TestIdleOwnerConnectionClosed(t *testing.T) {
 func TestSignOut(t *testing.T) {
 	fx := newOAuthFixture(t, "")
 	fx.signIn(t, "alice")
-	if got := toolNames(fx.tools(t, "alice")); len(got) != 1 || got[0] != "whoami" {
+	if got := toolNames(fx.tools(t, "alice")); !isRealList(got) {
 		t.Fatalf("tools = %v", got)
 	}
 	if err := fx.pool.SignOut("srv", "alice"); err != nil {
@@ -405,7 +448,7 @@ func TestPoolConnectSignsIn(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatalf("Connect: %v", err)
 	}
-	if got := toolNames(fx.tools(t, "alice")); len(got) != 1 || got[0] != "whoami" {
+	if got := toolNames(fx.tools(t, "alice")); !isRealList(got) {
 		t.Fatalf("tools = %v", got)
 	}
 }
@@ -473,16 +516,7 @@ func TestOAuthStoredTokenRefreshedAfterRestart(t *testing.T) {
 	}
 
 	// A new pool: nothing in memory.
-	pool := NewPool(nil)
-	pool.SetOAuth(&OAuthEnv{
-		Fetcher:     fx.signIns.Fetcher,
-		RedirectURI: func(string) (string, error) { return "http://127.0.0.1:1/api/mcp/oauth/callback", nil },
-	})
-	h, err := pool.Acquire(Server{Name: "srv", Type: "http", URL: fx.f.url(), Auth: "oauth"}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = h.Cached.Close() })
+	h := fx.secondPool(t)
 	list, err := h.Toolset.Tools(ownerCtx(t, "alice"))
 	if err != nil {
 		t.Fatal(err)
@@ -498,4 +532,9 @@ func TestOAuthStoredTokenRefreshedAfterRestart(t *testing.T) {
 	if !ok || e2.Token.AccessToken == old {
 		t.Fatal("refreshed token not written back")
 	}
+}
+
+// isRealList reports a listing of the server's real tools (no placeholder).
+func isRealList(names []string) bool {
+	return len(names) > 0 && slices.Contains(names, "whoami") && !slices.Contains(names, "connect_srv")
 }

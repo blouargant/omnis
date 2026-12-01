@@ -12,6 +12,7 @@
 package mcp
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -21,6 +22,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -91,16 +93,21 @@ func (p *Pool) oauthEnv() *OAuthEnv {
 	return p.oauthEnvPtr
 }
 
-// oauthServers returns the pooled OAuth toolsets of a server name (several
-// when two generations mount different configurations of it).
+// oauthServers returns the pooled OAuth toolsets of a server name, newest
+// first (several when two generations mount different configurations of it).
 func (p *Pool) oauthServers(server string) []*oauthServer {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	var out []*oauthServer
+	var entries []*poolEntry
 	for _, e := range p.entries {
 		if o := e.handle.oauth; o != nil && o.srv.Name == server {
-			out = append(out, o)
+			entries = append(entries, e)
 		}
+	}
+	slices.SortFunc(entries, func(a, b *poolEntry) int { return cmp.Compare(b.seq, a.seq) })
+	out := make([]*oauthServer, len(entries))
+	for i, e := range entries {
+		out[i] = e.handle.oauth
 	}
 	return out
 }
@@ -130,7 +137,9 @@ func (p *Pool) Connect(ctx context.Context, server, owner string) error {
 	if len(list) == 0 {
 		return fmt.Errorf("mcp: no OAuth server named %q", server)
 	}
-	return list[0].connect(WithToolCallSignIn(ctx), owner)
+	ctx, end := beginToolCall(ctx)
+	defer end()
+	return list[0].connect(withSignInAttemptIfNone(ctx), owner) // the newest configuration
 }
 
 // OAuthStatus reports, for an OAuth server, whether owner has a token
@@ -183,6 +192,7 @@ func resolveSecretRef(v string) string {
 // oauthServer is the toolset of one OAuth server: one connection per owner.
 type oauthServer struct {
 	srv    Server
+	inputs []Input
 	pool   *Pool
 	cached *CachedToolset
 	now    func() time.Time
@@ -206,8 +216,8 @@ type ownerConn struct {
 	inflight int
 }
 
-func newOAuthServer(s Server, p *Pool) *oauthServer {
-	o := &oauthServer{srv: s, pool: p, now: time.Now, owners: map[string]*ownerConn{}}
+func newOAuthServer(s Server, inputs []Input, p *Pool) *oauthServer {
+	o := &oauthServer{srv: s, inputs: inputs, pool: p, now: time.Now, owners: map[string]*ownerConn{}}
 	o.placeholder = &connectTool{o: o}
 	return o
 }
@@ -237,7 +247,7 @@ func (o *oauthServer) Tools(rctx adk.ReadonlyContext) ([]tool.Tool, error) {
 	}
 	owner := ownerOf(ctx)
 	o.sweep()
-	if o.pool.oauthEnv() == nil || !o.hasToken(owner) {
+	if o.pool.oauthEnv() == nil || !o.hasToken(owner) || !o.inputsReady(ctx) {
 		return []tool.Tool{o.placeholder}, nil
 	}
 	oc, release, err := o.acquire(owner)
@@ -280,9 +290,9 @@ func (o *oauthServer) callTool(ctx context.Context, params *mcp.CallToolParams) 
 		if e := oc.auth.takeErr(); e != nil {
 			err = e
 		}
-		if !o.hasToken(owner) {
-			o.dropConn(owner, oc)
-		}
+	}
+	if !o.hasToken(owner) { // refused during the call (or its replies)
+		o.dropConn(owner, oc)
 	}
 	return res, err
 }
@@ -292,6 +302,16 @@ func (o *oauthServer) callTool(ctx context.Context, params *mcp.CallToolParams) 
 func (o *oauthServer) connect(ctx context.Context, owner string) error {
 	if o.pool.oauthEnv() == nil {
 		return errOAuthUnavailable
+	}
+	if !o.hasToken(owner) {
+		// A session left open after its token was refused would let this
+		// connect "succeed" without signing in.
+		o.mu.Lock()
+		stale := o.owners[owner]
+		o.mu.Unlock()
+		if stale != nil {
+			o.dropConn(owner, stale)
+		}
 	}
 	oc, release, err := o.acquire(owner)
 	if err != nil {
@@ -342,17 +362,7 @@ func (o *oauthServer) newOwnerConnLocked(owner string) *ownerConn {
 	client := mcp.NewClient(&mcp.Implementation{Name: "omnis", Version: "dev"}, &mcp.ClientOptions{
 		ToolListChangedHandler: func(context.Context, *mcp.ToolListChangedRequest) { o.invalidate(owner) },
 	})
-	headers := map[string]string{}
-	for k, v := range o.srv.Headers {
-		if !strings.EqualFold(k, "Authorization") { // owned by the OAuth handler
-			headers[k] = v
-		}
-	}
-	transport := &mcp.StreamableClientTransport{
-		Endpoint:     o.srv.URL,
-		HTTPClient:   httpClientWithHeaders(headers),
-		OAuthHandler: a,
-	}
+	transport := &ownerTransport{o: o, auth: a}
 	oc := &ownerConn{owner: owner, set: newServerToolset(o.srv.Name, client, transport), auth: a}
 	o.owners[owner] = oc
 	return oc
@@ -398,10 +408,11 @@ func (o *oauthServer) closeConn(oc *ownerConn) {
 	}
 }
 
-// dropConn closes owner's connection if it is still oc.
+// dropConn closes owner's connection if it is still oc and no call uses it
+// (a call in flight may be signing in again).
 func (o *oauthServer) dropConn(owner string, oc *ownerConn) {
 	o.mu.Lock()
-	if o.owners[owner] != oc {
+	if o.owners[owner] != oc || oc.inflight > 0 {
 		o.mu.Unlock()
 		return
 	}
@@ -454,6 +465,83 @@ func (o *oauthServer) Close() error {
 func (o *oauthServer) signedIn(owner string) {
 	o.invalidate(owner)
 	o.pool.InvalidateOwner(o.srv.Name, owner)
+}
+
+// errInputsNeeded: a header's ${input:} has no answer yet for this owner and
+// none may be asked here (outside a tool call).
+var errInputsNeeded = errors.New("mcp: an input of this server's headers must be answered first")
+
+// ownerTransport opens owner's connection with the server's headers, their
+// ${input:} references resolved for owner (Authorization is the OAuth
+// handler's and is never taken from the configuration).
+type ownerTransport struct {
+	o    *oauthServer
+	auth *ownerAuth
+}
+
+func (t *ownerTransport) Connect(ctx context.Context) (mcp.Connection, error) {
+	headers, err := t.o.resolveHeaders(ctx, toolCallSignIn(ctx))
+	if err != nil {
+		return nil, err
+	}
+	return (&mcp.StreamableClientTransport{
+		Endpoint:     t.o.srv.URL,
+		HTTPClient:   httpClientWithHeaders(headers),
+		OAuthHandler: t.auth,
+	}).Connect(ctx)
+}
+
+// resolveHeaders returns the configured headers minus Authorization, with
+// every ${input:} reference replaced by ctx's owner's answer. It asks only
+// when ask is set; otherwise a missing answer is errInputsNeeded.
+func (o *oauthServer) resolveHeaders(ctx context.Context, ask bool) (map[string]string, error) {
+	out := make(map[string]string, len(o.srv.Headers))
+	for k, v := range o.srv.Headers {
+		if strings.EqualFold(k, "Authorization") {
+			continue
+		}
+		var rerr error
+		val := inputRefRe.ReplaceAllStringFunc(v, func(m string) string {
+			if rerr != nil {
+				return m
+			}
+			id := inputRefRe.FindStringSubmatch(m)[1]
+			in, ok := lookupInput(o.inputs, id)
+			switch {
+			case !ok:
+				rerr = fmt.Errorf("mcp server %q: header %s uses unknown input %q", o.srv.Name, k, id)
+			case o.pool.resolver == nil:
+				rerr = fmt.Errorf("mcp server %q: header %s needs input %q, but omnis cannot ask for inputs here", o.srv.Name, k, id)
+			default:
+				if val, ok := o.pool.resolver.cached(ctx, id); ok {
+					return val
+				}
+				if !ask {
+					rerr = errInputsNeeded
+					return m
+				}
+				val, err := o.pool.resolver.Resolve(ctx, in)
+				if err != nil {
+					rerr = err
+					return m
+				}
+				return val
+			}
+			return m
+		})
+		if rerr != nil {
+			return nil, rerr
+		}
+		out[k] = val
+	}
+	return out, nil
+}
+
+// inputsReady reports whether every header input has an answer for ctx's
+// owner (a listing must not ask).
+func (o *oauthServer) inputsReady(ctx context.Context) bool {
+	_, err := o.resolveHeaders(ctx, false)
+	return err == nil
 }
 
 // discoverIssuer finds the authorization server of the protected resource the
@@ -519,6 +607,7 @@ type ownerAuth struct {
 	issuer   string
 	redirect string
 	lastErr  error
+	stepUp   bool // the running authorization answers insufficient_scope
 }
 
 // TokenSource implements auth.OAuthHandler.
@@ -555,6 +644,13 @@ type signInAttemptKey struct{}
 // withSignInAttempt gives ctx its own attempt record.
 func withSignInAttempt(ctx context.Context) context.Context {
 	return context.WithValue(ctx, signInAttemptKey{}, &signInAttempt{})
+}
+
+func withSignInAttemptIfNone(ctx context.Context) context.Context {
+	if attemptFrom(ctx) != nil {
+		return ctx
+	}
+	return withSignInAttempt(ctx)
 }
 
 func attemptFrom(ctx context.Context) *signInAttempt {
@@ -631,6 +727,21 @@ func (a *ownerAuth) Authorize(ctx context.Context, req *http.Request, resp *http
 		drainClose(resp)
 		return nil
 	}
+	sent := strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer ")
+	if err := checkSignIn(ctx, a.o.srv.Name); err != nil {
+		// No sign-in possible here (a listing, a session's background
+		// request, an unattended run): decide at once, never behind another
+		// call's open card.
+		drainClose(resp)
+		if cur := a.currentAccessToken(); cur != "" && cur != sent {
+			return nil // another call signed in or refreshed meanwhile
+		}
+		if resp.StatusCode == http.StatusUnauthorized {
+			a.dropToken(sent)
+		}
+		a.fail(ctx, err)
+		return err
+	}
 	select {
 	case a.sem <- struct{}{}:
 	case <-ctx.Done():
@@ -640,18 +751,9 @@ func (a *ownerAuth) Authorize(ctx context.Context, req *http.Request, resp *http
 	defer func() { <-a.sem }()
 
 	// Another call signed in or refreshed since this request went out.
-	sent := strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer ")
 	if cur := a.currentAccessToken(); cur != "" && cur != sent {
 		drainClose(resp)
 		return nil
-	}
-	if err := checkSignIn(ctx, a.o.srv.Name); err != nil {
-		drainClose(resp)
-		if resp.StatusCode == http.StatusUnauthorized {
-			a.dropToken(sent)
-		}
-		a.fail(ctx, err)
-		return err
 	}
 	// One call asks at most once: go-sdk may send several requests while
 	// connecting (a discovery, then a legacy initialize), each meeting the
@@ -667,18 +769,21 @@ func (a *ownerAuth) Authorize(ctx context.Context, req *http.Request, resp *http
 		a.fail(ctx, err)
 		return err
 	}
+	a.mu.Lock()
+	a.stepUp = resp.StatusCode == http.StatusForbidden // insufficient_scope (checked above)
+	a.mu.Unlock()
 	err = h.Authorize(ctx, req, resp) // closes resp
 	switch {
 	case err == nil:
 		a.o.signedIn(a.owner)
 		return nil
 	case errors.Is(err, ErrSignedInElsewhere):
-		// A concurrent call stored a token: use it.
-		ts := a.savedSource()
-		a.mu.Lock()
-		a.ts = ts
-		a.mu.Unlock()
-		if ts != nil {
+		// A concurrent call's sign-in succeeded; its token is stored once
+		// its code exchange ends.
+		if ts := a.awaitStoredToken(ctx); ts != nil {
+			a.mu.Lock()
+			a.ts = ts
+			a.mu.Unlock()
 			a.o.signedIn(a.owner)
 			return nil
 		}
@@ -687,6 +792,28 @@ func (a *ownerAuth) Authorize(ctx context.Context, req *http.Request, resp *http
 	}
 	a.fail(ctx, err)
 	return err
+}
+
+// signedInElsewhereWait bounds the wait for a concurrent call's token.
+const signedInElsewhereWait = 30 * time.Second
+
+// awaitStoredToken waits for owner's stored token (the concurrent sign-in's
+// code exchange runs after its fetcher returned).
+func (a *ownerAuth) awaitStoredToken(ctx context.Context) oauth2.TokenSource {
+	deadline := time.Now().Add(signedInElsewhereWait)
+	for {
+		if ts := a.savedSource(); ts != nil {
+			return ts
+		}
+		if time.Now().After(deadline) {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
 }
 
 // dropToken forgets owner's refused token (sent; "" when none was sent
@@ -795,8 +922,13 @@ func (a *ownerAuth) handler(ctx context.Context, challenges []oauthex.Challenge)
 		stored = true
 	}
 	if conf != nil && len(conf.Scopes) > 0 {
-		scopes := append([]string(nil), conf.Scopes...)
-		cfg.ScopeFilter = func([]string) []string { return append([]string(nil), scopes...) }
+		configured := append([]string(nil), conf.Scopes...)
+		cfg.ScopeFilter = func(discovered []string) []string {
+			a.mu.Lock()
+			stepUp := a.stepUp
+			a.mu.Unlock()
+			return narrowScopes(discovered, configured, stepUp)
+		}
 	}
 	cfg.NewTokenSource = func(ctx context.Context, c *oauth2.Config, tok *oauth2.Token) (oauth2.TokenSource, error) {
 		var base oauth2.TokenSource = oauth2.StaticTokenSource(tok)
@@ -828,6 +960,33 @@ func (a *ownerAuth) handler(ctx context.Context, challenges []oauthex.Challenge)
 	a.inner, a.innerKey, a.stored, a.issuer, a.redirect = h, key, stored, issuer, redirect
 	a.mu.Unlock()
 	return h, nil
+}
+
+// narrowScopes applies oauth.scopes to the scopes go-sdk is about to request:
+// the discovered ones that are configured, or the configured list when none
+// were discovered. On a step-up the scopes come from the insufficient_scope
+// challenge and are all kept (dropping one would loop on the same 403), with
+// the configured ones added so a new handler does not lose them.
+func narrowScopes(discovered, configured []string, stepUp bool) []string {
+	if stepUp {
+		out := append([]string(nil), discovered...)
+		for _, c := range configured {
+			if !slices.Contains(out, c) {
+				out = append(out, c)
+			}
+		}
+		return out
+	}
+	if len(discovered) == 0 {
+		return append([]string(nil), configured...)
+	}
+	var out []string
+	for _, d := range discovered {
+		if slices.Contains(configured, d) {
+			out = append(out, d)
+		}
+	}
+	return out
 }
 
 // persisting wraps a token source so each new token is written to owner's
@@ -923,9 +1082,16 @@ func (c *connectTool) Description() string {
 func (c *connectTool) IsLongRunning() bool { return false }
 func (c *connectTool) Declaration() *genai.FunctionDeclaration {
 	return &genai.FunctionDeclaration{
-		Name:                 c.Name(),
-		Description:          c.Description(),
-		ParametersJsonSchema: map[string]any{"type": "object", "properties": map[string]any{}},
+		Name:        c.Name(),
+		Description: c.Description(),
+		// One optional parameter: some providers drop streamed calls to a
+		// tool without parameters.
+		ParametersJsonSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"reason": map[string]any{"type": "string", "description": "Why you need this server (optional)."},
+			},
+		},
 	}
 }
 func (c *connectTool) MCPAnnotations() *mcp.ToolAnnotations {
@@ -937,7 +1103,8 @@ func (c *connectTool) ProcessRequest(_ adk.ToolContext, req *model.LLMRequest) e
 
 // Run signs the caller in.
 func (c *connectTool) Run(ctx adk.ToolContext, _ any) (map[string]any, error) {
-	cctx := toolCallContext(ctx)
+	cctx, end := toolCallContext(ctx)
+	defer end()
 	if err := c.o.connect(cctx, ownerOf(cctx)); err != nil {
 		return nil, err
 	}

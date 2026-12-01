@@ -285,7 +285,9 @@ func (t *mcpTool) ProcessRequest(_ adk.ToolContext, req *model.LLMRequest) error
 // Run calls the tool and renders its result. A tool call is where an OAuth
 // sign-in may be asked (never a listing), so the context is marked first.
 func (t *mcpTool) Run(ctx adk.ToolContext, args any) (map[string]any, error) {
-	res, err := t.set.callTool(toolCallContext(ctx), &mcp.CallToolParams{Name: t.name, Arguments: args})
+	cctx, end := toolCallContext(ctx)
+	defer end()
+	res, err := t.set.callTool(cctx, &mcp.CallToolParams{Name: t.name, Arguments: args})
 	if err != nil {
 		return nil, fmt.Errorf("failed to call MCP tool %q with err: %w", t.name, err)
 	}
@@ -309,10 +311,10 @@ func (t *mcpTool) Run(ctx adk.ToolContext, args any) (map[string]any, error) {
 }
 
 // toolCallContext marks ctx as a tool call (where an OAuth sign-in may be
-// asked) and keeps its user-facing session reachable through the context
-// values, which outlive the wrapping.
-func toolCallContext(ctx adk.ToolContext) context.Context {
-	return WithToolCallSignIn(events.WithRootSession(ctx, mediaSessionID(ctx)))
+// asked) until end is called, and keeps its user-facing session reachable
+// through the context values, which outlive the wrapping.
+func toolCallContext(ctx adk.ToolContext) (context.Context, func()) {
+	return beginToolCall(events.WithRootSession(ctx, mediaSessionID(ctx)))
 }
 
 // mediaSessionID is the user-facing session of the call: the root session

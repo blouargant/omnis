@@ -47,6 +47,8 @@ type Pool struct {
 	statusMu sync.Mutex
 	status   map[string]ServerStatus // server name → last connect outcome (pool_status.go)
 
+	seq uint64 // last poolEntry.seq
+
 	oauthMu     sync.RWMutex
 	oauthEnvPtr *OAuthEnv // oauth_conn.go
 }
@@ -54,6 +56,7 @@ type Pool struct {
 type poolEntry struct {
 	handle   *Handle
 	refcount int
+	seq      uint64 // creation order (newest = highest)
 }
 
 // NewPool returns an empty pool. The optional resolver enables
@@ -83,12 +86,13 @@ func (p *Pool) Acquire(s Server, inputs []Input) (*Handle, error) {
 	}
 	if s.UsesOAuth() {
 		// One session per (owner, server); see oauth_conn.go.
-		o := newOAuthServer(s, p)
+		o := newOAuthServer(s, inputs, p)
 		cached := newCachedToolset(s.Name, o)
 		cached.keyOf = ownerOf
 		o.cached = cached
 		h := &Handle{Name: s.Name, Toolset: cached, Cached: cached, ReadOnly: s.ReadOnly, Deferred: s.Deferred, key: key, oauth: o}
-		p.entries[key] = &poolEntry{handle: h, refcount: 1}
+		p.seq++
+		p.entries[key] = &poolEntry{handle: h, refcount: 1, seq: p.seq}
 		return h, nil
 	}
 	transport, err := p.buildPooledTransport(s, inputs)
@@ -108,7 +112,8 @@ func (p *Pool) Acquire(s Server, inputs []Input) (*Handle, error) {
 	})
 	cached = newCachedToolset(s.Name, newServerToolset(s.Name, client, transport))
 	h := &Handle{Name: s.Name, Toolset: cached, Cached: cached, ReadOnly: s.ReadOnly, Deferred: s.Deferred, key: key}
-	p.entries[key] = &poolEntry{handle: h, refcount: 1}
+	p.seq++
+	p.entries[key] = &poolEntry{handle: h, refcount: 1, seq: p.seq}
 	return h, nil
 }
 
