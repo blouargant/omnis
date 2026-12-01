@@ -6380,6 +6380,7 @@ function buildAskInput(q) {
 function renderSingleStepBody(wiz, step) {
   const { card } = wiz;
   const q = step.q;
+  if (q.kind === "oauth" && !step.resolved) { renderOAuthStepBody(wiz, step); return; }
 
   const promptEl = document.createElement("div");
   promptEl.className = "ask-user-prompt";
@@ -6421,6 +6422,55 @@ function renderSingleStepBody(wiz, step) {
   if (panel && focusedPanelId === panel.id && !wiz.collapsed) {
     (input.focusEl || nav.submitBtn || card).focus();
   }
+}
+
+// renderOAuthStepBody renders an MCP sign-in question: the server, a button that
+// opens the sign-in page in a new tab, and Cancel. There is no Submit: the server
+// resolves the question itself when the sign-in completes, which closes the card.
+function renderOAuthStepBody(wiz, step) {
+  const { card } = wiz;
+  const m = oauthCardModel(step.q, window.BASE_PATH || "");
+  const promptEl = document.createElement("div");
+  promptEl.className = "ask-user-prompt";
+  promptEl.textContent = m.server ? tr("mcp.oauth.connect", { server: m.server }) : (step.q.prompt || "");
+  card.appendChild(promptEl);
+  const src = step.q.item && step.q.item.source;
+  if (src) {
+    const note = document.createElement("div");
+    note.className = "ask-oauth-source";
+    note.textContent = src;
+    card.appendChild(note);
+  }
+  const actions = document.createElement("div");
+  actions.className = "ask-user-actions";
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.className = "ask-user-cancel-btn";
+  cancel.textContent = tr("mcp.oauth.cancel");
+  cancel.addEventListener("click", () => {
+    if (!wiz.busy) submitSingleStep(wiz, step, { selected: [], text: "", cancelled: true });
+  });
+  actions.appendChild(cancel);
+  const go = document.createElement("button");
+  go.type = "button";
+  go.className = "ask-user-submit";
+  go.textContent = tr("mcp.oauth.connect", { server: m.server });
+  go.disabled = !m.href;
+  const waiting = document.createElement("div");
+  waiting.className = "ask-oauth-waiting";
+  waiting.hidden = !step._oauthOpened;
+  waiting.textContent = tr("mcp.oauth.waiting");
+  const open = () => {
+    if (!m.href) return;
+    window.open(m.href, "_blank", "noopener");
+    step._oauthOpened = true;
+    waiting.hidden = false;
+  };
+  go.addEventListener("click", () => { if (!wiz.busy) open(); });
+  wiz._submit = () => { if (!wiz.busy) open(); };
+  actions.appendChild(go);
+  card.appendChild(waiting);
+  card.appendChild(actions);
 }
 
 // ─── Wizard: group step (install bursts) ─────────────────────────────────────
@@ -6687,6 +6737,7 @@ function stepSummaryText(step) {
   // Never echo a password answer back to the transcript.
   const maskText = t => q.password && t ? "••••••••" : t;
   if (a.cancelled) return "✗ skipped";
+  if (q.kind === "oauth") return "✓ " + tr("mcp.oauth.connected");
   let summary;
   if (a.selected && a.selected.length) {
     summary = a.selected.join(", ");
@@ -6702,6 +6753,7 @@ function stepSummaryText(step) {
 // truncated) or a label for a group step.
 function stepTitle(step) {
   if (step.type === "group") return trN("app.askuser.installItems", step.questions.length);
+  if (step.q.kind === "oauth" && step.q.item && step.q.item.name) return tr("mcp.oauth.connect", { server: step.q.item.name });
   const t = (step.q.prompt || "").replace(/[#*_`>\n]+/g, " ").replace(/\s+/g, " ").trim();
   if (!t) return tr("app.askwizard.question");
   return t.length > 80 ? t.slice(0, 80) + "…" : t;
@@ -7008,6 +7060,31 @@ function buildToolMediaGallery(refs, sessionId) {
 }
 
 // ─── API helpers ─────────────────────────────────────────────────────────────
+
+// mcpOAuthConnect starts a sign-in for an MCP server and opens it in a new tab;
+// mcpOAuthSignOut drops the caller's connection.
+async function mcpOAuthConnect(server, sessionId) {
+  try {
+    const res = await apiFetch(`/api/mcp/oauth/${encodeURIComponent(server)}/start`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(sessionId ? { session: sessionId } : {}),
+    });
+    if (!res.ok) { showToast(tr("mcp.oauth.startFailed", { server }), "err"); return false; }
+    const { url } = await res.json();
+    if (!oauthLinkOk(url, window.BASE_PATH || "")) return false;
+    window.open(url, "_blank", "noopener");
+    return true;
+  } catch (_) { showToast(tr("mcp.oauth.startFailed", { server }), "err"); return false; }
+}
+async function mcpOAuthSignOut(server) {
+  try {
+    const res = await apiFetch(`/api/mcp/oauth/${encodeURIComponent(server)}`, { method: "DELETE" });
+    return res.ok;
+  } catch (_) { return false; }
+}
+window.mcpOAuthConnect = mcpOAuthConnect;
+window.mcpOAuthSignOut = mcpOAuthSignOut;
 
 async function apiFetch(path, opts = {}) {
   const headers = authHeaders(opts.headers || {});
@@ -10253,6 +10330,11 @@ async function subscribeGlobalEvents() {
           producedCache.delete(sid);
           // An agent created a file in this session — refresh the Résultats card.
           if (sid === activeSessionId && window.EnvPanel) EnvPanel.refresh("results");
+        } else if (event === "mcp_auth_changed") {
+          // An MCP server's OAuth state changed for this user — refresh the
+          // Connectors card and an open Settings → MCP panel.
+          if (window.EnvPanel) EnvPanel.refresh("connectors");
+          if (window.Settings && window.Settings.refreshMcpAuth) window.Settings.refreshMcpAuth();
         } else if (event === "memory_changed") {
           // A memory was saved / updated / deleted (by an agent or from another
           // browser): drop that collection's cache, refresh the card and view.
@@ -14331,12 +14413,41 @@ function registerEnvCards() {
       ctx.setValue(`<span class="env-dot state-connected"></span>${up}` +
         (bad ? ` <span class="env-dot state-error"></span>${bad}` : ""));
       if (!ctx.open) return;
-      body.innerHTML = servers.map(s =>
-        `<div class="env-row"${s.error ? ` data-tip="${escHtml(s.error)}"` : ""}>` +
-          `<span class="env-row-icon"><span class="env-dot state-${escHtml(s.state)}"></span></span>` +
+      body.innerHTML = "";
+      for (const s of servers) {
+        const row = document.createElement("div");
+        row.className = "env-row";
+        if (s.error) row.setAttribute("data-tip", s.error);
+        const oauth = s.auth === "oauth";
+        const needsAuth = oauth && s.oauth_state === "needs_auth";
+        row.innerHTML =
+          `<span class="env-row-icon"><span class="env-dot state-${escHtml(needsAuth ? "idle" : s.state)}"></span></span>` +
           `<span class="env-row-text">${escHtml(s.name)}</span>` +
-          `<span class="env-row-meta">${escHtml(tr("env.mcp." + s.state))}</span></div>` +
-          (s.error ? `<div class="env-err">${escHtml(s.error)}</div>` : "")).join("");
+          `<span class="env-row-meta">${escHtml(needsAuth ? tr("mcp.oauth.needsSignIn") : tr("env.mcp." + s.state))}</span>`;
+        if (oauth) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "env-oauth-btn";
+          const signedIn = s.oauth_state === "connected";
+          btn.textContent = signedIn ? tr("mcp.oauth.signOut") : tr("mcp.oauth.connectShort");
+          btn.addEventListener("click", async () => {
+            btn.disabled = true;
+            try {
+              if (signedIn) await mcpOAuthSignOut(s.name);
+              else await mcpOAuthConnect(s.name, ctx.sessionId);
+            } finally { btn.disabled = false; }
+            if (window.EnvPanel) EnvPanel.refresh("connectors");
+          });
+          row.appendChild(btn);
+        }
+        body.appendChild(row);
+        if (s.error) {
+          const err = document.createElement("div");
+          err.className = "env-err";
+          err.textContent = s.error;
+          body.appendChild(err);
+        }
+      }
     },
   });
   EnvPanel.register({

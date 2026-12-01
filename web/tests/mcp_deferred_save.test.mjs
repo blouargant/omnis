@@ -18,3 +18,8 @@ test("MCP save keeps read_only when true", () => {
 test("MCP save keeps a non-empty requires list", () => {
   assert.match(src, /if \(Array\.isArray\(s\.requires\) && s\.requires\.length\) out\.requires = s\.requires;/);
 });
+
+test("MCP save keeps auth oauth and drops an empty oauth object", () => {
+  assert.match(src, /if \(s\.auth === "oauth"\) out\.auth = "oauth";/);
+  assert.match(src, /Drop an oauth object whose fields are all empty/);
+});
