@@ -211,6 +211,10 @@ func run() error {
 	basePath := normalizeBasePath(envOr("OMNIS_SERVER_BASE_PATH", serverCfg.BasePath))
 
 	publicURL := resolvePublicURL(serverCfg)
+	apps, err := resolveApps(serverCfg, publicURL, cookie != nil)
+	if err != nil {
+		return err
+	}
 
 	rootCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -248,6 +252,11 @@ func run() error {
 	// so the HTTP handlers never derive paths from URL parameters.
 	cfgFiles := resolveConfigFiles(agentOpts)
 	skillDeps := resolveSkillsDeps(cfgFiles)
+
+	// MCP Apps: advertised by every MCP client, so this must run before any
+	// client is built (capabilities are fixed at NewClient).
+	mcp.EnableApps(true)
+	defer mcp.EnableApps(false)
 
 	log.Printf("server: building lead agent...")
 	infra, err := agent.BuildInfrastructure(rootCtx, agentOpts)
@@ -528,6 +537,7 @@ func run() error {
 		SignIns:             infra.SignIns,
 		MCPPool:             infra.MCPPool,
 		MCPSkills:           infra.MCPSkills,
+		Apps:                apps,
 	}
 	// Per-user MCP OAuth: the sign-in card links to the start route under the
 	// base path; redirects go to <public base>/api/mcp/oauth/callback. Tokens
@@ -603,6 +613,18 @@ func run() error {
 		}
 		close(errCh)
 	}()
+	// Optional second listener for the MCP Apps origin (port-only setup). It
+	// serves the same handler: the apps-host middleware keeps it to the proxy.
+	var appsSrv *http.Server
+	if a := strings.TrimSpace(serverCfg.AppsAddr); a != "" && apps.origin != "" {
+		appsSrv = &http.Server{Addr: a, Handler: engine, ReadHeaderTimeout: 10 * time.Second}
+		go func() {
+			log.Printf("server: MCP Apps origin %s listening on %s", apps.origin, a)
+			if err := appsSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				log.Printf("server: MCP Apps listener: %v", err)
+			}
+		}()
+	}
 
 	if serverCfg.OpenBrowser && !noBrowser {
 		host, port, err := net.SplitHostPort(addr)
@@ -664,6 +686,9 @@ func run() error {
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	if appsSrv != nil {
+		_ = appsSrv.Shutdown(shutdownCtx)
+	}
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		return fmt.Errorf("shutdown: %w", err)
 	}
@@ -694,6 +719,28 @@ func envOr(key, def string) string {
 // OMNIS_PUBLIC_URL over server.yaml public_url, without trailing slash.
 func resolvePublicURL(cfg ServerConfig) string {
 	return strings.TrimRight(envOr("OMNIS_PUBLIC_URL", strings.TrimSpace(cfg.PublicURL)), "/")
+}
+
+// resolveApps reads the MCP Apps origin (OMNIS_APPS_ORIGIN over server.yaml
+// apps_origin) and checks it against omnis's own origin, taken from
+// public_url. Unset ⇒ sealed mode.
+func resolveApps(cfg ServerConfig, publicURL string, cookieMode bool) (*appsHost, error) {
+	origin := strings.TrimRight(envOr("OMNIS_APPS_ORIGIN", strings.TrimSpace(cfg.AppsOrigin)), "/")
+	if origin == "" {
+		if strings.TrimSpace(cfg.AppsAddr) != "" {
+			log.Println("server: apps_addr is ignored without apps_origin")
+		}
+		return newAppsHost("", ""), nil
+	}
+	omnisOrigin := ""
+	if u, err := url.Parse(publicURL); err == nil && u.Scheme != "" && u.Host != "" {
+		omnisOrigin = u.Scheme + "://" + u.Host
+	}
+	if err := checkAppsOrigin(origin, omnisOrigin, cookieMode); err != nil {
+		return nil, err
+	}
+	log.Printf("server: MCP Apps in proxy mode on %s", origin)
+	return newAppsHost(origin, omnisOrigin), nil
 }
 
 // normalizeBasePath ensures the path starts with "/" and has no trailing

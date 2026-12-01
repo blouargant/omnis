@@ -65,12 +65,21 @@ func handleRewind(d serverDeps) gin.HandlerFunc {
 		}
 		defer release()
 
+		// The MCP App views of the dropped turns lose their model context.
+		var droppedViews []string
+		if before, err := sessions.LoadConversationTurns(id); err == nil && req.TurnIndex < len(before) {
+			droppedViews = appCallFilesOf(before[req.TurnIndex:])
+		}
+
 		kept, err := sessions.TruncateConversationTurns(id, req.TurnIndex)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
 		}
 		d.Registry.SetTurns(id, len(kept))
+		if len(droppedViews) > 0 && d.Manager != nil && d.Manager.Infra() != nil {
+			d.Manager.Infra().AppContext.ForgetCalls(id, droppedViews)
+		}
 
 		// The suggestion cache is keyed only on turn count, so a rewind from N
 		// turns back to N-1 followed by a resend (bringing the count back to N)

@@ -26,6 +26,7 @@ var eventLogEvents = []string{
 	events.EventToolError,
 	events.EventSessionStart, events.EventSessionEnd,
 	events.EventRunStart, events.EventRunEnd,
+	events.EventAppRPC, // MCP Apps: what a View asked omnis to do
 }
 
 // EventLog opens the process-wide event audit log

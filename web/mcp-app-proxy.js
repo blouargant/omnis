@@ -1,0 +1,94 @@
+// MCP Apps sandbox proxy (SEP-1865). Served on the apps origin, framed by
+// omnis. It tells omnis it is ready, builds the View's iframe from the
+// resource omnis sends (HTML with its CSP <meta> first in <head>), then
+// forwards every other message both ways. Parent messages are accepted only
+// from omnis's origin: the ?host= parameter, which must match the origin of
+// document.referrer (the page that framed this one).
+(function () {
+  "use strict";
+
+  function originOf(u) {
+    try { return new URL(u).origin; } catch (e) { return ""; }
+  }
+
+  var host = originOf(new URLSearchParams(location.search).get("host") || "");
+  var referrer = originOf(document.referrer);
+  if (!host || host === "null" || host !== referrer) {
+    console.error("mcp-app-proxy: refusing to run: host origin does not match the framing page");
+    return;
+  }
+
+  var inner = null;
+
+  // CSP for the View: the spec's default when the resource declares none,
+  // else built from its declared domains. Never 'self' in connect-src.
+  function buildCSP(csp) {
+    if (typeof csp === "string" && csp) return csp;
+    if (!csp || typeof csp !== "object") {
+      return "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' data:; connect-src 'none';";
+    }
+    function list(v) { return Array.isArray(v) ? v.filter(function (d) { return typeof d === "string" && /^https?:\/\/[^\s;,'"]+$/.test(d); }) : []; }
+    var res = list(csp.resource).join(" ");
+    var connect = list(csp.connect).join(" ") || "'none'";
+    var frame = list(csp.frame).join(" ") || "'none'";
+    var base = list(csp.base_uri).join(" ") || "'none'";
+    function src(extra) { return (extra + (res ? " " + res : "")).trim(); }
+    return "default-src 'none'; script-src " + src("'unsafe-inline'") +
+      "; style-src " + src("'unsafe-inline'") +
+      "; img-src " + src("data:") +
+      "; font-src " + (res || "'none'") +
+      "; media-src " + src("data:") +
+      "; connect-src " + connect +
+      "; frame-src " + frame +
+      "; object-src 'none'; base-uri " + base;
+  }
+
+  function escAttr(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  function withCSP(html, csp) {
+    var meta = '<meta http-equiv="Content-Security-Policy" content="' + escAttr(buildCSP(csp)) + '">';
+    var m = /<head(\s[^>]*)?>/i.exec(html);
+    if (m) return html.slice(0, m.index + m[0].length) + meta + html.slice(m.index + m[0].length);
+    return "<head>" + meta + "</head>" + html;
+  }
+
+  var permissionPolicy = {
+    camera: "camera",
+    microphone: "microphone",
+    geolocation: "geolocation",
+    clipboardWrite: "clipboard-write"
+  };
+
+  function build(params) {
+    if (inner || !params || typeof params.html !== "string") return;
+    inner = document.createElement("iframe");
+    inner.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms");
+    var allow = [];
+    (Array.isArray(params.permissions) ? params.permissions : []).forEach(function (p) {
+      if (permissionPolicy[p]) allow.push(permissionPolicy[p]);
+    });
+    if (allow.length) inner.setAttribute("allow", allow.join("; "));
+    inner.srcdoc = withCSP(params.html, params.csp);
+    document.body.appendChild(inner);
+  }
+
+  window.addEventListener("message", function (ev) {
+    if (ev.source === window.parent) {
+      if (ev.origin !== host) return;
+      var msg = ev.data;
+      if (msg && msg.method === "ui/notifications/sandbox-resource-ready") {
+        build(msg.params);
+        return;
+      }
+      if (inner && inner.contentWindow) inner.contentWindow.postMessage(msg, "*");
+      return;
+    }
+    if (inner && ev.source === inner.contentWindow) {
+      window.parent.postMessage(ev.data, host);
+    }
+  });
+
+  window.parent.postMessage({ jsonrpc: "2.0", method: "ui/notifications/sandbox-proxy-ready", params: {} }, host);
+})();

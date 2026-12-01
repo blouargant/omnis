@@ -137,6 +137,10 @@ type ToolCallRecord struct {
 	// Media are the images/audio the call returned (an MCP tool's "media"
 	// refs), kept apart from Result so the result cap never drops them.
 	Media []toolmedia.MediaRef `json:"media,omitempty"`
+	// UI is the MCP Apps view reference the call returned (the result's "ui"
+	// value: server, resource_uri, tool, call_id, file), kept apart from
+	// Result for the same reason, so the view re-renders after a reload.
+	UI json.RawMessage `json:"ui,omitempty"`
 }
 
 // ConversationFile is the on-disk format for a session's history.

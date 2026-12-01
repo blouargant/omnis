@@ -109,6 +109,13 @@ const (
 	// Payload keys: user_id, session_id (session_key optional — derived from
 	// the suffix when absent).
 	EventSessionIndexNow = "session_index_now"
+	// EventAppRPC records one request an MCP App's web page (a "View") made
+	// to omnis (tools/call, resources/read, …), for the audit log.
+	//
+	// Payload keys: session_id, server, method, tool (tools/call only),
+	// outcome ("ok", "denied", "blocked", "not_found", "error",
+	// "rate_limited", "invalid").
+	EventAppRPC = "app_rpc"
 )
 
 // Handler receives the event name and a free-form payload map.
@@ -478,6 +485,10 @@ func summaryLine(event string, payload map[string]any) []byte {
 	var b bytes.Buffer
 	fmt.Fprintf(&b, "[%s] %s", time.Now().Format("15:04:05.000"), event)
 	if payload != nil {
+		if event == EventAppRPC {
+			fmt.Fprintf(&b, " session=%v server=%v method=%v outcome=%v",
+				payload["session_id"], payload["server"], payload["method"], payload["outcome"])
+		}
 		if t, ok := payload["tool"]; ok {
 			fmt.Fprintf(&b, " tool=%v", t)
 		}

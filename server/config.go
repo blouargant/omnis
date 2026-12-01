@@ -82,6 +82,15 @@ type ServerConfig struct {
 	// server, used to build OAuth redirect URIs, e.g. "https://omnis.example".
 	// A trailing slash is trimmed. Overridden by OMNIS_PUBLIC_URL.
 	PublicURL string `yaml:"public_url,omitempty" json:"public_url,omitempty"`
+	// AppsOrigin is the second origin MCP Apps views run on (proxy mode), e.g.
+	// "https://apps.example.com" or "http://127.0.0.1:8091". The same HTTP
+	// server answers it, serving only the sandbox proxy page there. Empty ⇒
+	// sealed mode (opaque iframes). Needs PublicURL (omnis's own origin). In
+	// cookie mode it must be another site. Overridden by OMNIS_APPS_ORIGIN.
+	AppsOrigin string `yaml:"apps_origin,omitempty" json:"apps_origin,omitempty"`
+	// AppsAddr adds a second listen address for the apps origin (a port-only
+	// setup, e.g. ":8091"). Empty ⇒ the apps origin reaches the main listener.
+	AppsAddr string `yaml:"apps_addr,omitempty" json:"apps_addr,omitempty"`
 	// UpdateCheck controls the background self-update poller that checks GitHub
 	// for a newer stable release. Tri-state: absent (nil) leaves it enabled
 	// (the default), false disables it, true forces it on. Always off for "dev"

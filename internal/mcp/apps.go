@@ -211,6 +211,28 @@ func (p *Pool) AppTool(server, name string) (*mcp.Tool, bool) {
 	return t, true
 }
 
+// ListAppTools lists server's tools once with owner's credential, refreshing
+// the registry AppTool reads. AppTool knows a server's tools only after a
+// listing, which no agent has made after a restart or for a deferred server:
+// a reloaded view calls this before refusing a tool it does not find.
+func (p *Pool) ListAppTools(ctx context.Context, server, owner string) error {
+	e, err := p.appEntry(server)
+	if err != nil {
+		return err
+	}
+	switch {
+	case e.handle.oauth != nil:
+		return e.handle.oauth.useOwner(ctx, mcpOwner(owner), func(ctx context.Context, set *serverToolset) error {
+			_, err := set.listTools(ctx)
+			return err
+		})
+	case e.handle.set != nil:
+		_, err := e.handle.set.listTools(ctx)
+		return err
+	}
+	return fmt.Errorf("mcp %s: no session", server)
+}
+
 // CallAppTool runs a tools/call for a view, with owner's credential. Only a
 // tool AppTool accepts is called.
 func (p *Pool) CallAppTool(ctx context.Context, server, owner, tool string, args map[string]any) (*mcp.CallToolResult, error) {
