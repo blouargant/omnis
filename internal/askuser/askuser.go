@@ -31,6 +31,10 @@ const (
 	KindMulti   Kind = "multi"   // choose one or more from a list
 	KindText    Kind = "text"    // free-text answer
 	KindConfirm Kind = "confirm" // yes / no (2 choices, safest first)
+	// KindOAuth asks the user to sign in to a service: the surface opens
+	// Question.Link; the question resolves when the sign-in completes, and a
+	// cancellation declines it.
+	KindOAuth Kind = "oauth"
 )
 
 // Question holds everything a UI surface needs to render the prompt.
@@ -47,6 +51,9 @@ type Question struct {
 	// the input as a masked field (e.g. <input type="password"> in the
 	// web UI). Only meaningful for KindText.
 	Password bool `json:"password,omitempty"`
+	// Link is the URL a KindOAuth question asks the user to open (a short-lived
+	// omnis start URL, never the provider URL itself).
+	Link string `json:"link,omitempty"`
 	// Group, when non-empty, marks this question as part of a coalescible
 	// group (e.g. a burst of install-permission prompts fired in one turn).
 	// A surface MAY render every pending question sharing a (session, group)
@@ -425,6 +432,9 @@ func QuestionToPayload(q Question) map[string]any {
 	}
 	if q.Password {
 		p["password"] = true
+	}
+	if q.Link != "" {
+		p["link"] = q.Link
 	}
 	if q.Resumed {
 		p["resumed"] = true

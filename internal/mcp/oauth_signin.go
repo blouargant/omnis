@@ -1,0 +1,380 @@
+package mcp
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"net/url"
+	"sync"
+	"time"
+
+	"github.com/blouargant/omnis/internal/askuser"
+	"github.com/modelcontextprotocol/go-sdk/auth"
+)
+
+// signInTTL bounds the life of a pending sign-in: its start id and its OAuth
+// state stop working after it.
+const signInTTL = 10 * time.Minute
+
+var (
+	// ErrSignInOutsideToolCall: a sign-in card may only be raised from a tool
+	// call, never while listing tools or opening a session under a model request.
+	ErrSignInOutsideToolCall = errors.New("mcp: OAuth sign-in is only possible inside a tool call")
+	// ErrNonInteractive: nobody can answer a sign-in card in this process.
+	ErrNonInteractive = errors.New("mcp: sign in first (omnis cannot ask anyone in this run)")
+	// ErrSignInDeclined: the user cancelled the sign-in card.
+	ErrSignInDeclined = errors.New("mcp: the user declined to sign in")
+	// ErrWrongOwner: the caller is not the owner of the pending sign-in.
+	ErrWrongOwner = errors.New("mcp: sign-in belongs to another user")
+	// ErrSignInExpired: the pending sign-in is older than its 10-minute life.
+	ErrSignInExpired = errors.New("mcp: sign-in expired")
+	// ErrUnknownSignIn: no pending sign-in has this id or state (or it was used).
+	ErrUnknownSignIn = errors.New("mcp: unknown or already used sign-in")
+	// ErrSignedInElsewhere: a concurrent call for the same (owner, server)
+	// completed the sign-in. Its code is bound to that call's state and PKCE
+	// verifier, so the waiter cannot use it; its caller retries with the stored
+	// token instead.
+	ErrSignedInElsewhere = errors.New("mcp: sign-in completed by a concurrent call; retry")
+)
+
+// serverError is an error whose message names the server while errors.Is
+// still matches the sentinel.
+type serverError struct {
+	sentinel error
+	msg      string
+}
+
+func (e *serverError) Error() string { return e.msg }
+func (e *serverError) Unwrap() error { return e.sentinel }
+
+func nonInteractiveError(server string) error {
+	if server == "" {
+		return ErrNonInteractive
+	}
+	return &serverError{ErrNonInteractive, fmt.Sprintf("Sign in to %s first (omnis cannot ask anyone in this run)", server)}
+}
+
+func declinedError(server string) error {
+	return &serverError{ErrSignInDeclined, fmt.Sprintf("The user declined to sign in to %s", server)}
+}
+
+type toolCallSignInKey struct{}
+type signInNotifyKey struct{}
+
+// WithToolCallSignIn marks ctx as a tool call, where a sign-in may be asked.
+func WithToolCallSignIn(ctx context.Context) context.Context {
+	return context.WithValue(ctx, toolCallSignInKey{}, true)
+}
+
+func toolCallSignIn(ctx context.Context) bool {
+	v, _ := ctx.Value(toolCallSignInKey{}).(bool)
+	return v
+}
+
+// WithSignInNotify makes the server fetcher hand the start path to notify
+// instead of asking a question (a sign-in started ahead of time from the UI).
+func WithSignInNotify(ctx context.Context, notify func(startPath string)) context.Context {
+	return context.WithValue(ctx, signInNotifyKey{}, notify)
+}
+
+func signInNotify(ctx context.Context) func(string) {
+	fn, _ := ctx.Value(signInNotifyKey{}).(func(string))
+	return fn
+}
+
+// CheckSignInAllowed reports whether a sign-in may be asked from ctx: only
+// inside a tool call, and only when someone can answer.
+func CheckSignInAllowed(ctx context.Context) error {
+	return checkSignIn(ctx, "")
+}
+
+func checkSignIn(ctx context.Context, server string) error {
+	if !toolCallSignIn(ctx) {
+		return ErrSignInOutsideToolCall
+	}
+	if askuser.NonInteractive() {
+		return nonInteractiveError(server)
+	}
+	return nil
+}
+
+// randomToken returns 256 random bits, base64url-encoded.
+func randomToken() (string, error) {
+	var b [32]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(b[:]), nil
+}
+
+// stateFromAuthURL reads the OAuth state go-sdk put in the authorization URL.
+func stateFromAuthURL(raw string) (string, error) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", fmt.Errorf("mcp: invalid authorization URL: %w", err)
+	}
+	state := u.Query().Get("state")
+	if state == "" {
+		return "", errors.New("mcp: authorization URL carries no state")
+	}
+	return state, nil
+}
+
+type pendingSignIn struct {
+	id, state, owner, server, session, authURL string
+	deadline                                   time.Time
+	started                                    bool                           // Start consumed the id
+	completed                                  bool                           // Complete consumed the state
+	questionID                                 string                         // the card, when one was asked
+	result                                     chan *auth.AuthorizationResult // buffer 1
+	done                                       chan struct{}                  // closed when the fetcher returns
+	err                                        error                          // the fetcher's error, set before done closes
+}
+
+// SignIns holds the pending OAuth sign-ins of the server: one per (owner,
+// server), reachable by its start id (the card's link) and by its OAuth state
+// (the provider's callback).
+type SignIns struct {
+	reg *askuser.Registry
+	now func() time.Time
+
+	mu        sync.Mutex
+	startPath func(id string) string
+	byID      map[string]*pendingSignIn
+	byState   map[string]*pendingSignIn
+	byKey     map[string]*pendingSignIn
+}
+
+// NewSignIns returns an empty set of pending sign-ins asking on reg.
+func NewSignIns(reg *askuser.Registry) *SignIns {
+	return &SignIns{
+		reg:       reg,
+		now:       time.Now,
+		startPath: func(id string) string { return "/api/mcp/oauth/start?id=" + url.QueryEscape(id) },
+		byID:      map[string]*pendingSignIn{},
+		byState:   map[string]*pendingSignIn{},
+		byKey:     map[string]*pendingSignIn{},
+	}
+}
+
+// SetStartPath installs the start URL of a pending id (the server mounts it
+// under its base path).
+func (s *SignIns) SetStartPath(fn func(id string) string) {
+	if fn == nil {
+		return
+	}
+	s.mu.Lock()
+	s.startPath = fn
+	s.mu.Unlock()
+}
+
+func signInKey(owner, server string) string { return owner + "\x00" + server }
+
+// Fetcher returns the AuthorizationCodeFetcher of one (owner, server) for a
+// session: it registers a pending sign-in, asks the user (or notifies, see
+// WithSignInNotify) and waits for the callback.
+func (s *SignIns) Fetcher(owner, server, sessionID, description string) auth.AuthorizationCodeFetcher {
+	return func(ctx context.Context, args *auth.AuthorizationArgs) (*auth.AuthorizationResult, error) {
+		if err := checkSignIn(ctx, server); err != nil {
+			return nil, err
+		}
+		if args == nil {
+			return nil, errors.New("mcp: no authorization URL")
+		}
+		state, err := stateFromAuthURL(args.URL)
+		if err != nil {
+			return nil, err
+		}
+		p, first, err := s.register(owner, server, sessionID, state, args.URL)
+		if err != nil {
+			return nil, err
+		}
+		if !first {
+			return s.waitOther(ctx, p)
+		}
+		res, err := s.wait(ctx, p, description)
+		s.finish(p, err)
+		return res, err
+	}
+}
+
+// register adds a pending sign-in, or returns the live one of (owner, server)
+// with first=false.
+func (s *SignIns) register(owner, server, session, state, authURL string) (*pendingSignIn, bool, error) {
+	id, err := randomToken()
+	if err != nil {
+		return nil, false, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := signInKey(owner, server)
+	// A live sign-in for the same (owner, server) is shared; an expired one
+	// (its card can no longer complete) does not block a new one.
+	if cur := s.byKey[key]; cur != nil && s.now().Before(cur.deadline) {
+		return cur, false, nil
+	}
+	if _, dup := s.byState[state]; dup {
+		return nil, false, errors.New("mcp: duplicate OAuth state")
+	}
+	p := &pendingSignIn{
+		id: id, state: state, owner: owner, server: server, session: session, authURL: authURL,
+		deadline: s.now().Add(signInTTL),
+		result:   make(chan *auth.AuthorizationResult, 1),
+		done:     make(chan struct{}),
+	}
+	s.byID[id] = p
+	s.byState[state] = p
+	s.byKey[key] = p
+	return p, true, nil
+}
+
+// waitOther waits for the sign-in another call started for the same
+// (owner, server).
+func (s *SignIns) waitOther(ctx context.Context, p *pendingSignIn) (*auth.AuthorizationResult, error) {
+	select {
+	case <-p.done:
+		if p.err != nil {
+			return nil, p.err
+		}
+		return nil, ErrSignedInElsewhere
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (s *SignIns) wait(ctx context.Context, p *pendingSignIn, description string) (*auth.AuthorizationResult, error) {
+	s.mu.Lock()
+	link := s.startPath(p.id)
+	s.mu.Unlock()
+
+	if notify := signInNotify(ctx); notify != nil {
+		notify(link)
+		timer := time.NewTimer(time.Until(p.deadline))
+		defer timer.Stop()
+		select {
+		case res := <-p.result:
+			return res, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-timer.C:
+			return nil, ErrSignInExpired
+		}
+	}
+
+	if s.reg == nil {
+		return nil, nonInteractiveError(p.server)
+	}
+	qid, err := randomToken()
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	p.questionID = qid
+	s.mu.Unlock()
+	qctx, cancel := context.WithCancel(ctx)
+	defer cancel() // dismisses the card if it is still pending
+	answers := make(chan askuser.Answer, 1)
+	go func() {
+		ans, _ := s.reg.Ask(qctx, p.session, askuser.Question{
+			ID:     qid,
+			Kind:   askuser.KindOAuth,
+			Prompt: "Sign in to " + p.server,
+			Link:   link,
+			Item:   &askuser.QuestionItem{Kind: "mcp", Name: p.server, Source: description},
+		})
+		answers <- ans
+	}()
+	for {
+		select {
+		case res := <-p.result:
+			return res, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case ans := <-answers:
+			// Complete delivers the result before it resolves the card.
+			select {
+			case res := <-p.result:
+				return res, nil
+			default:
+			}
+			if ans.Cancelled {
+				if ctx.Err() != nil {
+					return nil, ctx.Err()
+				}
+				return nil, declinedError(p.server)
+			}
+			// An answer that is not a cancellation does not sign in: keep
+			// waiting for the callback.
+			answers = nil
+		}
+	}
+}
+
+// finish removes the pending sign-in and releases its waiters.
+func (s *SignIns) finish(p *pendingSignIn, err error) {
+	s.mu.Lock()
+	if s.byID[p.id] == p {
+		delete(s.byID, p.id)
+	}
+	if s.byState[p.state] == p {
+		delete(s.byState, p.state)
+	}
+	if key := signInKey(p.owner, p.server); s.byKey[key] == p {
+		delete(s.byKey, key)
+	}
+	p.err = err
+	s.mu.Unlock()
+	close(p.done)
+}
+
+// Start consumes a pending id and returns the provider's authorization URL.
+func (s *SignIns) Start(id, owner string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p := s.byID[id]
+	if p == nil || p.started {
+		return "", ErrUnknownSignIn
+	}
+	if !s.now().Before(p.deadline) {
+		delete(s.byID, id)
+		return "", ErrSignInExpired
+	}
+	if p.owner != owner {
+		return "", ErrWrongOwner
+	}
+	p.started = true
+	delete(s.byID, id)
+	return p.authURL, nil
+}
+
+// Complete hands the provider's callback to the waiting fetcher and returns
+// the server name.
+func (s *SignIns) Complete(state, code, iss, owner string) (string, error) {
+	s.mu.Lock()
+	p := s.byState[state]
+	if p == nil || p.completed {
+		s.mu.Unlock()
+		return "", ErrUnknownSignIn
+	}
+	if !s.now().Before(p.deadline) {
+		delete(s.byState, state)
+		s.mu.Unlock()
+		return "", ErrSignInExpired
+	}
+	if p.owner != owner {
+		s.mu.Unlock()
+		return "", ErrWrongOwner
+	}
+	p.completed = true
+	delete(s.byState, state)
+	qid, session := p.questionID, p.session
+	s.mu.Unlock()
+
+	p.result <- &auth.AuthorizationResult{Code: code, State: state, Iss: iss}
+	if qid != "" && s.reg != nil {
+		_ = s.reg.Resolve(session, qid, askuser.Answer{Text: "signed in"})
+	}
+	return p.server, nil
+}
