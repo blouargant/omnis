@@ -248,7 +248,7 @@ func newEngine(d serverDeps) *gin.Engine {
 	r := gin.New()
 	// The apps-host middleware runs before everything else, auth included: on
 	// the MCP Apps origin only the sandbox proxy page exists (see mcp_apps.go).
-	r.Use(appsHostMiddleware(d.Apps, d.BasePath), gin.Recovery(), requestLogger())
+	r.Use(appsHostMiddleware(d), gin.Recovery(), requestLogger())
 
 	// Propagate server shutdown into every request context so long-lived SSE
 	// handlers terminate promptly when rootCtx is cancelled (e.g. on restart).
@@ -351,10 +351,8 @@ func newEngine(d serverDeps) *gin.Engine {
 	api.GET("/mcp/oauth/callback", append(callbackChain, handleOAuthCallback(d))...)
 	// Client ID Metadata Document (no auth: the authorization server fetches it).
 	base.GET(clientMetadataPath, handleClientMetadata(d))
-	// MCP Apps sandbox proxy page: no auth, no session data, served only on the
-	// apps host (proxy mode).
-	base.GET(appsProxyPage, handleAppsProxy(d, "mcp-app-proxy.html", "text/html; charset=utf-8"))
-	base.GET(appsProxyScript, handleAppsProxy(d, "mcp-app-proxy.js", "text/javascript; charset=utf-8"))
+	// The MCP Apps sandbox proxy page is served by appsHostMiddleware (apps
+	// host only, root path) — no route here.
 	// ownerGuard is last but one: it needs the identity the chain above
 	// established; recordBrowserOrigin then notes where the caller's browser
 	// reaches omnis (the OAuth redirect base when public_url is unset).

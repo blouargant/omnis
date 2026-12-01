@@ -272,34 +272,37 @@ func parseOrigin(s string) (*url.URL, error) {
 // only the proxy page whatever the Host, is the recommended setup.
 //
 // appsHostMiddleware runs first on every request: on the apps host only the
-// sandbox proxy page (and its script) is served; every other route — the API
-// and the assets included — answers 404, so a View sharing the proxy's origin
-// can never reach omnis. Other hosts pass through. appsHost "" ⇒ no-op.
-func appsHostMiddleware(apps *appsHost, basePath string) gin.HandlerFunc {
+// sandbox proxy page and its script are served — here, at the ROOT path (the
+// card loads <apps_origin>/mcp-app-proxy.html whatever omnis's base_path) —
+// and every other request, the API and the assets included, answers 404, so a
+// View sharing the proxy's origin can never reach omnis. Other hosts pass
+// through. appsHost "" ⇒ no-op.
+func appsHostMiddleware(d serverDeps) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if !apps.isAppsRequest(c.Request) {
+		if !d.Apps.isAppsRequest(c.Request) {
 			c.Next()
 			return
 		}
-		p := c.Request.URL.Path
-		if c.Request.Method == http.MethodGet && (p == basePath+appsProxyPage || p == basePath+appsProxyScript) {
-			c.Next()
-			return
+		if c.Request.Method == http.MethodGet {
+			if file, ctype, ok := appsProxyFile(c.Request.URL.Path); ok {
+				serveAppsProxy(c, d, file, ctype)
+				c.Abort()
+				return
+			}
 		}
 		c.AbortWithStatus(http.StatusNotFound)
 	}
 }
 
-// handleAppsProxy serves the sandbox proxy page and its script — only on the
-// apps host.
-func handleAppsProxy(d serverDeps, file, ctype string) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		if !d.Apps.isAppsRequest(c.Request) {
-			c.AbortWithStatus(http.StatusNotFound)
-			return
-		}
-		serveAppsProxy(c, d, file, ctype)
+// appsProxyFile maps a root request path to the proxy file it serves.
+func appsProxyFile(path string) (file, ctype string, ok bool) {
+	switch path {
+	case appsProxyPage:
+		return "mcp-app-proxy.html", "text/html; charset=utf-8", true
+	case appsProxyScript:
+		return "mcp-app-proxy.js", "text/javascript; charset=utf-8", true
 	}
+	return "", "", false
 }
 
 // serveAppsProxy writes a proxy file. Its CSP is frame-ancestors only: the
@@ -315,16 +318,20 @@ func serveAppsProxy(c *gin.Context, d serverDeps, file, ctype string) {
 }
 
 // appsOnlyHandler is the handler of the apps_addr listener: the proxy page and
-// its script, whatever the Host; everything else 404.
+// its script at the root path, whatever the Host and base_path; everything
+// else 404.
 func appsOnlyHandler(d serverDeps) http.Handler {
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
 	r.Use(gin.Recovery())
-	r.GET(d.BasePath+appsProxyPage, func(c *gin.Context) {
-		serveAppsProxy(c, d, "mcp-app-proxy.html", "text/html; charset=utf-8")
-	})
-	r.GET(d.BasePath+appsProxyScript, func(c *gin.Context) {
-		serveAppsProxy(c, d, "mcp-app-proxy.js", "text/javascript; charset=utf-8")
+	r.NoRoute(func(c *gin.Context) {
+		if c.Request.Method == http.MethodGet {
+			if file, ctype, ok := appsProxyFile(c.Request.URL.Path); ok {
+				serveAppsProxy(c, d, file, ctype)
+				return
+			}
+		}
+		c.AbortWithStatus(http.StatusNotFound)
 	})
 	return r
 }

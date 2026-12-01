@@ -1,13 +1,18 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	mcpcfg "github.com/blouargant/omnis/internal/mcp"
+	"github.com/blouargant/omnis/internal/sessions"
 )
 
 func TestAppResourceCacheIsBoundedByCount(t *testing.T) {
@@ -72,5 +77,52 @@ func TestAppContextRateLimit(t *testing.T) {
 	// the budget is shared with rpc for the same View
 	if w := f.do(http.MethodPost, "/api/sessions/"+f.sid+"/apps/rpc", `{"call":"`+call+`","method":"ping"}`); w.Code != http.StatusTooManyRequests {
 		t.Fatalf("rpc after the context budget: %d", w.Code)
+	}
+}
+
+// R18: with a base_path, the card still loads <apps_origin>/mcp-app-proxy.html
+// at the root, so both the main engine (apps Host) and the apps_addr listener
+// serve the proxy page and its script at the root path.
+func TestAppsProxyAtRootWithBasePath(t *testing.T) {
+	t.Setenv("OMNIS_HOME", t.TempDir())
+	web := t.TempDir()
+	for _, n := range []string{"mcp-app-proxy.html", "mcp-app-proxy.js", "app.js", "index.html"} {
+		if err := os.WriteFile(filepath.Join(web, n), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d := serverDeps{Registry: sessions.NewEmptyRegistry(), WebDir: web, rootCtx: context.Background(),
+		BasePath: "/omnis",
+		Apps:     newAppsHost("http://apps.example.com:8091", "https://omnis.example.com")}
+	for name, h := range map[string]http.Handler{"engine": newEngine(d), "apps_addr": appsOnlyHandler(d)} {
+		get := func(path string) *httptest.ResponseRecorder {
+			req := httptest.NewRequest(http.MethodGet, path, nil)
+			req.Host = "apps.example.com:8091"
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, req)
+			return w
+		}
+		for _, p := range []string{"/mcp-app-proxy.html", "/mcp-app-proxy.js"} {
+			w := get(p)
+			if w.Code != http.StatusOK || w.Header().Get("Content-Security-Policy") != "frame-ancestors https://omnis.example.com" {
+				t.Fatalf("%s %s: %d %q", name, p, w.Code, w.Header().Get("Content-Security-Policy"))
+			}
+		}
+		for _, p := range []string{"/omnis/mcp-app-proxy.html", "/omnis/api/health", "/omnis/", "/api/health"} {
+			if w := get(p); w.Code != http.StatusNotFound {
+				t.Fatalf("%s %s: %d", name, p, w.Code)
+			}
+		}
+	}
+	// omnis's own host never serves the proxy page (neither path).
+	h := newEngine(d)
+	for _, p := range []string{"/mcp-app-proxy.html", "/omnis/mcp-app-proxy.html"} {
+		req := httptest.NewRequest(http.MethodGet, p, nil)
+		req.Host = "omnis.example.com"
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code == http.StatusOK && strings.Contains(w.Header().Get("Content-Security-Policy"), "frame-ancestors") {
+			t.Fatalf("omnis host served the proxy at %s", p)
+		}
 	}
 }
