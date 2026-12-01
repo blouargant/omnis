@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -53,8 +54,9 @@ const (
 // appsHost is the MCP Apps state of the server: the apps origin (proxy mode)
 // and the per-View rate limiter and UI resource cache.
 type appsHost struct {
-	// origin is apps_origin ("" ⇒ sealed mode); host is its host[:port].
-	origin, host string
+	// origin is apps_origin ("" ⇒ sealed mode); host is its normalised
+	// host[:port] (normalizeHost) and scheme its scheme.
+	origin, host, scheme string
 	// omnisOrigin is the origin the proxy page may be framed by.
 	omnisOrigin string
 
@@ -84,9 +86,29 @@ func newAppsHost(appsOrigin, omnisOrigin string) *appsHost {
 		now:         time.Now,
 	}
 	if u, err := url.Parse(h.origin); err == nil && h.origin != "" {
-		h.host = strings.ToLower(u.Host)
+		h.scheme = strings.ToLower(u.Scheme)
+		h.host = normalizeHost(u.Host, h.scheme)
 	}
 	return h
+}
+
+// normalizeHost lower-cases host[:port] and drops the scheme's default port
+// (:443 for https, :80 for http), so "https://apps.example.com:443" matches a
+// browser's "apps.example.com".
+func normalizeHost(host, scheme string) string {
+	host = strings.ToLower(strings.TrimSpace(host))
+	switch {
+	case scheme == "https" && strings.HasSuffix(host, ":443"):
+		host = strings.TrimSuffix(host, ":443")
+	case scheme == "http" && strings.HasSuffix(host, ":80"):
+		host = strings.TrimSuffix(host, ":80")
+	}
+	return host
+}
+
+// isAppsHost reports whether a request Host is the apps origin's.
+func (h *appsHost) isAppsHost(reqHost string) bool {
+	return h != nil && h.host != "" && normalizeHost(reqHost, h.scheme) == h.host
 }
 
 func (h *appsHost) mode() string {
@@ -199,10 +221,9 @@ func parseOrigin(s string) (*url.URL, error) {
 // sandbox proxy page (and its script) is served; every other route — the API
 // and the assets included — answers 404, so a View sharing the proxy's origin
 // can never reach omnis. Other hosts pass through. appsHost "" ⇒ no-op.
-func appsHostMiddleware(appsHost, basePath string) gin.HandlerFunc {
-	appsHost = strings.ToLower(appsHost)
+func appsHostMiddleware(apps *appsHost, basePath string) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if appsHost == "" || !strings.EqualFold(c.Request.Host, appsHost) {
+		if !apps.isAppsHost(c.Request.Host) {
 			c.Next()
 			return
 		}
@@ -216,21 +237,50 @@ func appsHostMiddleware(appsHost, basePath string) gin.HandlerFunc {
 }
 
 // handleAppsProxy serves the sandbox proxy page and its script — only on the
-// apps host, with a CSP letting only omnis frame it.
+// apps host.
 func handleAppsProxy(d serverDeps, file, ctype string) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		a := d.Apps
-		if a == nil || a.host == "" || !strings.EqualFold(c.Request.Host, a.host) {
+		if !d.Apps.isAppsHost(c.Request.Host) {
 			c.AbortWithStatus(http.StatusNotFound)
 			return
 		}
-		c.Header("Content-Type", ctype)
-		c.Header("Cache-Control", "no-cache")
-		c.Header("X-Content-Type-Options", "nosniff")
-		c.Header("Content-Security-Policy",
-			"default-src 'none'; script-src 'self'; frame-src 'self' blob:; frame-ancestors "+a.omnisOrigin)
-		c.File(filepath.Join(d.WebDir, file))
+		serveAppsProxy(c, d, file, ctype)
 	}
+}
+
+// serveAppsProxy writes a proxy file. Its CSP is frame-ancestors only: the
+// View's srcdoc frame inherits this page's policy, so any script-src or
+// default-src here would block every View's inline script; the View's own
+// injected <meta> CSP governs the View.
+func serveAppsProxy(c *gin.Context, d serverDeps, file, ctype string) {
+	c.Header("Content-Type", ctype)
+	c.Header("Cache-Control", "no-cache")
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Header("Content-Security-Policy", "frame-ancestors "+d.Apps.omnisOrigin)
+	c.File(filepath.Join(d.WebDir, file))
+}
+
+// appsOnlyHandler is the handler of the apps_addr listener: the proxy page and
+// its script, whatever the Host; everything else 404.
+func appsOnlyHandler(d serverDeps) http.Handler {
+	gin.SetMode(gin.ReleaseMode)
+	r := gin.New()
+	r.Use(gin.Recovery())
+	r.GET(d.BasePath+appsProxyPage, func(c *gin.Context) {
+		serveAppsProxy(c, d, "mcp-app-proxy.html", "text/html; charset=utf-8")
+	})
+	r.GET(d.BasePath+appsProxyScript, func(c *gin.Context) {
+		serveAppsProxy(c, d, "mcp-app-proxy.js", "text/javascript; charset=utf-8")
+	})
+	return r
+}
+
+// appMCPError is what a View gets for an MCP server failure: the detail
+// (which may carry a provider's or credential's text) only goes to the log.
+const appMCPError = "MCP server error"
+
+func logAppError(sid, server, what string, err error) {
+	log.Printf("mcp apps: session %s server %s: %s: %v", sid, server, what, err)
 }
 
 // handleAppsMode serves GET /api/mcp/apps.
@@ -276,7 +326,8 @@ func handleAppResource(d serverDeps) gin.HandlerFunc {
 			case errors.Is(err, mcpcfg.ErrUITooLarge):
 				c.JSON(http.StatusUnprocessableEntity, gin.H{"error": "the MCP App UI resource is too large"})
 			default:
-				c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+				logAppError(meta.ID, call.Server, "reading the UI resource", err)
+				c.JSON(http.StatusBadGateway, gin.H{"error": appMCPError})
 			}
 			return
 		}
@@ -294,10 +345,23 @@ func handleAppResource(d serverDeps) gin.HandlerFunc {
 				"frame":    nonNil(res.CSP.Frame),
 				"base_uri": nonNil(res.CSP.BaseURI),
 			},
-			"permissions":    nonNil(res.Permissions),
+			"permissions":    grantablePermissions(res.Permissions),
 			"prefers_border": res.PrefersBorder,
 		})
 	}
+}
+
+// grantablePermissions keeps the permissions a View may be granted: only
+// clipboardWrite (camera, microphone, geolocation are never granted).
+func grantablePermissions(perms []string) []string {
+	out := []string{}
+	for _, p := range perms {
+		if p == "clipboardWrite" {
+			out = append(out, p)
+			break
+		}
+	}
+	return out
 }
 
 // readUIResource reads a UI resource with the session owner's credential,
@@ -420,7 +484,8 @@ func handleAppRPC(d serverDeps) gin.HandlerFunc {
 			case errors.Is(err, mcpcfg.ErrNotUIResource), errors.Is(err, mcpcfg.ErrUITooLarge):
 				reply("", "invalid", nil, &appRPCError{rpcInvalidParams, "not a readable MCP App resource"})
 			case err != nil:
-				reply("", "error", nil, &appRPCError{rpcInternalError, err.Error()})
+				logAppError(meta.ID, call.Server, "resources/read", err)
+				reply("", "error", nil, &appRPCError{rpcInternalError, appMCPError})
 			default:
 				reply("", "ok", map[string]any{"contents": []map[string]any{{
 					"uri": p.URI, "mimeType": mcpcfg.AppMimeType, "text": res.HTML,
@@ -468,7 +533,8 @@ func (d serverDeps) appToolCall(c *gin.Context, meta *sessions.SessionMeta, call
 	}
 	res, err := d.MCPPool.CallAppTool(ctx, call.Server, owner, p.Name, p.Arguments)
 	if err != nil {
-		reply(p.Name, "error", nil, &appRPCError{rpcInternalError, err.Error()})
+		logAppError(meta.ID, call.Server, "tools/call "+p.Name, err)
+		reply(p.Name, "error", nil, &appRPCError{rpcInternalError, appMCPError})
 		return
 	}
 	var resMap map[string]any

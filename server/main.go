@@ -613,14 +613,20 @@ func run() error {
 		}
 		close(errCh)
 	}()
-	// Optional second listener for the MCP Apps origin (port-only setup). It
-	// serves the same handler: the apps-host middleware keeps it to the proxy.
+	// Optional second listener for the MCP Apps origin (port-only setup).
 	var appsSrv *http.Server
 	if a := strings.TrimSpace(serverCfg.AppsAddr); a != "" && apps.origin != "" {
-		appsSrv = &http.Server{Addr: a, Handler: engine, ReadHeaderTimeout: 10 * time.Second}
+		// A dedicated handler: this listener serves only the proxy page,
+		// whatever Host a browser sends. A bind failure is fatal.
+		ln, err := net.Listen("tcp", a)
+		if err != nil {
+			_ = srv.Close()
+			return fmt.Errorf("apps_addr %s: %w", a, err)
+		}
+		appsSrv = &http.Server{Handler: appsOnlyHandler(deps), ReadHeaderTimeout: 10 * time.Second}
 		go func() {
 			log.Printf("server: MCP Apps origin %s listening on %s", apps.origin, a)
-			if err := appsSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			if err := appsSrv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				log.Printf("server: MCP Apps listener: %v", err)
 			}
 		}()

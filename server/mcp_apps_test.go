@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -55,10 +56,14 @@ func newFakeAppServer(t *testing.T, prefix string) *gomcp.Server {
 	}
 	res(appShowURI, mcpcfg.AppMimeType, "<p>hi</p>", gomcp.Meta{"ui": map[string]any{
 		"csp":           map[string]any{"connectDomains": []any{"https://api.example.com"}},
-		"permissions":   map[string]any{"camera": map[string]any{}},
+		"permissions":   map[string]any{"camera": map[string]any{}, "clipboardWrite": map[string]any{}},
 		"prefersBorder": true,
 	}})
 	res("ui://app/plain.html", "text/html", "<p>x</p>", nil)
+	srv.AddResource(&gomcp.Resource{URI: "ui://app/fail.html", Name: "fail", MIMEType: mcpcfg.AppMimeType},
+		func(context.Context, *gomcp.ReadResourceRequest) (*gomcp.ReadResourceResult, error) {
+			return nil, errors.New("backend refused token=sk-SECRET-42")
+		})
 	res("ui://app/big.html", mcpcfg.AppMimeType, strings.Repeat("a", mcpcfg.UIMaxHTMLBytes+1), nil)
 	return srv
 }
@@ -224,7 +229,7 @@ func TestAppResourceRoute(t *testing.T) {
 		t.Fatal(err)
 	}
 	if out.HTML != "<p>hi</p>" || len(out.CSP["connect"]) != 1 || out.CSP["connect"][0] != "https://api.example.com" ||
-		len(out.Permissions) != 1 || out.PrefersBorder == nil || !*out.PrefersBorder {
+		len(out.Permissions) != 1 || out.Permissions[0] != "clipboardWrite" || out.PrefersBorder == nil || !*out.PrefersBorder {
 		t.Fatalf("resource payload: %s", w.Body)
 	}
 	for _, k := range []string{"connect", "resource", "frame", "base_uri"} {
@@ -313,6 +318,20 @@ func TestAppRPCRefusesOtherServerAndModelOnlyTool(t *testing.T) {
 	}
 	if w := f.do(http.MethodPost, "/api/sessions/nope/apps/rpc", `{"call":"c1","method":"ping"}`); w.Code != http.StatusNotFound {
 		t.Fatalf("unknown session: %d", w.Code)
+	}
+}
+
+func TestAppServerErrorsStayInTheLog(t *testing.T) {
+	f := newAppsFixture(t, `{"permissions":{}}`)
+	call := storeCall(t, f.sid, "fail", "app", "ui://app/fail.html", "show")
+	w := f.do(http.MethodGet, "/api/sessions/"+f.sid+"/apps/resource?call="+call, "")
+	if w.Code != http.StatusBadGateway || strings.Contains(w.Body.String(), "SECRET") || !strings.Contains(w.Body.String(), "MCP server error") {
+		t.Fatalf("resource error leaked or wrong: %d %s", w.Code, w.Body)
+	}
+	good := storeCall(t, f.sid, "c1", "app", appShowURI, "show")
+	out := f.rpc(good, "resources/read", `{"uri":"ui://app/fail.html"}`)
+	if b := mustJSON(t, out); strings.Contains(b, "SECRET") || !strings.Contains(b, "MCP server error") {
+		t.Fatalf("resources/read error leaked or wrong: %s", b)
 	}
 }
 
@@ -419,9 +438,70 @@ func TestAppsHostServesOnlyProxy(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("proxy page: %d", w.Code)
 	}
-	want := "default-src 'none'; script-src 'self'; frame-src 'self' blob:; frame-ancestors https://omnis.example.com"
-	if got := w.Header().Get("Content-Security-Policy"); got != want {
-		t.Fatalf("CSP %q", got)
+	// Only frame-ancestors: the srcdoc View inherits this page's CSP, so any
+	// script-src/default-src here would block every View's inline script.
+	csp := w.Header().Get("Content-Security-Policy")
+	if csp != "frame-ancestors https://omnis.example.com" || strings.Contains(csp, "script-src") || strings.Contains(csp, "default-src") {
+		t.Fatalf("CSP %q", csp)
+	}
+	if w.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatal("nosniff missing")
+	}
+	for _, p := range []string{"/api/mcp/oauth/callback", "/oauth/client-metadata.json", "/api/terminal/ws"} {
+		if w := get(apps, p); w.Code != http.StatusNotFound {
+			t.Fatalf("apps host %s: %d", p, w.Code)
+		}
+	}
+	post := httptest.NewRequest(http.MethodPost, "/mcp-app-proxy.html", nil)
+	post.Host = apps
+	pw := httptest.NewRecorder()
+	h.ServeHTTP(pw, post)
+	if pw.Code != http.StatusNotFound {
+		t.Fatalf("POST proxy: %d", pw.Code)
+	}
+	// Host matching ignores case and the scheme's default port.
+	for _, tc := range []struct{ origin, host string }{
+		{"https://apps.example.com:443", "apps.example.com"},
+		{"https://apps.example.com", "APPS.Example.com:443"},
+		{"http://apps.example.com:80", "apps.example.com"},
+		{"http://Apps.Example.com", "apps.example.com:80"},
+	} {
+		d2 := d
+		d2.Apps = newAppsHost(tc.origin, "https://omnis.example.com")
+		req := httptest.NewRequest(http.MethodGet, "/mcp-app-proxy.html", nil)
+		req.Host = tc.host
+		w := httptest.NewRecorder()
+		newEngine(d2).ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s vs host %s: proxy %d", tc.origin, tc.host, w.Code)
+		}
+		req = httptest.NewRequest(http.MethodGet, "/api/health", nil)
+		req.Host = tc.host
+		w = httptest.NewRecorder()
+		newEngine(d2).ServeHTTP(w, req)
+		if w.Code != http.StatusNotFound {
+			t.Fatalf("%s vs host %s: api %d", tc.origin, tc.host, w.Code)
+		}
+	}
+	// The apps_addr listener serves only the proxy, whatever the Host.
+	ah := appsOnlyHandler(d)
+	for host, want := range map[string]int{"localhost:8091": 200, "127.0.0.1:8091": 200, "omnis.example.com": 200} {
+		req := httptest.NewRequest(http.MethodGet, "/mcp-app-proxy.html", nil)
+		req.Host = host
+		w := httptest.NewRecorder()
+		ah.ServeHTTP(w, req)
+		if w.Code != want || w.Header().Get("Content-Security-Policy") != "frame-ancestors https://omnis.example.com" {
+			t.Fatalf("apps listener %s: %d %q", host, w.Code, w.Header().Get("Content-Security-Policy"))
+		}
+		for _, p := range []string{"/api/health", "/", "/assets/app.js", "/api/sessions"} {
+			req := httptest.NewRequest(http.MethodGet, p, nil)
+			req.Host = host
+			w := httptest.NewRecorder()
+			ah.ServeHTTP(w, req)
+			if w.Code != http.StatusNotFound {
+				t.Fatalf("apps listener %s %s: %d", host, p, w.Code)
+			}
+		}
 	}
 	if w := get(apps, "/mcp-app-proxy.js"); w.Code != http.StatusOK {
 		t.Fatalf("proxy script: %d", w.Code)

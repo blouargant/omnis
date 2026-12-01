@@ -248,7 +248,7 @@ func newEngine(d serverDeps) *gin.Engine {
 	r := gin.New()
 	// The apps-host middleware runs before everything else, auth included: on
 	// the MCP Apps origin only the sandbox proxy page exists (see mcp_apps.go).
-	r.Use(appsHostMiddleware(d.Apps.host, d.BasePath), gin.Recovery(), requestLogger())
+	r.Use(appsHostMiddleware(d.Apps, d.BasePath), gin.Recovery(), requestLogger())
 
 	// Propagate server shutdown into every request context so long-lived SSE
 	// handlers terminate promptly when rootCtx is cancelled (e.g. on restart).

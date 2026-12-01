@@ -23,7 +23,11 @@
   // CSP for the View: the spec's default when the resource declares none,
   // else built from its declared domains. Never 'self' in connect-src.
   function buildCSP(csp) {
-    if (typeof csp === "string" && csp) return csp;
+    // A ready-made policy is taken only when it cannot break out of the
+    // <meta> attribute; anything else falls back to the spec default.
+    if (typeof csp === "string") {
+      return csp && !/[\r\n<"]/.test(csp) ? csp : buildCSP(null);
+    }
     if (!csp || typeof csp !== "object") {
       return "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' data:; connect-src 'none';";
     }
@@ -54,12 +58,8 @@
     return "<head>" + meta + "</head>" + html;
   }
 
-  var permissionPolicy = {
-    camera: "camera",
-    microphone: "microphone",
-    geolocation: "geolocation",
-    clipboardWrite: "clipboard-write"
-  };
+  // Only clipboard writes may ever be granted to a View.
+  var permissionPolicy = { clipboardWrite: "clipboard-write" };
 
   function build(params) {
     if (inner || !params || typeof params.html !== "string") return;
@@ -82,7 +82,8 @@
         build(msg.params);
         return;
       }
-      if (inner && inner.contentWindow) inner.contentWindow.postMessage(msg, "*");
+      // The inner frame is same-origin with this page (allow-same-origin).
+      if (inner && inner.contentWindow) inner.contentWindow.postMessage(msg, location.origin);
       return;
     }
     if (inner && ev.source === inner.contentWindow) {
