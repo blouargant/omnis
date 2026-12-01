@@ -109,6 +109,10 @@ func parseRequiresJSON(b []byte) ([]deps.Requirement, error) {
 type gatedSkillToolset struct {
 	*skilltoolset.SkillToolset
 	gate DepGate
+	// fromServer reports a skill served from an MCP server's cache (an
+	// ExtraDir): the gate never applies to those — a server skill declares
+	// no requires.json, and the local one of the same name is not it.
+	fromServer func(name string) bool
 }
 
 func (g *gatedSkillToolset) Tools(ctx adk.ReadonlyContext) ([]tool.Tool, error) {
@@ -119,7 +123,7 @@ func (g *gatedSkillToolset) Tools(ctx adk.ReadonlyContext) ([]tool.Tool, error) 
 	out := make([]tool.Tool, 0, len(inner))
 	for _, t := range inner {
 		if t.Name() == "load_skill" {
-			if wt, werr := newGatedLoadTool(t, g.gate); werr == nil {
+			if wt, werr := newGatedLoadTool(t, g.gate, g.fromServer); werr == nil {
 				out = append(out, wt)
 				continue
 			}
@@ -141,11 +145,12 @@ type runnableSkillTool interface {
 // to the result.
 type gatedLoadTool struct {
 	runnableSkillTool
-	gate DepGate
-	decl *genai.FunctionDeclaration
+	gate       DepGate
+	fromServer func(name string) bool
+	decl       *genai.FunctionDeclaration
 }
 
-func newGatedLoadTool(t tool.Tool, gate DepGate) (tool.Tool, error) {
+func newGatedLoadTool(t tool.Tool, gate DepGate, fromServer func(string) bool) (tool.Tool, error) {
 	rt, ok := t.(runnableSkillTool)
 	if !ok {
 		return nil, fmt.Errorf("skills: load_skill is not a runnable tool")
@@ -154,7 +159,7 @@ func newGatedLoadTool(t tool.Tool, gate DepGate) (tool.Tool, error) {
 	if decl == nil {
 		return nil, fmt.Errorf("skills: load_skill has no declaration")
 	}
-	return &gatedLoadTool{runnableSkillTool: rt, gate: gate, decl: decl}, nil
+	return &gatedLoadTool{runnableSkillTool: rt, gate: gate, fromServer: fromServer, decl: decl}, nil
 }
 
 func (g *gatedLoadTool) Run(ctx adk.ToolContext, args any) (map[string]any, error) {
@@ -163,7 +168,7 @@ func (g *gatedLoadTool) Run(ctx adk.ToolContext, args any) (map[string]any, erro
 		return out, err
 	}
 	name := skillNameFromArgs(args)
-	if name == "" {
+	if name == "" || (g.fromServer != nil && g.fromServer(name)) {
 		return out, nil
 	}
 	if notice := g.gate(ctx, name); notice != "" {

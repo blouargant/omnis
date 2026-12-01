@@ -245,7 +245,7 @@ func TestEventsErrorMapping(t *testing.T) {
 	// A server that is not pooled, or not HTTP, is named in the error.
 	f := newFakeEvents(t)
 	pool := eventsPool(t, f, nil, nil, nil)
-	if _, err := pool.PollEvents(evCtx(t), "nope", "", PollRequest{Name: "x"}); err == nil || err.Error() != `mcp: no HTTP server named "nope"` {
+	if _, err := pool.PollEvents(evCtx(t), "nope", "", PollRequest{Name: "x"}); err == nil || err.Error() != `mcp: no HTTP server named "nope"` || !errors.Is(err, ErrServerNotPooled) {
 		t.Errorf("unknown server err = %v", err)
 	}
 	h, err := pool.Acquire(Server{Name: "local", Command: "true"}, nil)

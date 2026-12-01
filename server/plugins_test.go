@@ -3,7 +3,9 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -104,5 +106,61 @@ func TestEnableOverridesALowerLayerDisable(t *testing.T) {
 	}
 	if ps := listPlugins(t, r); ps[0]["enabled"] != true {
 		t.Fatalf("fresh GET must report demo enabled, got %v", ps)
+	}
+}
+
+// pluginMCPEnv is pluginServerEnv with plugin_mcp_servers mapping the demo
+// plugin onto a declared `aiforge` server.
+func pluginMCPEnv(t *testing.T) (sys, home string) {
+	t.Helper()
+	sys, home = pluginServerEnv(t, `{"agents":["leader"],"router_squad":"none","plugin_mcp_servers":{"demo":["aiforge"]}}`, "")
+	if err := os.WriteFile(filepath.Join(sys, "mcp_config.json"),
+		[]byte(`{"servers":{"aiforge":{"type":"http","url":"http://127.0.0.1:1/mcp"}}}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return sys, home
+}
+
+func TestPluginsRouteReportsMCPServers(t *testing.T) {
+	pluginMCPEnv(t)
+	ps := listPlugins(t, pluginsEngine(t))
+	if len(ps) != 1 {
+		t.Fatalf("want one plugin, got %v", ps)
+	}
+	got, _ := ps[0]["mcp_servers"].([]any)
+	if len(got) != 1 || got[0] != "aiforge" {
+		t.Fatalf("demo must report mcp_servers [aiforge], got %v", ps[0]["mcp_servers"])
+	}
+}
+
+func TestAgentsConfigRoundTripKeepsPluginMCPServers(t *testing.T) {
+	_, home := pluginMCPEnv(t)
+	r := newTestEngine(t, editorFiles())
+	w := do(t, r, http.MethodGet, "/api/config/parsed/agent", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("get: %d %s", w.Code, w.Body.String())
+	}
+	data := parsedAgentData(t, w.Body.String())
+	if w = do(t, r, http.MethodPut, "/api/config/parsed/agent", map[string]any{"data": data}); w.Code != http.StatusOK {
+		t.Fatalf("put: %d %s", w.Code, w.Body.String())
+	}
+	merged, _, err := configedit.LoadMergedSection("agents.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, _ := merged["plugin_mcp_servers"].(map[string]any)
+	if l, _ := m["demo"].([]any); len(l) != 1 || l[0] != "aiforge" {
+		t.Fatalf("plugin_mcp_servers lost on save: %v", merged["plugin_mcp_servers"])
+	}
+	// The mapped servers and the mcp group are part of the plugin agents' base,
+	// so a no-op save forks no overlay for them.
+	entries, _ := os.ReadDir(filepath.Join(home, "registry", "agents"))
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), "demo_") {
+			t.Fatalf("unchanged plugin agent forked an overlay: %s", e.Name())
+		}
+	}
+	if ps := listPlugins(t, pluginsEngine(t)); len(ps) != 1 || ps[0]["mcp_servers"] == nil {
+		t.Fatalf("demo must still report its servers after a save: %v", ps)
 	}
 }

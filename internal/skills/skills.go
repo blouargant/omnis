@@ -47,6 +47,39 @@ func Toolset(ctx context.Context, skillNames []string) (tool.Toolset, error) {
 // ToolsetWith is Toolset with another system instruction
 // (prompt_overrides.json skills.rules); empty means DefaultInstruction.
 func ToolsetWith(ctx context.Context, skillNames []string, instruction string) (tool.Toolset, error) {
+	return ToolsetFor(ctx, skillNames, ToolsetOptions{Instruction: instruction})
+}
+
+// ToolsetOptions shapes one agent's skill toolset.
+type ToolsetOptions struct {
+	// Instruction replaces DefaultInstruction when non-empty.
+	Instruction string
+	// ExtraDirs are skill directories seen by this toolset only — the caches
+	// of the MCP servers the agent mounts. They are never part of
+	// paths.SkillsAllSearchDirs, so the permission-overlay scan, the registry
+	// views and other agents never read them. Every skill under them is
+	// listed even when skillNames is non-empty; a local skill of the same
+	// name wins. A directory that does not exist yet is simply empty, and
+	// one filled later is seen without rebuilding the toolset.
+	ExtraDirs []string
+	// Hide names local skills this toolset does not show (never applied to
+	// ExtraDirs).
+	Hide []string
+	// HideFunc adds names to Hide that are only known later (a server skill
+	// synced after the toolset was built); read at most every
+	// hideCacheTTL. Nil = none.
+	HideFunc func() []string
+	// OnHidden is called with the name of each local skill Hide or HideFunc
+	// keeps out of a skill listing (on every listing: the caller dedups).
+	OnHidden func(name string)
+}
+
+// ToolsetFor builds the skill toolset of one agent. skillNames filters the
+// local skills (nil or empty = all of them); see ToolsetOptions for the rest.
+// With empty options it is byte-identical to ToolsetWith before options
+// existed.
+func ToolsetFor(ctx context.Context, skillNames []string, o ToolsetOptions) (tool.Toolset, error) {
+	instruction := o.Instruction
 	if instruction == "" {
 		instruction = DefaultInstruction
 	}
@@ -55,15 +88,7 @@ func ToolsetWith(ctx context.Context, skillNames []string, instruction string) (
 	if err := os.MkdirAll(paths.SkillsRegistryWriteDir(), 0o755); err != nil {
 		return nil, err
 	}
-	base := newMultiDirSkillsFS(paths.SkillsAllSearchDirs())
-	fsys := base
-	if len(skillNames) != 0 {
-		fsys = newFilteredSkillsFS(base, skillNames)
-	}
-	// Wrap the upstream filesystem source so a single malformed skill (bad
-	// frontmatter, or a name that doesn't match its directory) is skipped
-	// instead of failing the whole toolset — see resilientSource.
-	src := resilientSource{Source: skill.NewFileSystemSource(fsys), fsys: fsys}
+	src, fromExtra := newSkillSource(skillNames, o)
 	ts, err := skilltoolset.New(ctx, skilltoolset.Config{
 		Source:            src,
 		SystemInstruction: instruction,
@@ -75,9 +100,32 @@ func ToolsetWith(ctx context.Context, skillNames []string, instruction string) (
 	// loaded skill's declared `requires:` are checked/installed before the model
 	// proceeds. With no gate this is the byte-identical original behaviour.
 	if g := depGate(); g != nil {
-		return &gatedSkillToolset{SkillToolset: ts, gate: g}, nil
+		return &gatedSkillToolset{SkillToolset: ts, gate: g, fromServer: fromExtra}, nil
 	}
 	return ts, nil
+}
+
+// newSkillSource composes the toolset's filesystem — the local layers
+// (filtered by skillNames, minus Hide), then the extra dirs — and reports
+// which skill names are served by an extra dir.
+func newSkillSource(skillNames []string, o ToolsetOptions) (resilientSource, func(string) bool) {
+	local := newMultiDirSkillsFS(paths.SkillsAllSearchDirs())
+	if len(skillNames) != 0 {
+		local = newFilteredSkillsFS(local, skillNames)
+	}
+	if len(o.Hide) != 0 || o.HideFunc != nil {
+		local = newHidingSkillsFS(local, o.Hide, o.HideFunc, o.OnHidden)
+	}
+	fsys := local
+	fromExtra := func(string) bool { return false }
+	if len(o.ExtraDirs) != 0 {
+		l := &layeredSkillsFS{local: local, extra: newLazyMultiDirSkillsFS(o.ExtraDirs)}
+		fsys, fromExtra = l, l.fromExtra
+	}
+	// Wrap the upstream filesystem source so a single malformed skill (bad
+	// frontmatter, or a name that doesn't match its directory) is skipped
+	// instead of failing the whole toolset — see resilientSource.
+	return resilientSource{Source: skill.NewFileSystemSource(fsys), fsys: fsys}, fromExtra
 }
 
 // ── resilientSource ───────────────────────────────────────────────────────
@@ -182,6 +230,11 @@ func (r resilientSource) LoadResource(ctx context.Context, name, resourcePath st
 	if !ok {
 		return nil, fmt.Errorf("%w: %q must be a relative path inside the skill directory", skill.ErrInvalidResourcePath, resourcePath)
 	}
+	if hasDotSegment(rel) {
+		// Dot-files (a server skill's .mcp-skill.json sidecar) are not
+		// resources.
+		return nil, fmt.Errorf("%w: %q", skill.ErrResourceNotFound, rel)
+	}
 	f, err := r.fsys.Open(path.Join(name, rel))
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -196,8 +249,20 @@ func (r resilientSource) LoadResource(ctx context.Context, name, resourcePath st
 	return f, nil
 }
 
+// hasDotSegment reports whether a clean relative path has a component
+// starting with '.'.
+func hasDotSegment(rel string) bool {
+	for _, seg := range strings.Split(rel, "/") {
+		if strings.HasPrefix(seg, ".") {
+			return true
+		}
+	}
+	return false
+}
+
 // ListResources lists every file of the skill under subpath ("" or "." = the
-// whole skill), relative to the skill root, excluding SKILL.md itself.
+// whole skill), relative to the skill root, excluding SKILL.md itself and
+// dot-files.
 func (r resilientSource) ListResources(ctx context.Context, name, subpath string) ([]string, error) {
 	if err := r.validSkillDir(ctx, name); err != nil {
 		return nil, err
@@ -207,6 +272,9 @@ func (r resilientSource) ListResources(ctx context.Context, name, subpath string
 		rel, ok := cleanResourcePath(subpath)
 		if !ok {
 			return nil, fmt.Errorf("%w: %q must be a relative path inside the skill directory", skill.ErrInvalidResourcePath, subpath)
+		}
+		if hasDotSegment(rel) {
+			return nil, fmt.Errorf("%w: %q", skill.ErrResourceNotFound, rel)
 		}
 		start = rel
 	}
@@ -225,6 +293,12 @@ func (r resilientSource) ListResources(ctx context.Context, name, subpath string
 		if werr != nil {
 			return werr
 		}
+		if p != start && strings.HasPrefix(d.Name(), ".") {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil // dot-files are not resources
+		}
 		if !d.IsDir() && p != "SKILL.md" {
 			out = append(out, p)
 		}
@@ -242,8 +316,10 @@ func (r resilientSource) ListResources(ctx context.Context, name, subpath string
 // skill directories. The root listing is restricted to the named skills;
 // reads within allowed skill directories pass through unchanged.
 type filteredSkillsFS struct {
-	base    fs.FS
-	allowed map[string]bool
+	base fs.FS
+	keep func(name string) bool
+	// onDrop, when set, is told each root entry keep refuses.
+	onDrop func(name string)
 }
 
 func newFilteredSkillsFS(base fs.FS, skillNames []string) fs.FS {
@@ -254,20 +330,20 @@ func newFilteredSkillsFS(base fs.FS, skillNames []string) fs.FS {
 			allowed[n] = true
 		}
 	}
-	return filteredSkillsFS{base: base, allowed: allowed}
+	return filteredSkillsFS{base: base, keep: func(n string) bool { return allowed[n] }}
 }
 
 func (f filteredSkillsFS) Open(name string) (fs.File, error) {
 	clean := path.Clean(name)
 	if clean == "." {
-		return &filteredRootDir{base: f.base, allowed: f.allowed}, nil
+		return &filteredRootDir{base: f.base, keep: f.keep, onDrop: f.onDrop}, nil
 	}
 	// Only allow access inside a permitted top-level directory.
 	top := clean
 	if i := strings.IndexByte(clean, '/'); i >= 0 {
 		top = clean[:i]
 	}
-	if !f.allowed[top] {
+	if !f.keep(top) {
 		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
 	}
 	return f.base.Open(name)
@@ -276,7 +352,8 @@ func (f filteredSkillsFS) Open(name string) (fs.File, error) {
 // filteredRootDir is the virtual root returned by filteredSkillsFS.Open(".").
 type filteredRootDir struct {
 	base    fs.FS
-	allowed map[string]bool
+	keep    func(name string) bool
+	onDrop  func(name string)
 	entries []fs.DirEntry
 	pos     int
 	loaded  bool
@@ -292,8 +369,13 @@ func (d *filteredRootDir) ReadDir(n int) ([]fs.DirEntry, error) {
 	if !d.loaded {
 		all, _ := fs.ReadDir(d.base, ".")
 		for _, e := range all {
-			if e.IsDir() && d.allowed[e.Name()] {
+			if !e.IsDir() {
+				continue
+			}
+			if d.keep(e.Name()) {
 				d.entries = append(d.entries, e)
+			} else if d.onDrop != nil {
+				d.onDrop(e.Name())
 			}
 		}
 		d.loaded = true

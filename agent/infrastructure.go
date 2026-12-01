@@ -7,6 +7,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"time"
@@ -26,6 +27,7 @@ import (
 	"github.com/blouargant/omnis/internal/hookstate"
 	"github.com/blouargant/omnis/internal/lsp"
 	mcpcfg "github.com/blouargant/omnis/internal/mcp"
+	"github.com/blouargant/omnis/internal/mcpskills"
 	"github.com/blouargant/omnis/internal/paths"
 	"github.com/blouargant/omnis/internal/scheduler"
 	"github.com/blouargant/omnis/internal/settings"
@@ -126,6 +128,12 @@ type Infrastructure struct {
 	// handles at build time and releases them when Close is called, so a
 	// hot-reload that only changes one server doesn't restart the others.
 	MCPPool *mcpcfg.Pool
+
+	// MCPSkills keeps the skill cache of every configured HTTP MCP server
+	// current (startup, hourly, on demand). Built here with the single-user
+	// owner; the server installs its owner candidates (SetOwners) and every
+	// surface starts it.
+	MCPSkills *mcpskills.Scheduler
 
 	// Events is the process-wide MCP event-subscription watcher. Set by the
 	// server after BuildInfrastructure (nil on CLI/TUI, which mount no event
@@ -304,6 +312,11 @@ func BuildInfrastructure(ctx context.Context, opts Options) (*Infrastructure, er
 		RouteDirectives: NewRouteRegistry(),
 		SpawnDirectives: NewSpawnRegistry(),
 	}
+	infra.MCPSkills = mcpskills.NewScheduler(infra.MCPPool, skillServers,
+		func() []string { return []string{""} }, time.Now)
+	// Every configured server's cache dir exists before the first agent build,
+	// so a skill synced after boot shows at the next model request.
+	infra.MCPSkills.EnsureDirs()
 	// The Bash tool reports each command's exit status to the lessons tracker
 	// (side channel; the model sees the same text). Installed while lessons are
 	// on; the Manager re-syncs it on every generation change.
@@ -311,6 +324,21 @@ func BuildInfrastructure(ctx context.Context, opts Options) (*Infrastructure, er
 	// Hooks report the session's permission mode on stdin.
 	hooks.SetPermissionModeResolver(func(sid string) string { return infra.PermissionModeFor(sid) })
 	return infra, nil
+}
+
+// skillServers names the HTTP MCP servers of the current merged configuration
+// whose skills are synced (read on every call, so a config edit is picked up).
+func skillServers() []string {
+	cfg, err := mcpcfg.LoadMerged()
+	if err != nil {
+		log.Printf("mcpskills: reading mcp_config.json: %v", err)
+		return nil
+	}
+	var out []string
+	for _, s := range mcpcfg.ConfiguredHTTPServers(cfg) {
+		out = append(out, s.Name)
+	}
+	return out
 }
 
 // PermissionModeFor reports a session's effective permission mode in Claude
@@ -424,6 +452,9 @@ func (i *Infrastructure) Close() error {
 	}
 	i.shutdownLSP()
 	i.Lessons.Close()
+	if i.MCPSkills != nil {
+		i.MCPSkills.Close()
+	}
 	// The event audit log outlives every agent generation (a hot-reload must not
 	// close a file the next generation keeps writing to), so it is closed here —
 	// at process shutdown — and nowhere else.

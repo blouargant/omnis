@@ -61,6 +61,9 @@ var (
 	// ErrNeedsInput: a header of the server uses an ${input:} the owner has
 	// not answered yet.
 	ErrNeedsInput = errors.New("mcp: an input of the server's headers must be answered first")
+	// ErrServerNotPooled: no HTTP server of that name is in the pool (not
+	// configured, or no agent instance has acquired it yet).
+	ErrServerNotPooled = errors.New("mcp: server not in the pool")
 )
 
 // EventType is one event type a server publishes (events/list).
@@ -204,10 +207,16 @@ func (p *Pool) eventsTarget(server string) (eventsTarget, error) {
 		}
 	}
 	if best == nil {
-		return eventsTarget{}, fmt.Errorf("mcp: no HTTP server named %q", server)
+		return eventsTarget{}, notPooledError(server)
 	}
 	return eventsTarget{srv: best.srv, inputs: best.inputs, oauth: best.handle.oauth}, nil
 }
+
+// notPooledError names the server and matches ErrServerNotPooled.
+type notPooledError string
+
+func (e notPooledError) Error() string        { return fmt.Sprintf("mcp: no HTTP server named %q", string(e)) }
+func (e notPooledError) Is(target error) bool { return target == ErrServerNotPooled }
 
 // expandCached replaces every ${input:} of text with owner's cached answer;
 // a missing answer is ErrNeedsInput (never asked here).
@@ -232,8 +241,23 @@ func (p *Pool) expandCached(t eventsTarget, owner, what, text string) (string, e
 	return out, rerr
 }
 
-// eventsCall posts one JSON-RPC request and returns its result.
+// rpcOptions tunes one stateless call: the response cap, the extension
+// declared in the client capabilities and the error -32601 maps to.
+type rpcOptions struct {
+	maxBody     int
+	extension   string
+	unsupported error
+}
+
+// eventsCall posts one JSON-RPC request of the Events extension.
 func (p *Pool) eventsCall(ctx context.Context, server, owner, method, name string, params map[string]any) (json.RawMessage, error) {
+	return p.statelessCall(ctx, server, owner, method, name, params, rpcOptions{
+		maxBody: eventsMaxBody, extension: EventsExtension, unsupported: ErrEventsUnsupported,
+	})
+}
+
+// statelessCall posts one JSON-RPC request and returns its result.
+func (p *Pool) statelessCall(ctx context.Context, server, owner, method, name string, params map[string]any, opt rpcOptions) (json.RawMessage, error) {
 	owner = mcpOwner(owner)
 	t, err := p.eventsTarget(server)
 	if err != nil {
@@ -266,7 +290,7 @@ func (p *Pool) eventsCall(ctx context.Context, server, owner, method, name strin
 		"protocolVersion": EventsProtocolVersion,
 		"clientInfo":      map[string]any{"name": eventsClientName, "version": eventsClientVersion},
 		"io.modelcontextprotocol/clientCapabilities": map[string]any{
-			"extensions": map[string]any{EventsExtension: map[string]any{}},
+			"extensions": map[string]any{opt.extension: map[string]any{}},
 		},
 	}
 	id := eventsReqID.Add(1)
@@ -302,7 +326,7 @@ func (p *Pool) eventsCall(ctx context.Context, server, owner, method, name strin
 	if resp.StatusCode == http.StatusUnauthorized {
 		return nil, fmt.Errorf("mcp %s: %w", server, ErrNeedsSignIn)
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, eventsMaxBody+1))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, int64(opt.maxBody)+1))
 	if err != nil {
 		var ue *url.Error
 		if errors.As(err, &ue) {
@@ -310,8 +334,8 @@ func (p *Pool) eventsCall(ctx context.Context, server, owner, method, name strin
 		}
 		return nil, fmt.Errorf("mcp %s: %s: reading the response: %w", server, method, err)
 	}
-	if len(data) > eventsMaxBody {
-		return nil, fmt.Errorf("mcp %s: %s: response too large (over %d bytes)", server, method, eventsMaxBody)
+	if len(data) > opt.maxBody {
+		return nil, fmt.Errorf("mcp %s: %s: response too large (over %d bytes)", server, method, opt.maxBody)
 	}
 	msg, perr := parseRPCResponse(resp.Header.Get("Content-Type"), data, id)
 	if perr != nil {
@@ -323,7 +347,7 @@ func (p *Pool) eventsCall(ctx context.Context, server, owner, method, name strin
 	if msg.Error != nil {
 		switch msg.Error.Code {
 		case rpcMethodNotFound:
-			return nil, fmt.Errorf("mcp %s: %s: %w", server, method, ErrEventsUnsupported)
+			return nil, fmt.Errorf("mcp %s: %s: %w", server, method, opt.unsupported)
 		case rpcForbidden:
 			return nil, fmt.Errorf("mcp %s: %s: %s (code %d): %w", server, method, msg.Error.Message, msg.Error.Code, ErrNeedsSignIn)
 		}
@@ -380,7 +404,7 @@ func parseRPCResponse(contentType string, data []byte, id int64) (rpcResponse, e
 		return msg, true
 	}
 	sc := bufio.NewScanner(bytes.NewReader(data))
-	sc.Buffer(make([]byte, 64<<10), eventsMaxBody)
+	sc.Buffer(make([]byte, 64<<10), len(data)+1)
 	for sc.Scan() {
 		line := strings.TrimSuffix(sc.Text(), "\r")
 		switch {

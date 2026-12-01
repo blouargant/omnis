@@ -250,47 +250,7 @@ func (c RuntimeAgentConfig) CompressionReserve() int {
 // both the leader and its sub-agents.
 func buildPermissionGate(runtime RuntimeSettings, asker permissions.Asker, bus *events.Bus, clearances *permissions.Clearances, modes *permissions.ModeStore, judge permissions.AutoJudge) (*permissions.Gate, func(), error) {
 	ctx, cancel := context.WithCancel(context.Background())
-	// Skill overlays (in-memory; do not need to be polled).
-	// Merge across every layer of the skills search chain so overlays from
-	// /etc/omnis or .agents/ are not dropped when $HOME/.omnis/registry/skills
-	// happens to exist (even empty). First-wins per skill name matches the
-	// runtime loader's precedence.
-	searchDirs := paths.SkillsAllSearchDirs()
-	seenSkill := map[string]bool{}
-	seenPerm := map[string]bool{}
-	var skillOverlays []*permissions.Config
-	for _, agentCfg := range runtime.Agents {
-		skillNames := agentCfg.Skills
-		if len(skillNames) == 0 {
-			for _, dir := range searchDirs {
-				entries, _ := os.ReadDir(dir)
-				for _, e := range entries {
-					if !e.IsDir() || seenSkill[e.Name()] {
-						continue
-					}
-					seenSkill[e.Name()] = true
-					skillNames = append(skillNames, e.Name())
-				}
-			}
-		}
-		for _, skillName := range skillNames {
-			for _, dir := range searchDirs {
-				permPath := filepath.Join(dir, skillName, "permissions.json")
-				if seenPerm[permPath] {
-					break
-				}
-				if _, err := os.Stat(permPath); err != nil {
-					continue
-				}
-				seenPerm[permPath] = true
-				r, lerr := permissions.Load(permPath)
-				if lerr == nil && r.HasRules() {
-					skillOverlays = append(skillOverlays, r)
-				}
-				break
-			}
-		}
-	}
+	skillOverlays := skillPermissionOverlays(runtime)
 
 	// Merge permissions across EVERY layer of the search chain, low→high, so a
 	// per-user overlay evolves with the package-shipped rule set (the safe
@@ -396,4 +356,52 @@ func samePluginDelegation(runtime RuntimeSettings) func(tc adk.ToolContext, tool
 		p := owner[tc.AgentName()]
 		return p != "" && owner[toolName] == p
 	}
+}
+
+// skillPermissionOverlays loads the permissions.json of every skill the
+// agents may load, from the local skill search chain only: the caches of MCP
+// server skills are never in paths.SkillsAllSearchDirs, so a server can
+// never add a permission rule (in-memory; do not need to be polled).
+func skillPermissionOverlays(runtime RuntimeSettings) []*permissions.Config {
+	// Merge across every layer of the skills search chain so overlays from
+	// /etc/omnis or .agents/ are not dropped when $HOME/.omnis/registry/skills
+	// happens to exist (even empty). First-wins per skill name matches the
+	// runtime loader's precedence.
+	searchDirs := paths.SkillsAllSearchDirs()
+	seenSkill := map[string]bool{}
+	seenPerm := map[string]bool{}
+	var skillOverlays []*permissions.Config
+	for _, agentCfg := range runtime.Agents {
+		skillNames := agentCfg.Skills
+		if len(skillNames) == 0 {
+			for _, dir := range searchDirs {
+				entries, _ := os.ReadDir(dir)
+				for _, e := range entries {
+					if !e.IsDir() || seenSkill[e.Name()] {
+						continue
+					}
+					seenSkill[e.Name()] = true
+					skillNames = append(skillNames, e.Name())
+				}
+			}
+		}
+		for _, skillName := range skillNames {
+			for _, dir := range searchDirs {
+				permPath := filepath.Join(dir, skillName, "permissions.json")
+				if seenPerm[permPath] {
+					break
+				}
+				if _, err := os.Stat(permPath); err != nil {
+					continue
+				}
+				seenPerm[permPath] = true
+				r, lerr := permissions.Load(permPath)
+				if lerr == nil && r.HasRules() {
+					skillOverlays = append(skillOverlays, r)
+				}
+				break
+			}
+		}
+	}
+	return skillOverlays
 }

@@ -228,9 +228,10 @@ func toolsForAgentConfig(ctx context.Context, cfg RuntimeAgentConfig, runtime Ru
 
 	// Build per-agent skills toolset from the agent's explicit skills list.
 	// An empty/nil list means all installed skills in the registry are visible.
-	// Always rebuilt per-agent so each agent sees exactly its declared skills.
+	// Always rebuilt per-agent so each agent sees exactly its declared skills,
+	// plus the skills of the MCP servers it mounts (agentSkillOptions).
 	resolvedSkillTS := skillTS // fallback if Toolset fails
-	if ts, err := skills.ToolsetWith(ctx, cfg.Skills, promptText(runtime, "skills.rules", skills.DefaultInstruction)); err == nil {
+	if ts, err := skills.ToolsetFor(ctx, cfg.Skills, agentSkillOptions(cfg, keys, promptText(runtime, "skills.rules", skills.DefaultInstruction))); err == nil {
 		resolvedSkillTS = ts
 	}
 	// Resolve the candidate MCP handle pool for this agent: by default the

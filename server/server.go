@@ -25,6 +25,7 @@ import (
 	goalpkg "github.com/blouargant/omnis/internal/goal"
 	"github.com/blouargant/omnis/internal/hooks"
 	mcpcfg "github.com/blouargant/omnis/internal/mcp"
+	"github.com/blouargant/omnis/internal/mcpskills"
 	"github.com/blouargant/omnis/internal/scheduler"
 	"github.com/blouargant/omnis/internal/sessindex"
 	"github.com/blouargant/omnis/internal/sessions"
@@ -50,6 +51,9 @@ type serverDeps struct {
 	// MCPPool is the process-wide MCP pool (per-owner OAuth state, sign-in,
 	// sign-out). Nil ⇒ no OAuth server is known.
 	MCPPool *mcpcfg.Pool
+	// MCPSkills syncs the skills HTTP MCP servers publish (nil: no routes
+	// data, no trigger on sign-in).
+	MCPSkills *mcpskills.Scheduler
 	// IdentityHeader names the request header the SSO gateway fills with the
 	// authenticated login. Non-empty ⇒ identityMiddleware enforces it on every
 	// /api/* route against sessions.UserID(), after the token check. Empty in a
@@ -1096,6 +1100,7 @@ func newEngine(d serverDeps) *gin.Engine {
 	auth.GET("/mcp/:server/events", handleListServerEvents(d))
 	auth.POST("/mcp/oauth/:server/start", handleOAuthStartAhead(d))
 	auth.DELETE("/mcp/oauth/:server", handleOAuthSignOut(d))
+	registerMCPSkillsRoutes(auth, d)
 	registerA2ARoutes(auth.Group("/a2a"))
 	registerSquadsRegistryRoutes(auth.Group("/squads-registry"))
 	registerPermissionsRoutes(auth.Group("/permissions-registry"))

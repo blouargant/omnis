@@ -186,6 +186,10 @@ func runCLI(ctx context.Context, opts options, promptArgs []string) error {
 	// MCP OAuth sign-ins complete through a loopback listener; the URL is
 	// printed on stderr and the browser opened when possible.
 	defer cli.InstallOAuth(infra.MCPPool, os.Stderr)()
+	// Skills over MCP: one user, the "" owner (set in BuildInfrastructure).
+	// Started once the instance is built (its servers are in the pool then);
+	// closed before InstallOAuth's uninstall.
+	defer infra.MCPSkills.Close()
 	checkPermissionModeFlag(opts, infra.PermModes)
 	if agentOpts.Repo == "" {
 		agentOpts.Repo = infra.Repo
@@ -199,6 +203,8 @@ func runCLI(ctx context.Context, opts options, promptArgs []string) error {
 	}
 	manager := agent.NewManager(infra, inst)
 	defer manager.Close()
+	infra.MCPSkills.Start(ctx)
+	defer infra.MCPSkills.Close() // also before manager.Close releases the pool (idempotent)
 
 	r, err := runner.New(inst.RunnerConfig)
 	if err != nil {
@@ -259,6 +265,10 @@ func runTUI(ctx context.Context, opts options) error {
 	// chat pane (tview owns the terminal, so nothing goes to stderr).
 	oauthSink := &tui.LineSink{}
 	defer cli.InstallOAuth(infra.MCPPool, oauthSink)()
+	// Skills over MCP: one user, the "" owner (set in BuildInfrastructure).
+	// Started once the instance is built (its servers are in the pool then);
+	// closed before InstallOAuth's uninstall.
+	defer infra.MCPSkills.Close()
 	checkPermissionModeFlag(opts, infra.PermModes)
 	if agentOpts.Repo == "" {
 		agentOpts.Repo = infra.Repo
@@ -272,6 +282,8 @@ func runTUI(ctx context.Context, opts options) error {
 	}
 	manager := agent.NewManager(infra, inst)
 	defer manager.Close()
+	infra.MCPSkills.Start(ctx)
+	defer infra.MCPSkills.Close() // also before manager.Close releases the pool (idempotent)
 
 	registry := sessions.NewRegistry()
 

@@ -250,7 +250,7 @@
 .plugins-row.is-disabled .plugins-row-name { opacity: 0.6; }
 .plugins-row-head { display: flex; align-items: baseline; gap: 0.5rem; flex-wrap: wrap; }
 .plugins-row-name { font-weight: 600; }
-.plugins-row-version, .plugins-row-count, .plugins-row-desc {
+.plugins-row-version, .plugins-row-count, .plugins-row-desc, .plugins-row-mcp {
   font-size: 0.78rem;
   color: var(--text-muted);
 }

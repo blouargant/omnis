@@ -77,6 +77,9 @@ type Server struct {
 	// automatic (by the deferral budget), true = always deferred, false =
 	// never deferred.
 	Deferred *bool `json:"deferred,omitempty"`
+	// Skills controls whether an http server's skills (MCP Skills
+	// extension) are synced: nil = automatic, false = never.
+	Skills *bool `json:"skills,omitempty"`
 	// Auth selects how an http server authenticates: "" / "none" = static
 	// headers (default), "oauth" = per-user OAuth sign-in.
 	Auth string `json:"auth,omitempty"`

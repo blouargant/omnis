@@ -330,6 +330,10 @@ func (m *Manager) Reload(ctx context.Context, opts Options) (*Instance, error) {
 	m.mu.Unlock()
 
 	m.infra.PermModes.SetBypassDisabled(permissions.ReadBypassDisabled(filepath.Join(paths.SystemDir(), "permissions.json")))
+	if m.infra.MCPSkills != nil {
+		// A server added by this reload gets its cache dir before the build.
+		m.infra.MCPSkills.EnsureDirs()
+	}
 	inst, err := BuildInstance(ctx, m.infra, opts, nextGen)
 	if err != nil {
 		return nil, fmt.Errorf("reload: %w", err)
@@ -372,6 +376,10 @@ func (m *Manager) Reload(ctx context.Context, opts Options) (*Instance, error) {
 	// Only now — the generation is live — do the plugin hook layers follow it.
 	// Under m.mu, so two installs apply their layers in promotion order.
 	m.infra.installPluginHooks(inst)
+	if m.infra.MCPSkills != nil {
+		// A server that answered "no skills" is asked again after a reload.
+		m.infra.MCPSkills.Reset()
+	}
 	// Retire every generation BELOW the new current that has no pinned sessions.
 	// A full sweep (not just the immediately-previous generation) so out-of-order
 	// reload completion can't strand an idle intermediate generation in the map,

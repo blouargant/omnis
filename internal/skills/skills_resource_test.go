@@ -112,3 +112,30 @@ func TestListResourcesWholeSkill(t *testing.T) {
 		t.Errorf("ListResources(../other) error = %v, want ErrInvalidResourcePath", err)
 	}
 }
+
+// Dot-files (the .mcp-skill.json sidecar of a server skill) are neither
+// listed nor loadable as resources.
+func TestDotFilesAreNotResources(t *testing.T) {
+	root := t.TempDir()
+	skillDir := filepath.Join(root, "iaparc")
+	writeSkill(t, skillDir, "iaparc")
+	writeFile(t, skillDir, "projects.md", "projects doc")
+	writeFile(t, skillDir, ".mcp-skill.json", `{"server":"forge"}`)
+	writeFile(t, skillDir, "apply/.hidden", "x")
+	writeFile(t, skillDir, ".git/config", "x")
+	fsys := os.DirFS(root)
+	src := resilientSource{Source: skill.NewFileSystemSource(fsys), fsys: fsys}
+
+	got, err := src.ListResources(context.Background(), "iaparc", "")
+	if err != nil || !slices.Equal(got, []string{"projects.md"}) {
+		t.Errorf("ListResources = %v, %v", got, err)
+	}
+	if _, err := src.ListResources(context.Background(), "iaparc", ".git"); !errors.Is(err, skill.ErrResourceNotFound) {
+		t.Errorf("ListResources(.git) error = %v, want ErrResourceNotFound", err)
+	}
+	for _, rel := range []string{".mcp-skill.json", "apply/.hidden", ".git/config"} {
+		if _, err := readResource(t, src, rel); !errors.Is(err, skill.ErrResourceNotFound) {
+			t.Errorf("LoadResource(%q) error = %v, want ErrResourceNotFound", rel, err)
+		}
+	}
+}

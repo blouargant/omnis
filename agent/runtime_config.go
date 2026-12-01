@@ -18,6 +18,7 @@ import (
 	"github.com/blouargant/omnis/internal/claudeplugins"
 	"github.com/blouargant/omnis/internal/configedit"
 	"github.com/blouargant/omnis/internal/hooks"
+	mcpcfg "github.com/blouargant/omnis/internal/mcp"
 	"github.com/blouargant/omnis/internal/paths"
 )
 
@@ -273,6 +274,10 @@ type runtimeConfigFile struct {
 	// Lessons is the fleet-wide agent-lessons switch. Absent ⇒ off.
 	// OMNIS_LESSONS (when set) overrides it.
 	Lessons *lessonsFile `json:"lessons,omitempty"`
+	// PluginMCPServers maps a Claude Code plugin name to the MCP servers (from
+	// mcp_config.json) mounted on every agent of that plugin, e.g.
+	// {"iapcli": ["aiforge"]}. Unknown servers are dropped with a log line.
+	PluginMCPServers map[string][]string `json:"plugin_mcp_servers,omitempty"`
 	// Models is no longer a supported field in agents.json. It is detected
 	// here only to produce a clear migration error. Move the block to
 	// models.json (see RuntimeSettings.ModelsConfigPath).
@@ -1289,7 +1294,17 @@ func loadClaudePlugins(out *RuntimeSettings, cfg runtimeConfigFile, modelsCfg mo
 	for k, v := range modelsCfg.ClaudeModelMap {
 		modelMap[strings.ToLower(strings.TrimSpace(k))] = strings.ToLower(strings.TrimSpace(v))
 	}
-	cat := newPluginCatalog(plugins, func(n string) bool { return !disabled[n] }, modelMap, out.Models)
+	mcpByPlugin := pluginMCPServers(cfg)
+	discovered := map[string]bool{}
+	for _, p := range plugins {
+		discovered[strings.ToLower(p.Name)] = true
+	}
+	for plugin := range cfg.PluginMCPServers {
+		if k := strings.ToLower(strings.TrimSpace(plugin)); !discovered[k] {
+			log.Printf("claude plugins: plugin_mcp_servers names plugin %q, which was not discovered; ignored", k)
+		}
+	}
+	cat := newPluginCatalog(plugins, func(n string) bool { return !disabled[n] }, modelMap, out.Models, mcpByPlugin)
 
 	taken := map[string]bool{}
 	for _, a := range out.Agents {
@@ -1343,6 +1358,49 @@ func loadClaudePlugins(out *RuntimeSettings, cfg runtimeConfigFile, modelsCfg mo
 	}
 	res.catalog, res.skillDirs = cat, skillDirs
 	return res
+}
+
+// pluginMCPServers is agents.json plugin_mcp_servers keyed by lower-cased
+// plugin name, each list holding only the servers the MCP config declares (by
+// their configured name, once each). An unknown server is dropped with a log
+// line, never a failed config. No mapping reads nothing.
+func pluginMCPServers(cfg runtimeConfigFile) map[string][]string {
+	if len(cfg.PluginMCPServers) == 0 {
+		return nil
+	}
+	var mc *mcpcfg.Config
+	var err error
+	if p := strings.TrimSpace(cfg.MCPConfigPath); p != "" {
+		mc, err = mcpcfg.Load(p)
+	} else {
+		mc, err = mcpcfg.LoadMerged()
+	}
+	known := map[string]string{} // lower-cased → configured name
+	if err != nil {
+		log.Printf("claude plugins: plugin_mcp_servers ignored, the MCP config could not be read: %v", err)
+	} else {
+		for name := range mc.Servers {
+			known[strings.ToLower(name)] = name
+		}
+	}
+	out := map[string][]string{}
+	for plugin, servers := range cfg.PluginMCPServers {
+		plugin = strings.ToLower(strings.TrimSpace(plugin))
+		seen := map[string]bool{}
+		for _, s := range servers {
+			s = strings.TrimSpace(s)
+			name, ok := known[strings.ToLower(s)]
+			if !ok {
+				log.Printf("claude plugin %q: plugin_mcp_servers names %q, which is not an MCP server of mcp_config.json; dropped", plugin, s)
+				continue
+			}
+			if !seen[name] {
+				seen[name] = true
+				out[plugin] = append(out[plugin], name)
+			}
+		}
+	}
+	return out
 }
 
 // pluginSquadFromMerged builds the plugin's squad from the MERGED agent entries
