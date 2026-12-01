@@ -92,7 +92,7 @@ Event subscriptions**:
   it is bound to; you can delete it.
 
 ```
-/watch iaparc workload.status {"ids":["job-42"]}: tell me if it fails and why
+/watch iaparc workload.status {"kind":"job_run","object":"job-42","status_classes":["failed"]}: tell me why it failed
 /watch                       (opens Settings → Automation)
 ```
 
@@ -103,9 +103,14 @@ have; all fields must match), a squad and a collection.
 Things to know:
 
 - A subscription is **yours**: it uses your own sign-in to the MCP server, and
-  other users never see it. If the server needs you to sign in (or supplies an
-  input you have not given), the subscription shows **sign-in needed** /
-  **input needed** and resumes once you do.
+  other users never see it. If the server asks you to sign in, the
+  subscription shows **sign-in or access needed**: it resumes as soon as you
+  sign in, and is retried every 15 minutes anyway (the same answer can mean
+  you are signed in but lack the right to read that event). If the server
+  needs an input you have not given, it shows **input needed** and is retried
+  every 5 minutes (give the input by using one of the server's tools in a
+  chat). In both cases, and for **error**, the **Retry** button (or resuming
+  it) tries again at once.
 - At most **50** subscriptions per user.
 - A server that does not support events at all is reported as **unsupported**;
   any other failure (including arguments the server rejects) is retried with a

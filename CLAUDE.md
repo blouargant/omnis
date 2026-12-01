@@ -2160,7 +2160,7 @@ Automation / with `/watch` and each batch of events runs instructions in a
   event, arguments, match, kind, session_id, note, instructions, squad,
   collection, once, cursor, seen_ids, status, last_error, created_at,
   expires_at, last_event_at), `Watcher` (one goroutine per subscription,
-  `Add`/`Remove`/`Edit`/`SetPaused`/`List`/`OnChange`/`Start`), the dot-path
+  `Add`/`Remove`/`Edit`/`SetPaused`/`List`/`ListErr`/`Resume`/`OnChange`/`Start`), the dot-path
   `match` filter (every path must match). Stdlib + `internal/mcp` only.
   [server/events.go](server/events.go): `eventDeliverer` (the `Deliverer` the
   watcher calls) + the routes. [agent/events_tools.go](agent/events_tools.go):
@@ -2181,8 +2181,9 @@ Automation / with `/watch` and each batch of events runs instructions in a
   the add form); `POST` `{server, event, arguments, match, instructions, squad,
   collection}` → `{subscription}` (standing only: kind/session_id/owner in the
   body are ignored; 409 over the limit, 404 unknown server, 422 unsupported /
-  needs sign-in / needs input with the message); `PATCH /:id` `{paused?,
-  instructions?, squad?, collection?}` (edits only on a standing one); `DELETE
+  needs sign-in / needs input with the message, 409 for a store of another
+  owner); `PATCH /:id` `{paused?, instructions?, squad?, collection?}` (edits
+  only on a standing one; `paused:false` on a stuck one retries now); `DELETE
   /:id`; `GET /api/mcp/:server/events` → `{events:[{name, description,
   delivery, inputSchema, payloadSchema}]}`. An empty squad means
   `Manager.StartSquad()` (R6: the router unless `start_squad` is set), like a
@@ -2229,14 +2230,36 @@ Automation / with `/watch` and each batch of events runs instructions in a
     `since`; the tool result adds "Watching starts now: if the job may already
     have ended, read its current state". R5: `watch_event` sets `once=true`
     unless the agent passes `once=false`.
-  - **Statuses**: `active`, `paused`, `needs_sign_in` / `needs_input` (resume on
-    the user's sign-in / answer — the watcher listens for the resume token),
-    `unsupported` (only JSON-RPC -32601, `mcp.ErrEventsUnsupported`: the server has
+  - **Statuses**: `active`, `paused`, `needs_sign_in` (a sign-in wakes it at
+    once — `notifyAuthChanged` → `Watcher.Resume`, which outside cookie mode
+    resumes `sessions.UserID()`, since the OAuth callback carries no login —
+    and it is re-polled every **15 minutes** anyway, `signInRetry`),
+    `needs_input` (re-polled every **5 minutes**, `inputRetry`: nothing calls
+    `Resume` when an input is answered, and the answer is only cached during a
+    turn of its owner), `unsupported` (only JSON-RPC -32601, `mcp.ErrEventsUnsupported`: the server has
     no events; no retry), `error` (any other failure, including a server
     rejecting the arguments with another JSON-RPC error: backoff 5 s → 5 min,
     `last_error` shown; the create route answers 502), `expired` (chat, 7
     days; removed at boot or when its loop next wakes). The poll interval is the server's
-    `nextPollMs`, clamped to ≥ 1 s (default 5 s).
+    `nextPollMs`, clamped to ≥ 1 s (default 5 s). **Manual retry**: `PATCH
+    /:id {paused:false}` (`SetPaused(…, false)`, the list's **Retry** button)
+    on a subscription in `needs_sign_in`, `needs_input` or `error` restarts its
+    loop with one poll now; the stored status changes when that poll answers.
+  - **JSON-RPC -32024 reads as `needs_sign_in`**, but IA Parc may also answer it
+    for a missing read right while signed in (**to verify live**): the status
+    text says "sign-in or access needed", the error keeps the server's message,
+    and the agent's tool error adds "if already signed in, the user may lack
+    access to this event".
+  - **`watch_event` with `since` validates first.** The watcher stores a
+    subscription that has a cursor without polling, so `watch_event` makes one
+    poll from `since` (`MaxEvents` 1, its events dropped — the loop reads them
+    again) and maps its error like any other before calling `Add`: bad
+    arguments, a missing input or an unsupported server reach the model at once.
+  - **A store recorded under another owner** (the single configured user
+    changed): `Store` reads fail with `ErrForeignOwner` ("…event_subscriptions.json
+    belongs to "x", configured user is "y": rename or remove it"), logged once
+    at boot by `LoadAll`, and the list/create routes answer 409 with the same
+    text (`Watcher.ListErr`).
   - **A chat subscription is bound to its session**: the list shows it with a
     link, the user may delete it, but the UI offers delete only (PATCH can still pause it; the agent owns it).
 - **Web UI** ([web/event-subs.js](web/event-subs.js): `parseWatchCommand`,

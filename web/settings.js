@@ -1435,9 +1435,10 @@ const BASE_PATH = window.BASE_PATH || "";
 
   async function renderAutomation() {
     registriesHubRefresh = null;
-    // Keep the (possibly half-filled) event-subscription add form across the re-render.
+    // Keep the (possibly half-filled) event-subscription add form across a
+    // re-render of this panel; anything older (the panel was left) is dropped.
     const keptAdd = bodyEl.querySelector("#evsub-add");
-    if (keptAdd && keptAdd.dataset.built) evState.addNode = keptAdd;
+    evState.addNode = keptAdd && keptAdd.dataset.built ? keptAdd : null;
     // Snapshot which rows have their run-history / edit panels open so a re-render
     // (a run firing via the schedule_run SSE, an edit save, a per-run delete)
     // restores them instead of collapsing everything the user had expanded.
@@ -1612,6 +1613,7 @@ const BASE_PATH = window.BASE_PATH || "";
     const standing = s.kind === "standing";
     const when = s.last_event_at && !String(s.last_event_at).startsWith("0001") ? fmtSchedTime(s.last_event_at) : tr("set.sched.never");
     const bad = s.status !== "active" && s.status !== "paused";
+    const stuck = s.status === "needs_sign_in" || s.status === "needs_input" || s.status === "error";
     const link = !standing && s.session_id
       ? `<button type="button" class="sched-link" data-open="${escHtml(s.session_id)}">${escHtml(tr("set.evsub.openSession"))}</button>` : "";
     const detail = standing ? (s.instructions || "") : (s.note || "");
@@ -1640,6 +1642,7 @@ const BASE_PATH = window.BASE_PATH || "";
           </div>
         </div>
         <div class="sched-actions">
+          ${stuck ? `<button type="button" class="btn-small" data-eact="retry" data-tip="${escHtml(tr("set.evsub.retryTip"))}">${escHtml(tr("set.evsub.retry"))}</button>` : ""}
           ${standing ? `<button type="button" class="btn-small" data-eact="edit">${escHtml(tr("set.sched.edit"))}</button>
           <button type="button" class="btn-small" data-eact="toggle">${s.status === "paused" ? escHtml(tr("set.evsub.resume")) : escHtml(tr("set.evsub.pause"))}</button>` : ""}
           <button type="button" class="btn-small btn-danger" data-eact="delete">${escHtml(tr("set.sched.delete"))}</button>
@@ -1765,6 +1768,7 @@ const BASE_PATH = window.BASE_PATH || "";
     try { const r = await fetch(BASE_PATH + "/api/squads", { headers: authHeaders() }); if (r.ok) { const j = await r.json(); evState.squads = Array.isArray(j.squads) ? j.squads.map(x => x.name) : []; } } catch (_) {}
     try { const r = await fetch(BASE_PATH + "/api/collections", { headers: authHeaders() }); if (r.ok) { const j = await r.json(); evState.collections = Array.isArray(j.collections) ? j.collections.map(x => x.name).filter(n => n && n.toLowerCase() !== "general") : []; } } catch (_) {}
     box.dataset.built = "1";
+    box.dataset.servers = addFormServersKey(evState.servers);
     box.innerHTML = `
       <h4>${escHtml(tr("set.evsub.addTitle"))}</h4>
       <label>${escHtml(tr("set.evsub.server"))}
@@ -1854,7 +1858,8 @@ const BASE_PATH = window.BASE_PATH || "";
         if (act === "edit") { const ed = row.querySelector(".sched-edit"); ed.hidden = !ed.hidden; return; }
         if (act === "cancel") { row.querySelector(".sched-edit").hidden = true; return; }
         let r;
-        if (act === "toggle") r = await evApi("/" + encodeURIComponent(id), { method: "PATCH", body: JSON.stringify({ paused: !(sub && sub.status === "paused") }) });
+        if (act === "retry") r = await evApi("/" + encodeURIComponent(id), { method: "PATCH", body: JSON.stringify({ paused: false }) });
+        else if (act === "toggle") r = await evApi("/" + encodeURIComponent(id), { method: "PATCH", body: JSON.stringify({ paused: !(sub && sub.status === "paused") }) });
         else if (act === "save") r = await evApi("/" + encodeURIComponent(id), { method: "PATCH", body: JSON.stringify({ instructions: row.querySelector(".evsub-edit-instr").value.trim() }) });
         else if (act === "delete") {
           const ok = await uiConfirm({
@@ -1869,8 +1874,10 @@ const BASE_PATH = window.BASE_PATH || "";
         await refreshEventSubs();
       } catch (err) { setStatus(String(err), "error"); }
     });
-    if (evState.addNode && evState.servers.length) {
-      sec.querySelector("#evsub-add").replaceWith(evState.addNode);
+    const kept = evState.addNode;
+    evState.addNode = null;
+    if (reusableAddForm(kept, evState.servers)) {
+      sec.querySelector("#evsub-add").replaceWith(kept);
     } else if (evState.servers.length) await buildEventForm();
     else sec.querySelector("#evsub-add").innerHTML = `<p class="settings-hint">${escHtml(tr("set.evsub.noServers"))}</p>`;
   }

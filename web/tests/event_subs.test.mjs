@@ -46,3 +46,13 @@ test("argument fields from an input schema", () => {
     [["kind", "select", true], ["states", "multi", false], ["name", "text", false], ["n", "number", false], ["o", "json", false]]);
   assert.deepEqual(argumentFields(null), []);
 });
+
+test("a kept add form is reused only when built for the same servers", () => {
+  const { reusableAddForm, addFormServersKey } = require("../event-subs.js");
+  const node = (servers, built = "1") => ({ dataset: { built, servers: addFormServersKey(servers) } });
+  assert.equal(reusableAddForm(null, ["a"]), false);
+  assert.equal(reusableAddForm(node(["a"], ""), ["a"]), false);
+  assert.equal(reusableAddForm(node(["a"]), ["a"]), true);
+  assert.equal(reusableAddForm(node(["a"]), ["a", "b"]), false);
+  assert.equal(reusableAddForm(node(["a"]), []), false);
+});

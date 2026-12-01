@@ -79,8 +79,23 @@ function argumentFields(schema) {
   });
 }
 
-if (typeof module !== "undefined" && module.exports) module.exports = { parseWatchCommand, subscriptionSummary, subscriptionFilter, argumentFields };
+// addFormServersKey identifies the server list an add form was built for.
+function addFormServersKey(servers) {
+  return JSON.stringify(Array.isArray(servers) ? servers : []);
+}
+
+// reusableAddForm: a kept (half-filled) add form may be re-attached only when
+// it was built and its server list is still the current one.
+function reusableAddForm(node, servers) {
+  return !!(node && node.dataset && node.dataset.built && Array.isArray(servers) && servers.length
+    && node.dataset.servers === addFormServersKey(servers));
+}
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = { parseWatchCommand, subscriptionSummary, subscriptionFilter, argumentFields, addFormServersKey, reusableAddForm };
+}
 if (typeof window !== "undefined") {
   window.parseWatchCommand = parseWatchCommand; window.subscriptionSummary = subscriptionSummary;
   window.subscriptionFilter = subscriptionFilter; window.argumentFields = argumentFields;
+  window.addFormServersKey = addFormServersKey; window.reusableAddForm = reusableAddForm;
 }
