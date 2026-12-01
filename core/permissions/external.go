@@ -34,10 +34,14 @@ func defaultAskCleared(ctx context.Context) bool {
 // its server declares destructive) asks whatever the rules say, except a deny
 // and bypassPermissions; in dontAsk, where no card is ever shown, it is denied.
 //
+// toolName is the tool's permission name (mcp__<server>__<tool>); bareName,
+// when not empty, the bare MCP tool name, so a rule written for it still
+// matches exactly as for an agent's call (CheckToolVerdictMode).
+//
 // Session grants made here are kept under cacheKey only: they never cover an
 // agent's call, and an agent's grants never cover these. Persisted grants
 // ("in this project", "always") are ordinary rules and apply to both.
-func (g *Gate) CheckExternal(ctx context.Context, sessionID, cacheKey, toolName string, args map[string]any, cwd string, forceAsk bool, ask func(input, reason string) AskOutcome) (allowed bool, reason string) {
+func (g *Gate) CheckExternal(ctx context.Context, sessionID, cacheKey, toolName, bareName string, args map[string]any, cwd string, forceAsk bool, ask func(input, reason string) AskOutcome) (allowed bool, reason string) {
 	if g == nil || g.cfg.Source == nil {
 		return false, "no permission gate"
 	}
@@ -50,7 +54,7 @@ func (g *Gate) CheckExternal(ctx context.Context, sessionID, cacheKey, toolName 
 	input := flattenArgs(args)
 	snap := g.cfg.Source.Snapshot()
 	mode := g.modeFor(snap, sessionID)
-	v := snap.CheckArgsVerdictMode(toolName, args, cwd, mode)
+	v := snap.CheckToolVerdictMode(toolName, bareName, args, cwd, mode)
 	if v.Decision == DecisionDeny {
 		return false, v.Reason
 	}

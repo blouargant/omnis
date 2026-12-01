@@ -93,6 +93,11 @@ func (t *deferredTool) MCPAnnotations() *gomcp.ToolAnnotations {
 	return nil
 }
 
+// PermissionName forwards the wrapped tool's permission name
+// (mcp__<server>__<tool> for an MCP tool), so the gate, hooks and persisted
+// rules see a deferred MCP tool exactly as a declared one.
+func (t *deferredTool) PermissionName() string { return permissions.PermissionName(t.inner) }
+
 // OmnisSignInPlaceholder forwards the MCP sign-in placeholder's marker, which
 // the permission gate keys on (core/permissions.IsSignInPlaceholder).
 func (t *deferredTool) OmnisSignInPlaceholder() bool {

@@ -2547,7 +2547,10 @@ self-written test apps** (no third-party app, no ext-apps SDK download).
   over an allow rule — except in `dontAsk`, which never shows a card: there it
   is **denied** (as is an unmatched call);
   grants from an app's card are cached under **`app:<server>`**, never shared
-  with agents' grants either way; persisted rules apply to both. Refused ⇒
+  with agents' grants either way; persisted rules apply to both — an agent's
+  call of the tool is evaluated under the same `mcp__<server>__<tool>` name (see
+  "MCP tools are evaluated as…" in the permissions section), so a rule saved from
+  either card, or a deny rule, covers both paths. Refused ⇒
   -32000 `Denied: <reason>`. An unpinned (not active) session is refused.
   Then `Pool.CallAppTool`, then `RunAppPostHooks` — a PostToolUse block ⇒
   `{isError:true, content:"[BLOCKED BY HOOK] <reason>"}` to the View.
@@ -4213,6 +4216,32 @@ calls fall through to the mode default (ask in `default` mode).
   word-boundary, compound-command splitting, wrapper stripping, built-in
   read-only allowlist); paths use gitignore anchors in
   [match_path.go](core/permissions/match_path.go).
+- **MCP tools are evaluated as `mcp__<server>__<tool>`** (Claude Code's
+  naming), though the model still calls the bare MCP tool name. An MCP tool
+  reports it through `PermissionName()` (`permissions.PermissionNamed`,
+  [core/permissions/names.go](core/permissions/names.go); `mcpTool` in
+  [internal/mcp/toolset.go](internal/mcp/toolset.go), forwarded by
+  `deferredTool` — **any new wrapper around an MCP tool must forward it**, like
+  `MCPAnnotations()`; the `connect_<server>` sign-in placeholder keeps its own
+  name and marker). `permissions.PermissionName(t)` is used by the gate (rules
+  via `CheckToolVerdictMode`, the approval cache incl. per-tool session grants,
+  the card's tool label, deny/judge messages, persisted rules), by the hooks
+  (`PreToolUse`/`PostToolUse` matcher subject, input `tool_name`, attempt
+  counters) and by hook clearances (Grant and Take keys agree). The app path
+  (`appToolName` = `permissions.MCPToolName`) produces the identical name, so a
+  rule or a persisted grant applies to an agent's and an app's call alike;
+  **session** grants stay separate (`app:<server>` cache key for apps). "Allow
+  always / in this project" on an MCP tool persists the spec `mcp__<srv>__<tool>`
+  (any arguments, like Claude Code). **Transition:** a rule written for the bare
+  name — a spec naming it, or a regex over the bare probe (`^t {…}$`, what older
+  builds persisted) — still matches the MCP tool on both paths, and logs once per
+  rule string `rule "t" matched MCP tool "t" by its bare name; write it as
+  "mcp__srv__t"`; a class rule (bare `Agent`, `Read`…) never matches through the
+  bare name. An **unanchored** bare hook matcher (`show_counter`) still matches
+  the qualified name; an **anchored** one (`^show_counter$`) no longer fires and
+  must be rewritten `mcp__<srv>__show_counter`. Agent lessons keep keying on the
+  bare tool name (their files stay readable; nothing compares them to rules), and
+  the budget/caps key on agent names or non-MCP tools, so they are unchanged.
 - **An output redirection disqualifies a read-only command**
   (`hasWriteRedirect`, checked first in `isReadOnlyCommand`, so it covers step 5
   of `CheckArgs`, `bashAllowed`, `allReadOnly` — plan mode and read-only agents —
@@ -4436,7 +4465,8 @@ broaden to a bare class spec (`Edit`, `Read`, `Write`) so approving the first of
 N file writes covers the rest — the `cwd` field still scopes "Allow in this
 project". `Bash` keeps an **exact-command** match via the regex escape hatch (a
 blanket persisted shell allow is a footgun; use the ephemeral "Allow all Bash
-this session" grant for command bursts instead). The web UI Permissions form
+this session" grant for command bursts instead). An MCP tool persists the spec
+`mcp__<server>__<tool>` (any arguments). The web UI Permissions form
 ([web/settings.js](web/settings.js) `renderPermissionsForm`/`renderPermRule`)
 edits the `deny`/`ask`/`allow` tiers + `defaultMode`, preserving `cwd`/`tools`
 on edited rules.

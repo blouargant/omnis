@@ -36,8 +36,9 @@ const AppTurnPrefix = "[App "
 var appTurnRE = regexp.MustCompile(`^\[App [^/\]\s]+/[^\]\s]+\] `)
 
 // appToolName is the tool name an app call is checked and hooked under — the
-// one an agent's call of the same MCP tool carries.
-func appToolName(server, tool string) string { return "mcp__" + server + "__" + tool }
+// permission name an agent's call of the same MCP tool carries
+// (core/permissions.PermissionName), so rules and persisted grants apply to both.
+func appToolName(server, tool string) string { return permissions.MCPToolName(server, tool) }
 
 // appCacheKey is the approval-cache key of an app's session grants.
 func appCacheKey(server string) string { return "app:" + server }
@@ -139,7 +140,7 @@ func (m *Manager) CheckAppToolCall(ctx context.Context, sessionID, server, tool 
 		why := fmt.Sprintf("Requested by the %s app (a page shown in the chat), not by the agent. %s", server, reason)
 		return askPermissionCard(ctx, reg, sessionID, name, input, why)
 	}
-	return sq.PermGate.CheckExternal(ctx, sessionID, appCacheKey(server), name, args, cwd, appToolDestructive(m, server, tool), ask)
+	return sq.PermGate.CheckExternal(ctx, sessionID, appCacheKey(server), name, tool, args, cwd, appToolDestructive(m, server, tool), ask)
 }
 
 // runAppPreHooks runs the PreToolUse hooks for an app call. ok=false refuses

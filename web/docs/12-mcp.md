@@ -403,8 +403,18 @@ Cursor, etc.). When you paste:
 
 ## Tool naming
 
-The agent sees MCP tools under their server-qualified name (e.g.
-`mcp__github__list_repos`). The **Permissions** panel uses the same naming, so
-you can scope rules per-server (`mcp__github`), per-tool
+The model calls an MCP tool by its own name (e.g. `list_repos`), but
+permissions and hooks see it under its server-qualified name
+(`mcp__github__list_repos`), as in Claude Code. The **Permissions** panel uses
+that naming, so you can scope rules per-server (`mcp__github`), per-tool
 (`mcp__github__list_repos`), or across a server's traffic (`mcp__github__*`) in
-any of the `allow` / `ask` / `deny` tiers.
+any of the `allow` / `ask` / `deny` tiers. The same name is used when an app (a
+page an MCP tool shows in the chat) calls the tool, so one rule covers the
+agent's and the app's calls. **Allow always** / **Allow in this project** on an
+MCP tool's card saves `mcp__<server>__<tool>`.
+
+Rules written with the bare tool name (`list_repos`) still work; the server log
+says once per rule that it should be written `mcp__github__list_repos`. Hook
+matchers are regular expressions over the tool name: an unanchored
+`list_repos` still matches `mcp__github__list_repos`, but an anchored
+`^list_repos$` no longer does — write `mcp__github__list_repos`.

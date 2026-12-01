@@ -314,6 +314,18 @@ func (t *mcpTool) Description() string                     { return t.descriptio
 func (t *mcpTool) IsLongRunning() bool                     { return false }
 func (t *mcpTool) Declaration() *genai.FunctionDeclaration { return t.decl }
 func (t *mcpTool) MCPAnnotations() *mcp.ToolAnnotations    { return t.annotations }
+
+// PermissionName is the name the tool's calls are evaluated under —
+// mcp__<server>__<tool>, Claude Code's naming, the same as an MCP App's call of
+// it — by the permission gate, the approval cache, persisted rules, hooks and
+// clearances (core/permissions.PermissionNamed). The model still calls the
+// bare name. A tool built without a server keeps its bare name.
+func (t *mcpTool) PermissionName() string {
+	if t.server == "" {
+		return t.name
+	}
+	return "mcp__" + t.server + "__" + t.name
+}
 func (t *mcpTool) ProcessRequest(_ adk.ToolContext, req *model.LLMRequest) error {
 	return toolutils.PackTool(req, t)
 }

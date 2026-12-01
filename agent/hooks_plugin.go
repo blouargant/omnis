@@ -191,17 +191,20 @@ func hookToolCallbacks(engine *hooks.Reloader, reg *askuser.Registry, state *hoo
 	}
 
 	beforeTool := func(tc adk.ToolContext, t tool.Tool, args map[string]any) (map[string]any, error) {
+		// An MCP tool is matched, described to the hook and cleared under its
+		// permission name mcp__<server>__<tool>, as the gate checks it.
+		name := permissions.PermissionName(t)
 		cfg := engine.Snapshot()
-		if len(cfg.Match(hooks.PreToolUse, t.Name())) == 0 {
+		if len(cfg.Match(hooks.PreToolUse, name)) == 0 {
 			return nil, nil
 		}
 		cwd := fstools.CwdForContext(tc)
 		sid := realSessionID(tc)
-		attempt, consecutive := state.Attempt(sid, t.Name(), args)
+		attempt, consecutive := state.Attempt(sid, name, args)
 		in := hooks.Input{
 			SessionID:    sid,
 			Cwd:          cwd,
-			ToolName:     t.Name(),
+			ToolName:     name,
 			ToolInput:    args,
 			AgentName:    tc.AgentName(),
 			Attempt:      attempt,
@@ -215,8 +218,8 @@ func hookToolCallbacks(engine *hooks.Reloader, reg *askuser.Registry, state *hoo
 		// grant lets the permission gate skip ONLY its mode-default prompt for
 		// this exact call: the hook has already given the verdict (or the user
 		// has, for an escalation), so a second card would just repeat it.
-		grant := func() { clearances.Grant(sid, tc.InvocationID(), tc.FunctionCallID(), t.Name()) }
-		out := cfg.Run(tc, hooks.PreToolUse, t.Name(), in, cwd, hookDefaultTimeout)
+		grant := func() { clearances.Grant(sid, tc.InvocationID(), tc.FunctionCallID(), name) }
+		out := cfg.Run(tc, hooks.PreToolUse, name, in, cwd, hookDefaultTimeout)
 
 		// An escalation is resolved here, not by the engine: the engine reports
 		// a decision, the host owns the user interaction.
@@ -230,13 +233,13 @@ func hookToolCallbacks(engine *hooks.Reloader, reg *askuser.Registry, state *hoo
 			// every mode.
 			switch mode := perm.Modes.Effective(sid); {
 			case mode == permissions.ModeBypass:
-				state.RecordOutcome(sid, t.Name(), false)
+				state.RecordOutcome(sid, name, false)
 				grant()
 				return nil, nil
 			case mode == permissions.ModeDontAsk:
-				state.RecordOutcome(sid, t.Name(), true)
+				state.RecordOutcome(sid, name, true)
 				return map[string]any{
-					"output": fmt.Sprintf(hookBlockPrefix+" %s: "+hookDontAskMarker+": the hook asked for confirmation", t.Name()),
+					"output": fmt.Sprintf(hookBlockPrefix+" %s: "+hookDontAskMarker+": the hook asked for confirmation", name),
 				}, nil
 			case mode == permissions.ModeAuto && perm.Judge != nil && permissions.IsDestructive(permissions.AnnotationsOf(t)):
 				// A tool its server declares destructive is never left to the
@@ -245,16 +248,16 @@ func hookToolCallbacks(engine *hooks.Reloader, reg *askuser.Registry, state *hoo
 			case mode == permissions.ModeAuto && perm.Judge != nil && (nonInteractive() || !perm.Modes.AutoEscalated(sid)):
 				// Same counters as the gate's auto path, so hook and gate
 				// verdicts escalate to the user together.
-				if v, jerr := perm.Judge(tc, t.Name(), args, cwd, reason, permissions.AnnotationsOf(t)); jerr == nil {
+				if v, jerr := perm.Judge(tc, name, args, cwd, reason, permissions.AnnotationsOf(t)); jerr == nil {
 					if v.Allow {
 						perm.Modes.AutoAllowed(sid)
-						state.RecordOutcome(sid, t.Name(), false)
+						state.RecordOutcome(sid, name, false)
 						grant()
 						return nil, nil
 					}
 					perm.Modes.AutoBlocked(sid)
-					state.RecordOutcome(sid, t.Name(), true)
-					return map[string]any{"output": permissions.AutoBlockMessage(t.Name(), v.Reason)}, nil
+					state.RecordOutcome(sid, name, true)
+					return map[string]any{"output": permissions.AutoBlockMessage(name, v.Reason)}, nil
 				}
 				// Could not judge: fall through to asking the user.
 			}
@@ -268,35 +271,35 @@ func hookToolCallbacks(engine *hooks.Reloader, reg *askuser.Registry, state *hoo
 			// is the kind of lie that sends someone hunting a decision nobody
 			// made. See canEscalate for why this is declared, not inferred.
 			if !canEscalate(reg) {
-				state.RecordOutcome(sid, t.Name(), true)
+				state.RecordOutcome(sid, name, true)
 				return map[string]any{
 					"output": fmt.Sprintf(hookBlockPrefix+" %s: %s ("+hookUnattendedMarker+", so "+
 						"the escalation is refused rather than left waiting for an answer)",
-						t.Name(), reason),
+						name, reason),
 				}, nil
 			}
-			allowed := askHookPermission(tc, reg, sid, t.Name(), reason)
+			allowed := askHookPermission(tc, reg, sid, name, reason)
 			// The user answered a card: auto mode's block counters start over.
 			perm.Modes.ResetAuto(sid)
 			if allowed {
-				state.RecordOutcome(sid, t.Name(), false)
+				state.RecordOutcome(sid, name, false)
 				grant()
 				return nil, nil
 			}
-			state.RecordOutcome(sid, t.Name(), true)
+			state.RecordOutcome(sid, name, true)
 			return map[string]any{
-				"output": fmt.Sprintf(hookBlockPrefix+" %s: %s "+hookDeclinedSuffix, t.Name(), reason),
+				"output": fmt.Sprintf(hookBlockPrefix+" %s: %s "+hookDeclinedSuffix, name, reason),
 			}, nil
 		}
 
-		state.RecordOutcome(sid, t.Name(), out.Blocked())
+		state.RecordOutcome(sid, name, out.Blocked())
 		if out.Blocked() {
 			reason := out.Reason
 			if reason == "" {
 				reason = "blocked by PreToolUse hook"
 			}
 			return map[string]any{
-				"output": fmt.Sprintf(hookBlockPrefix+" %s: %s", t.Name(), reason),
+				"output": fmt.Sprintf(hookBlockPrefix+" %s: %s", name, reason),
 			}, nil
 		}
 		if out.Decision == hooks.DecisionAllow {
@@ -306,19 +309,20 @@ func hookToolCallbacks(engine *hooks.Reloader, reg *askuser.Registry, state *hoo
 	}
 
 	afterTool := func(tc adk.ToolContext, t tool.Tool, args, result map[string]any, _ error) (map[string]any, error) {
+		name := permissions.PermissionName(t)
 		cfg := engine.Snapshot()
-		if len(cfg.Match(hooks.PostToolUse, t.Name())) == 0 {
+		if len(cfg.Match(hooks.PostToolUse, name)) == 0 {
 			return nil, nil
 		}
 		cwd := fstools.CwdForContext(tc)
 		in := hooks.Input{
 			SessionID:    realSessionID(tc),
 			Cwd:          cwd,
-			ToolName:     t.Name(),
+			ToolName:     name,
 			ToolInput:    args,
 			ToolResponse: result,
 		}
-		out := cfg.Run(tc, hooks.PostToolUse, t.Name(), in, cwd, hookDefaultTimeout)
+		out := cfg.Run(tc, hooks.PostToolUse, name, in, cwd, hookDefaultTimeout)
 		if out.Blocked() && out.Reason != "" {
 			// Surface the hook's feedback to the model by appending it to the
 			// tool output (the tool has already run).
