@@ -155,3 +155,53 @@ func TestOAuthRootResolver(t *testing.T) {
 		t.Fatal("fallback empty")
 	}
 }
+
+func TestPersistingTokenSourceRetriesFailedSave(t *testing.T) {
+	a := &oauth2.Token{AccessToken: "a"}
+	src := &fakeSource{toks: []*oauth2.Token{a}}
+	calls := 0
+	ts := persistingTokenSource(src, func(*oauth2.Token) error {
+		calls++
+		if calls == 1 {
+			return fmt.Errorf("disk full")
+		}
+		return nil
+	})
+	for i := 0; i < 3; i++ {
+		if _, err := ts.Token(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if calls != 2 {
+		t.Fatalf("save calls = %d, want 2 (retry once, then stop)", calls)
+	}
+}
+
+func TestStoresRefuseToOverwriteCorruptFile(t *testing.T) {
+	dir := t.TempDir()
+	tp := filepath.Join(dir, "mcp-oauth.json")
+	cp := filepath.Join(dir, "mcp-oauth-clients.json")
+	junk := []byte("{not json")
+	_ = os.WriteFile(tp, junk, 0o600)
+	_ = os.WriteFile(cp, junk, 0o600)
+	if err := OAuthTokensIn(dir).Save("gh", "u", &oauth2.Token{AccessToken: "a"}, nil); err == nil {
+		t.Fatal("token Save must fail on a corrupt file")
+	}
+	if err := OAuthTokensIn(dir).Delete("gh"); err == nil {
+		t.Fatal("token Delete must fail on a corrupt file")
+	}
+	if err := OAuthClientsIn(dir).Save("i", "r", &oauthex.ClientCredentials{ClientID: "x"}); err == nil {
+		t.Fatal("client Save must fail on a corrupt file")
+	}
+	if err := OAuthClientsIn(dir).Delete("i", "r"); err == nil {
+		t.Fatal("client Delete must fail on a corrupt file")
+	}
+	if _, _, ok := OAuthTokensIn(dir).Load("gh", "u"); ok {
+		t.Fatal("Load on corrupt file must report not found")
+	}
+	for _, p := range []string{tp, cp} {
+		if b, _ := os.ReadFile(p); string(b) != string(junk) {
+			t.Fatalf("%s was modified: %q", p, b)
+		}
+	}
+}

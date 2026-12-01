@@ -113,17 +113,21 @@ func OAuthTokensIn(root string) *OAuthTokenStore {
 	return &OAuthTokenStore{path: filepath.Join(root, oauthTokensFile)}
 }
 
-// read must be called with the file lock held. A missing or unparseable file
-// reads as empty.
-func (s *OAuthTokenStore) read() tokenFile {
+// read must be called with the file lock held. Only a missing file reads as
+// empty; any other failure is returned so writers never rewrite (and so wipe)
+// a file they could not read.
+func (s *OAuthTokenStore) read() (tokenFile, error) {
 	var f tokenFile
-	if b, err := os.ReadFile(s.path); err == nil {
-		_ = json.Unmarshal(b, &f)
+	b, err := os.ReadFile(s.path)
+	if err == nil {
+		err = json.Unmarshal(b, &f)
+	} else if errors.Is(err, os.ErrNotExist) {
+		err = nil
 	}
 	if f.Servers == nil {
 		f.Servers = map[string]map[string]tokenEntry{}
 	}
-	return f
+	return f, err
 }
 
 // Load returns the token stored for (server, resource). A token saved for a
@@ -132,7 +136,11 @@ func (s *OAuthTokenStore) Load(server, resource string) (*oauth2.Token, []string
 	mu := lockFor(s.path)
 	mu.Lock()
 	defer mu.Unlock()
-	e, ok := s.read().Servers[server][resource]
+	f, err := s.read()
+	if err != nil {
+		return nil, nil, false
+	}
+	e, ok := f.Servers[server][resource]
 	if !ok || e.Token == nil {
 		return nil, nil, false
 	}
@@ -148,7 +156,10 @@ func (s *OAuthTokenStore) Save(server, resource string, tok *oauth2.Token, scope
 	mu := lockFor(s.path)
 	mu.Lock()
 	defer mu.Unlock()
-	f := s.read()
+	f, err := s.read()
+	if err != nil {
+		return err
+	}
 	f.Servers[server] = map[string]tokenEntry{resource: {Token: tok, Scopes: scopes}}
 	return writeJSONAtomic(s.path, f)
 }
@@ -158,7 +169,10 @@ func (s *OAuthTokenStore) Delete(server string) error {
 	mu := lockFor(s.path)
 	mu.Lock()
 	defer mu.Unlock()
-	f := s.read()
+	f, err := s.read()
+	if err != nil {
+		return err
+	}
 	if _, ok := f.Servers[server]; !ok {
 		return nil
 	}
@@ -172,7 +186,8 @@ func (s *OAuthTokenStore) Servers() map[string]bool {
 	mu.Lock()
 	defer mu.Unlock()
 	out := map[string]bool{}
-	for name, res := range s.read().Servers {
+	f, _ := s.read()
+	for name, res := range f.Servers {
 		if len(res) > 0 {
 			out[name] = true
 		}
@@ -198,28 +213,39 @@ func OAuthClientsIn(root string) *OAuthClientStore {
 
 func clientKey(issuer, redirectURI string) string { return issuer + "\n" + redirectURI }
 
-func (s *OAuthClientStore) read() clientFile {
+// read must be called with the file lock held; only a missing file reads as
+// empty, any other failure is returned (see OAuthTokenStore.read).
+func (s *OAuthClientStore) read() (clientFile, error) {
 	var f clientFile
-	if b, err := os.ReadFile(s.path); err == nil {
-		_ = json.Unmarshal(b, &f)
+	b, err := os.ReadFile(s.path)
+	if err == nil {
+		err = json.Unmarshal(b, &f)
+	} else if errors.Is(err, os.ErrNotExist) {
+		err = nil
 	}
 	if f.Clients == nil {
 		f.Clients = map[string]*oauthex.ClientCredentials{}
 	}
-	return f
+	return f, err
 }
 
+// Load returns the client registered for (issuer, redirectURI).
 func (s *OAuthClientStore) Load(issuer, redirectURI string) (*oauthex.ClientCredentials, bool) {
 	mu := lockFor(s.path)
 	mu.Lock()
 	defer mu.Unlock()
-	c, ok := s.read().Clients[clientKey(issuer, redirectURI)]
+	f, err := s.read()
+	if err != nil {
+		return nil, false
+	}
+	c, ok := f.Clients[clientKey(issuer, redirectURI)]
 	if !ok || c == nil {
 		return nil, false
 	}
 	return c, true
 }
 
+// Save stores the client registered for (issuer, redirectURI).
 func (s *OAuthClientStore) Save(issuer, redirectURI string, c *oauthex.ClientCredentials) error {
 	if c == nil {
 		return errors.New("mcp oauth: nil client")
@@ -227,16 +253,23 @@ func (s *OAuthClientStore) Save(issuer, redirectURI string, c *oauthex.ClientCre
 	mu := lockFor(s.path)
 	mu.Lock()
 	defer mu.Unlock()
-	f := s.read()
+	f, err := s.read()
+	if err != nil {
+		return err
+	}
 	f.Clients[clientKey(issuer, redirectURI)] = c
 	return writeJSONAtomic(s.path, f)
 }
 
+// Delete forgets the client registered for (issuer, redirectURI).
 func (s *OAuthClientStore) Delete(issuer, redirectURI string) error {
 	mu := lockFor(s.path)
 	mu.Lock()
 	defer mu.Unlock()
-	f := s.read()
+	f, err := s.read()
+	if err != nil {
+		return err
+	}
 	k := clientKey(issuer, redirectURI)
 	if _, ok := f.Clients[k]; !ok {
 		return nil
@@ -256,8 +289,9 @@ type persistingSource struct {
 }
 
 // persistingTokenSource wraps src and calls save whenever the returned token's
-// AccessToken differs from the last one seen (first token included). A save
-// error does not fail the Token call: the token is still valid in memory.
+// AccessToken differs from the last one successfully saved (first token
+// included). A save error does not fail the Token call (the token is still
+// valid in memory); the save is retried on the next call.
 func persistingTokenSource(src oauth2.TokenSource, save func(*oauth2.Token) error) oauth2.TokenSource {
 	return &persistingSource{src: src, save: save}
 }
@@ -270,11 +304,11 @@ func (p *persistingSource) Token() (*oauth2.Token, error) {
 		return nil, err
 	}
 	if !p.seen || tok.AccessToken != p.last {
-		p.seen, p.last = true, tok.AccessToken
-		if p.save != nil {
-			_ = p.save(tok)
+		// Remember the token only once it is saved, so a failed save is
+		// retried on the next call instead of losing a rotated token.
+		if p.save == nil || p.save(tok) == nil {
+			p.seen, p.last = true, tok.AccessToken
 		}
 	}
 	return tok, nil
 }
-
