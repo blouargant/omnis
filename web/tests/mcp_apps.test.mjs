@@ -441,3 +441,23 @@ test("allowedDisplayMode keeps the mode only when the View declared it", () => {
   assert.equal(A.allowedDisplayMode("pip", ["inline", "pip"]), "inline");
   assert.equal(A.allowedDisplayMode("inline", undefined), "inline");
 });
+
+// ---- Fix round 1 ----
+
+test("visibleConsentText shows bidi and zero-width characters as escapes", () => {
+  assert.equal(A.visibleConsentText("pay‮evil"), "pay\\u202Eevil");
+  assert.equal(A.visibleConsentText("a⁦b⁩c"), "a\\u2066b\\u2069c");
+  assert.equal(A.visibleConsentText("x​y﻿z‏"), "x\\u200By\\uFEFFz\\u200F");
+  assert.equal(A.visibleConsentText("plain é text"), "plain é text");
+  for (const c of ["‪", "‫", "‬", "‭", "⁧", "⁨", "‌", "‍", "‎"]) {
+    assert.ok(!A.visibleConsentText("a" + c + "b").includes(c), c.codePointAt(0).toString(16));
+  }
+});
+
+test("rpcBody serialises within 64 KiB, else null", () => {
+  assert.equal(A.rpcBody({ call: "c", text: "hi" }), '{"call":"c","text":"hi"}');
+  assert.equal(A.rpcBody({ call: "c", text: "x".repeat(70000) }), null);
+  assert.equal(A.rpcBody({ call: "c", text: "é".repeat(40000) }), null); // 80 KB of UTF-8
+  const cyc = {}; cyc.self = cyc;
+  assert.equal(A.rpcBody(cyc), null);
+});

@@ -7147,16 +7147,16 @@ function buildAppCard(ref, sid, response) {
       <button type="button" class="mcp-app-btn mcp-app-fs" hidden></button>
       <button type="button" class="mcp-app-btn mcp-app-close"></button>
     </div>
+    <div class="mcp-app-body"><div class="mcp-app-status"></div></div>
     <div class="mcp-app-consent" hidden>
       <div class="mcp-app-consent-label"></div>
       <div class="mcp-app-consent-text"></div>
       <div class="mcp-app-consent-actions">
+        <button type="button" class="mcp-app-deny"></button>
         <button type="button" class="mcp-app-allow"></button>
         <button type="button" class="mcp-app-allow-app"></button>
-        <button type="button" class="mcp-app-deny"></button>
       </div>
     </div>
-    <div class="mcp-app-body"><div class="mcp-app-status"></div></div>
     <details class="mcp-app-fallback"><summary></summary><pre class="tool-pre output"></pre></details>`;
   card.querySelector(".mcp-app-title").textContent = `${ref.server} · ${ref.tool}`;
   const fs = card.querySelector(".mcp-app-fs");
@@ -7177,7 +7177,7 @@ function buildAppCard(ref, sid, response) {
   const rec = {
     card, ref, sid, iframe: null, mode: "sealed", origin: "", res: null, data: null,
     lc: null, lcWindow: null, declaredModes: null, displayMode: "inline", closed: false,
-    consent: null, height: 320,
+    consent: null, messageBusy: false, height: 320,
   };
   appCards.add(rec);
   setAppFallback(rec, response);
@@ -7408,6 +7408,8 @@ window.addEventListener("message", (ev) => {
 function onAppMessage(rec, msg) {
   if (rec.mode === "proxy" && !rec.disposing && msg && msg.method === "ui/notifications/sandbox-proxy-ready") {
     ensureAppLifecycle(rec);
+    if (!rec.lc || rec.lc.proxyReadySeen) return; // once per lifecycle (per View window)
+    rec.lc.proxyReadySeen = true;
     postToApp(rec, {
       jsonrpc: "2.0", method: "ui/notifications/sandbox-resource-ready",
       params: {
@@ -7474,10 +7476,12 @@ function onAppMessage(rec, msg) {
 
 async function appRPC(rec, id, method, params) {
   try {
+    const body0 = MCPApps.rpcBody({ call: rec.ref.file, method, params });
+    if (body0 === null) { replyAppError(rec, id, -32600, "request too large"); return; }
     const r = await apiFetch(`/api/sessions/${encodeURIComponent(rec.sid)}/apps/rpc`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ call: rec.ref.file, method, params }),
+      body: body0,
     });
     const body = await r.json().catch(() => ({}));
     if (!r.ok) { replyAppError(rec, id, r.status === 429 ? -32000 : -32603, body.error || `HTTP ${r.status}`); return; }
@@ -7490,10 +7494,12 @@ async function appRPC(rec, id, method, params) {
 
 async function appModelContext(rec, id, params) {
   try {
+    const body0 = MCPApps.rpcBody({ call: rec.ref.file, text: MCPApps.modelContextText(params) });
+    if (body0 === null) { replyAppError(rec, id, -32600, "request too large"); return; }
     const r = await apiFetch(`/api/sessions/${encodeURIComponent(rec.sid)}/apps/context`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ call: rec.ref.file, text: MCPApps.modelContextText(params) }),
+      body: body0,
     });
     if (!r.ok) { const b = await r.json().catch(() => ({})); replyAppError(rec, id, -32603, b.error || `HTTP ${r.status}`); return; }
     replyApp(rec, id, {});
@@ -7504,23 +7510,41 @@ async function appModelContext(rec, id, params) {
 
 // appMessage handles ui/message: nothing is sent without the user's click in
 // the card (or an earlier "Allow for this app" for this server in this session).
+// One ui/message per card at a time (awaiting consent or being sent): the
+// strip sits below the frame (showing it never moves the frame under the
+// pointer) and its buttons ignore clicks for APP_CONSENT_ARM_MS, Deny focused.
+const APP_CONSENT_ARM_MS = 500;
 function appMessage(rec, id, params) {
+  if (rec.messageBusy) { replyAppError(rec, id, -32000, "busy"); return; }
   const text = MCPApps.appMessageText(rec.ref.server, rec.ref.tool, MCPApps.messageText(params));
   if (!text) { replyAppError(rec, id, -32602, "the message has no text"); return; }
+  rec.messageBusy = true;
   if (appConsents.has(MCPApps.consentKey(rec.sid, rec.ref.server))) { sendAppMessage(rec, id, text); return; }
-  if (rec.consent) { replyAppError(rec, id, -32000, "another message is waiting for the user"); return; }
   rec.consent = { id, text };
   const box = rec.card.querySelector(".mcp-app-consent");
-  box.querySelector(".mcp-app-consent-text").textContent = text;
-  box.hidden = false;
+  box.querySelector(".mcp-app-consent-text").textContent = MCPApps.visibleConsentText(text);
+  const actions = box.querySelector(".mcp-app-consent-actions");
   const btns = {
     allow: box.querySelector(".mcp-app-allow"),
     app: box.querySelector(".mcp-app-allow-app"),
     deny: box.querySelector(".mcp-app-deny"),
   };
-  btns.allow.onclick = () => answerAppConsent(rec, "allow");
-  btns.app.onclick = () => answerAppConsent(rec, "app");
-  btns.deny.onclick = () => answerAppConsent(rec, "deny");
+  const armed = { at: Date.now() + APP_CONSENT_ARM_MS };
+  rec.consent.armed = armed;
+  actions.classList.add("is-arming");
+  for (const b of Object.values(btns)) b.disabled = true;
+  const click = (answer) => () => { if (Date.now() >= armed.at && rec.consent && rec.consent.armed === armed) answerAppConsent(rec, answer); };
+  btns.allow.onclick = click("allow");
+  btns.app.onclick = click("app");
+  btns.deny.onclick = click("deny");
+  box.hidden = false;
+  btns.deny.disabled = false; // focusable at once; its click still waits for the timer
+  btns.deny.focus({ preventScroll: true });
+  setTimeout(() => {
+    if (!rec.consent || rec.consent.armed !== armed) return;
+    actions.classList.remove("is-arming");
+    for (const b of Object.values(btns)) b.disabled = false;
+  }, APP_CONSENT_ARM_MS);
 }
 
 function answerAppConsent(rec, answer) {
@@ -7528,7 +7552,7 @@ function answerAppConsent(rec, answer) {
   if (!c) return;
   rec.consent = null;
   rec.card.querySelector(".mcp-app-consent").hidden = true;
-  if (answer === "deny") { replyAppError(rec, c.id, -32000, "The user declined to send the message"); return; }
+  if (answer === "deny") { rec.messageBusy = false; replyAppError(rec, c.id, -32000, "The user declined to send the message"); return; }
   if (answer === "app") appConsents.add(MCPApps.consentKey(rec.sid, rec.ref.server));
   sendAppMessage(rec, c.id, c.text);
 }
@@ -7537,9 +7561,11 @@ function answerAppConsent(rec, answer) {
 // turn is running), from a pane showing the session.
 function sendAppMessage(rec, id, text) {
   const panel = panelsForSession(rec.sid)[0];
-  if (!panel) { replyAppError(rec, id, -32000, "the conversation is not open"); return; }
-  if (archivedSessions.has(rec.sid)) { replyAppError(rec, id, -32000, "the conversation is archived"); return; }
-  sendMessage(panel, { text }).catch(e => console.error("mcp app message failed:", e));
+  if (!panel) { rec.messageBusy = false; replyAppError(rec, id, -32000, "the conversation is not open"); return; }
+  if (archivedSessions.has(rec.sid)) { rec.messageBusy = false; replyAppError(rec, id, -32000, "the conversation is archived"); return; }
+  sendMessage(panel, { text })
+    .catch(e => console.error("mcp app message failed:", e))
+    .finally(() => { rec.messageBusy = false; });
   replyApp(rec, id, {});
 }
 
@@ -7552,12 +7578,14 @@ window.addEventListener("resize", () => {
   for (const rec of appCards) if (rec.displayMode === "fullscreen") layoutAppCard(rec);
 });
 
-document.addEventListener("keydown", (e) => {
+// Capture phase on window: Escape leaving an app's full screen must not also
+// reach the page's other Escape handlers (closing dialogs, panels…).
+window.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
   for (const rec of appCards) {
-    if (rec.displayMode === "fullscreen") { setAppDisplayMode(rec, "inline"); e.preventDefault(); }
+    if (rec.displayMode === "fullscreen") { setAppDisplayMode(rec, "inline"); e.preventDefault(); e.stopPropagation(); }
   }
-});
+}, true);
 
 // ─── API helpers ─────────────────────────────────────────────────────────────
 

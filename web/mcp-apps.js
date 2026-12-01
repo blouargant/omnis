@@ -321,8 +321,29 @@
     return "inline";
   }
 
+  // visibleConsentText shows bidi controls and zero-width characters as
+  // \uXXXX escapes, so a consent prompt cannot hide or reorder text.
+  function visibleConsentText(s) {
+    return String(s).replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, function (c) {
+      return "\\u" + c.charCodeAt(0).toString(16).toUpperCase();
+    });
+  }
+
+  var RPC_MAX_BYTES = 65536;
+
+  // rpcBody is the JSON body of a View request to the server, or null when it
+  // cannot be serialised or exceeds the server's 64 KiB cap.
+  function rpcBody(obj) {
+    var s;
+    try { s = JSON.stringify(obj); } catch (e) { return null; }
+    if (typeof s !== "string") return null;
+    var n = typeof TextEncoder !== "undefined" ? new TextEncoder().encode(s).length : s.length * 3;
+    return n > RPC_MAX_BYTES ? null : s;
+  }
+
   var api = {
     PROTOCOL_VERSION: PROTOCOL_VERSION,
+    visibleConsentText: visibleConsentText, rpcBody: rpcBody,
     consentKey: consentKey, appMessageText: appMessageText, messageText: messageText,
     modelContextText: modelContextText, safeLink: safeLink, resultText: resultText,
     proxyFrameSrc: proxyFrameSrc, frameAllow: frameAllow, allowedDisplayMode: allowedDisplayMode,
