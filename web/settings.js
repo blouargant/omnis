@@ -2337,6 +2337,7 @@ const BASE_PATH = window.BASE_PATH || "";
             ${p.version ? `<span class="plugins-row-version">${escHtml(p.version)}</span>` : ""}
             <span class="plugins-row-count">${escHtml(trN("set.plugins.agentsCount", n))}</span></div>
           ${p.description ? `<div class="plugins-row-desc">${escHtml(p.description)}</div>` : ""}
+          ${(p.mcp_servers || []).length ? `<div class="plugins-row-mcp">${escHtml(tr("set.plugins.mcpServers", { list: p.mcp_servers.join(", ") }))}</div>` : ""}
         </div>
         <label class="agent-active-toggle-wrap">
           <span class="agent-active-toggle-label">${escHtml(p.enabled ? tr("set.plugins.enabled") : tr("set.plugins.disabled"))}</span>

@@ -232,13 +232,16 @@ func pluginLeaderIndex(plugin string, agents []claudeplugins.Agent) int {
 // can delegate, the plugin's squad. Every agent carries the plugin's skills
 // unless its own frontmatter names some, and an instruction that ends with the
 // translation note. The squad is nil when no agent holds the Agent tool.
-func convertPlugin(p claudeplugins.Plugin, modelMap map[string]string, catalog map[string]RuntimeModelConfig) ([]pluginAgent, *SquadEntry) {
+// mcpServers (agents.json plugin_mcp_servers, already checked against the MCP
+// config) are mounted on every agent, with the `mcp` tool group that mounts
+// them; none leaves the agents exactly as without the mapping.
+func convertPlugin(p claudeplugins.Plugin, modelMap map[string]string, catalog map[string]RuntimeModelConfig, mcpServers []string) ([]pluginAgent, *SquadEntry) {
 	kept := convertibleAgents(p)
 	if len(kept) == 0 {
 		return nil, nil
 	}
 	p.Agents = kept // p is this call's copy: the note must name only what survived
-	note := pluginTranslationNote(p)
+	note := pluginTranslationNote(p, len(mcpServers) > 0)
 	leader := pluginLeaderIndex(p.Name, kept)
 
 	agents := make([]pluginAgent, 0, len(kept))
@@ -253,6 +256,12 @@ func convertPlugin(p claudeplugins.Plugin, modelMap map[string]string, catalog m
 		// echoed `false` diffs to nothing against this base.
 		isLeader, isOn, isBuiltIn, allowFiles := i == leader, true, false, false
 		name := pluginAgentName(p.Name, a.Name)
+		tools := mapClaudeTools(a.Tools)
+		var servers []string
+		if len(mcpServers) > 0 {
+			tools = append(tools, "mcp")
+			servers = append([]string(nil), mcpServers...)
+		}
 		agents = append(agents, pluginAgent{
 			Plugin: p.Name,
 			Type:   p.Name + ":" + a.Name,
@@ -265,8 +274,9 @@ func convertPlugin(p claudeplugins.Plugin, modelMap map[string]string, catalog m
 				Leader:               &isLeader,
 				BuiltIn:              &isBuiltIn,
 				AllowFileAttachments: &allowFiles,
-				Tools:                mapClaudeTools(a.Tools),
+				Tools:                tools,
 				Skills:               append([]string(nil), skills...),
+				MCPServers:           servers,
 			},
 		})
 		if !isLeader {
@@ -288,8 +298,9 @@ func convertPlugin(p claudeplugins.Plugin, modelMap map[string]string, catalog m
 // pluginTranslationNote is the English block appended to every plugin agent's
 // instruction. A Claude agent is written against Claude Code's tools; the note
 // says what each of them means here, so the leader does not call tools that
-// do not exist.
-func pluginTranslationNote(p claudeplugins.Plugin) string {
+// do not exist. withMCP adds the sentence for a plugin whose agents mount MCP
+// servers (plugin_mcp_servers): those tools beat the plugin's command line.
+func pluginTranslationNote(p claudeplugins.Plugin, withMCP bool) string {
 	var b strings.Builder
 	b.WriteString("## Running inside omnis\n\n")
 	b.WriteString("This agent was written for Claude Code and runs inside omnis, where a few things work differently.\n\n")
@@ -304,6 +315,9 @@ func pluginTranslationNote(p claudeplugins.Plugin) string {
 		fmt.Fprintf(&b, "- Agents of other plugins (such as %s) are not available here: tell the user instead of calling them.\n", strings.Join(foreign, ", "))
 	} else {
 		b.WriteString("- Agents of other plugins are not available here: tell the user instead of calling them.\n")
+	}
+	if withMCP {
+		b.WriteString("- When MCP tools for this service are available, prefer them to running its command line in a shell.\n")
 	}
 	return strings.TrimRight(b.String(), "\n")
 }
@@ -341,14 +355,18 @@ type PluginInfo struct {
 	Squad       string   `json:"squad"` // the plugin's squad name, "" when it has none
 	Enabled     bool     `json:"enabled"`
 	Agents      []string `json:"agents"` // omnis agent names, sorted
+	// MCPServers are the MCP servers agents.json plugin_mcp_servers mounts on
+	// the plugin's agents (unknown servers already dropped).
+	MCPServers []string `json:"mcp_servers,omitempty"`
 }
 
 // catalogPlugin is one discovered plugin, converted, with whether it is on.
 type catalogPlugin struct {
-	plugin  claudeplugins.Plugin
-	enabled bool
-	agents  []pluginAgent
-	squad   *SquadEntry
+	plugin     claudeplugins.Plugin
+	enabled    bool
+	agents     []pluginAgent
+	squad      *SquadEntry
+	mcpServers []string
 }
 
 // pluginCatalog is what the last ResolveRuntimeSettings discovered: every
@@ -395,12 +413,14 @@ func init() {
 	})
 }
 
-// newPluginCatalog converts every discovered plugin; enabled says which are on.
-func newPluginCatalog(plugins []claudeplugins.Plugin, enabled func(name string) bool, modelMap map[string]string, catalog map[string]RuntimeModelConfig) *pluginCatalog {
+// newPluginCatalog converts every discovered plugin; enabled says which are on
+// and mcpServers which MCP servers each plugin's agents mount.
+func newPluginCatalog(plugins []claudeplugins.Plugin, enabled func(name string) bool, modelMap map[string]string, catalog map[string]RuntimeModelConfig, mcpServers map[string][]string) *pluginCatalog {
 	c := &pluginCatalog{byAgent: map[string]*catalogPlugin{}}
 	for _, p := range plugins {
-		agents, squad := convertPlugin(p, modelMap, catalog)
-		c.plugins = append(c.plugins, catalogPlugin{plugin: p, enabled: enabled(p.Name), agents: agents, squad: squad})
+		servers := mcpServers[p.Name]
+		agents, squad := convertPlugin(p, modelMap, catalog, servers)
+		c.plugins = append(c.plugins, catalogPlugin{plugin: p, enabled: enabled(p.Name), agents: agents, squad: squad, mcpServers: servers})
 	}
 	sort.SliceStable(c.plugins, func(i, j int) bool { return c.plugins[i].plugin.Name < c.plugins[j].plugin.Name })
 	for i := range c.plugins {
@@ -425,6 +445,7 @@ func ClaudePlugins() []PluginInfo {
 			Version:     cp.plugin.Version,
 			Description: cp.plugin.Description,
 			Enabled:     cp.enabled,
+			MCPServers:  append([]string(nil), cp.mcpServers...),
 		}
 		if cp.squad != nil {
 			info.Squad = cp.squad.Name

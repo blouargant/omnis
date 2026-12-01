@@ -243,3 +243,18 @@ func contains(l []string, s string) bool {
 	}
 	return false
 }
+
+func TestPluginMCPServersMapMergesByKey(t *testing.T) {
+	system := mustParse(t, `{"plugin_mcp_servers":{"iapcli":["aiforge"],"demo":["a"]}}`)
+	user := mustParse(t, `{"plugin_mcp_servers":{"demo":["b"],"extra":["c"]},"plugin_mcp_servers_removed":["iapcli"]}`)
+	merged := MergeSection("agents.json", []map[string]any{system, user})
+	want := map[string]any{"demo": []any{"b"}, "extra": []any{"c"}}
+	if !reflect.DeepEqual(merged["plugin_mcp_servers"], want) {
+		t.Fatalf("plugin_mcp_servers = %v, want %v", merged["plugin_mcp_servers"], want)
+	}
+	if _, leaked := merged["plugin_mcp_servers_removed"]; leaked {
+		t.Fatal("tombstone key must not appear in effective config")
+	}
+	// A save that drops a plugin's mapping a lower layer declares round-trips.
+	assertRoundTrip(t, "agents.json", system, mustParse(t, `{"plugin_mcp_servers":{"demo":["a"]}}`))
+}

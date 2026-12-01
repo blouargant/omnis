@@ -70,6 +70,7 @@ var sectionSpecs = map[string][]collectionSpec{
 	"agents.json": {
 		{path: []string{"agents"}, kind: valueList},
 		{path: []string{"squads"}, kind: objList, idField: "name", replaceFields: map[string]bool{"members": true}},
+		{path: []string{"plugin_mcp_servers"}, kind: mapColl},
 	},
 	"models.json": {
 		{path: []string{"providers"}, kind: mapColl},

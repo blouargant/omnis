@@ -138,7 +138,7 @@ func TestResolveClaudeModelRef(t *testing.T) {
 func TestConvertDemoPlugin(t *testing.T) {
 	captureLog(t)
 	p := discoverDemoPlugin(t)
-	agents, squad := convertPlugin(p, defaultClaudeModelMap, testClaudeCatalog())
+	agents, squad := convertPlugin(p, defaultClaudeModelMap, testClaudeCatalog(), nil)
 
 	if len(agents) != 3 {
 		t.Fatalf("want 3 agents, got %v", agentNames(agents))
@@ -231,7 +231,7 @@ func TestPluginTranslationNote(t *testing.T) {
 		{Name: "lead", Body: "Delegate to demo:worker, or to zeta:b and alpha:a. See zeta:b again."},
 		{Name: "worker", Body: "Visit https://example.com:8080/x at 10:30, or file:///tmp/f."},
 	}}
-	note := pluginTranslationNote(p)
+	note := pluginTranslationNote(p, false)
 
 	if !strings.HasPrefix(note, "## Running inside omnis") {
 		t.Errorf("note must open with its heading, got %q", note)
@@ -255,7 +255,7 @@ func TestPluginTranslationNote(t *testing.T) {
 
 	// With nothing foreign to cite the note gives no examples.
 	q := claudeplugins.Plugin{Name: "demo", Agents: []claudeplugins.Agent{{Name: "solo", Body: "No one else."}}}
-	if got := pluginTranslationNote(q); strings.Contains(got, "such as") {
+	if got := pluginTranslationNote(q, false); strings.Contains(got, "such as") {
 		t.Errorf("a plugin mentioning no foreign agent must cite none:\n%s", got)
 	}
 }
@@ -265,7 +265,7 @@ func TestConvertPluginWithoutAgentToolHasNoSquad(t *testing.T) {
 		{Name: "reader", Tools: []string{"Read"}},
 		{Name: "worker", Tools: []string{"Bash"}},
 	}}
-	agents, squad := convertPlugin(p, defaultClaudeModelMap, testClaudeCatalog())
+	agents, squad := convertPlugin(p, defaultClaudeModelMap, testClaudeCatalog(), nil)
 	if squad != nil {
 		t.Errorf("a plugin with no Agent-tool holder must get no squad, got %+v", squad)
 	}
@@ -287,7 +287,7 @@ func TestConvertPluginTwoAgentHoldersPrefersLead(t *testing.T) {
 	t.Run("lead wins over an earlier name", func(t *testing.T) {
 		buf := captureLog(t)
 		p := claudeplugins.Plugin{Name: "demo", Agents: []claudeplugins.Agent{holder("alpha"), holder("lead"), {Name: "zed"}}}
-		agents, squad := convertPlugin(p, nil, nil)
+		agents, squad := convertPlugin(p, nil, nil, nil)
 		if squad == nil || squad.Leader != "demo_lead" {
 			t.Fatalf("squad = %+v, want leader demo_lead", squad)
 		}
@@ -305,7 +305,7 @@ func TestConvertPluginTwoAgentHoldersPrefersLead(t *testing.T) {
 	t.Run("no lead, the first by name", func(t *testing.T) {
 		captureLog(t)
 		p := claudeplugins.Plugin{Name: "demo", Agents: []claudeplugins.Agent{holder("zed"), holder("alpha")}}
-		_, squad := convertPlugin(p, nil, nil)
+		_, squad := convertPlugin(p, nil, nil, nil)
 		if squad == nil || squad.Leader != "demo_alpha" {
 			t.Fatalf("squad = %+v, want leader demo_alpha", squad)
 		}
@@ -321,7 +321,7 @@ func TestConvertPluginDuplicateNamesKeepsFirst(t *testing.T) {
 		{Name: "foo-bar", Description: "first"},
 		{Name: "foo_bar", Description: "second"},
 	}}
-	agents, squad := convertPlugin(p, nil, nil)
+	agents, squad := convertPlugin(p, nil, nil, nil)
 	if len(agents) != 1 || agents[0].Entry.Name != "demo_foo_bar" {
 		t.Fatalf("want the single agent demo_foo_bar, got %v", agentNames(agents))
 	}
@@ -349,7 +349,7 @@ func TestConvertPluginSkipsAgentsWithUnusableNames(t *testing.T) {
 		{Name: ""},
 		{Name: "ok", Description: "fine"},
 	}}
-	agents, _ := convertPlugin(p, nil, nil)
+	agents, _ := convertPlugin(p, nil, nil, nil)
 	if len(agents) != 1 || agents[0].Entry.Name != "demo_ok" {
 		t.Fatalf("only demo_ok must survive, got %v", agentNames(agents))
 	}
@@ -369,7 +369,7 @@ func TestConvertPluginLeaderViaRestrictedAgentTool(t *testing.T) {
 		{Name: "boss", Tools: []string{"Read", "Agent(worker, reader)"}},
 		{Name: "worker"},
 	}}
-	_, squad := convertPlugin(p, nil, nil)
+	_, squad := convertPlugin(p, nil, nil, nil)
 	if squad == nil || squad.Leader != "demo_boss" {
 		t.Fatalf("Agent(...) must make its holder the leader, got %+v", squad)
 	}
@@ -381,7 +381,7 @@ func TestConvertPluginLogsUnmappedToolsOncePerAgent(t *testing.T) {
 		{Name: "a", Tools: []string{"Read", "Agent", "AskUserQuestion", "SendMessage", "NotebookEdit", "WebFetch"}},
 		{Name: "b", Tools: []string{"Bash", "SendMessage"}},
 	}}
-	convertPlugin(p, nil, nil)
+	convertPlugin(p, nil, nil, nil)
 	out := buf.String()
 	if strings.Count(out, "NotebookEdit") != 1 || !strings.Contains(out, "WebFetch") {
 		t.Errorf("unmapped tools must be logged once for the agent, got %q", out)

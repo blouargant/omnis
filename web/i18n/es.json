@@ -1040,6 +1040,7 @@
   "set.plugins.refreshFailed": "El plugin se cambió, pero no se pudo actualizar la lista: {error}",
   "set.plugins.reloadError": "El plugin se cambió, pero falló la recarga: {error}",
   "set.plugins.toggleAria": "Activar el plugin {name}",
+  "set.plugins.mcpServers": "Servidores MCP: {list}",
   "tree.showForks": "Mostrar copias ({count})",
   "tree.hideForks": "Ocultar copias",
   "menu.duplicate": "Duplicar",
