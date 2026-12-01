@@ -10299,6 +10299,19 @@ async function subscribeGlobalEvents() {
           if (window.Settings && typeof window.Settings.refreshSchedules === "function") {
             window.Settings.refreshSchedules();
           }
+        } else if (event === "event_subscriptions_changed") {
+          // A subscription was created, edited, paused, removed or expired —
+          // refresh the list in Settings → Automation if it is open.
+          if (window.Settings && typeof window.Settings.refreshEventSubs === "function") {
+            window.Settings.refreshEventSubs();
+          }
+        } else if (event === "event_delivered") {
+          // A standing subscription is running its instructions in a new session:
+          // a short toast (the session shows in the tree via session_created).
+          if (sid) showToast(tr("app.toast.eventDelivered"));
+          if (window.Settings && typeof window.Settings.refreshEventSubs === "function") {
+            window.Settings.refreshEventSubs();
+          }
         } else if (event === "schedule_changed") {
           // A loop/schedule was created, edited, or removed (here or elsewhere) —
           // refresh the Automation settings panel if it is open.
@@ -11890,6 +11903,7 @@ const BUILTIN_SLASH_COMMANDS = [
   // Automation — recurring / scheduled prompts.
   { cmd: "/loop",          args: "<spec> <prompt>", desc: "Re-run a prompt in this session on a timer (/loop stop, /loop list)", kind: "automation", builtin: true },
   { cmd: "/schedule",      args: "<spec> <prompt>", desc: "Durable routine on a cron/interval (/schedule list|remove <id>|run <id>)", kind: "automation", builtin: true },
+  { cmd: "/watch",         args: "<server> <event> [json]: <instructions>", desc: tr("slash.watch"), kind: "automation", builtin: true },
   { cmd: "/goal",          args: "<condition>", desc: "Keep working across turns until a condition is met (/goal shows status, /goal clear stops)", kind: "automation", builtin: true },
   // Skills — skill-playbook management.
   { cmd: "/create-skill",  args: "[name]",     desc: "Create a new skill playbook with agent guidance", kind: "skills", builtin: true },
@@ -12468,6 +12482,31 @@ function scheduleListMarkdown(jobs, filt) {
   return `**${tr("schedule.title")}**\n\n` + lines.join("\n");
 }
 
+// handleWatchCommand implements /watch <server> <event> [json-arguments]:
+// <instructions>: a standing MCP event subscription that runs the instructions
+// in a new session for each batch of events. Bare /watch opens Settings →
+// Automation, where the subscriptions are listed.
+async function handleWatchCommand(argPart, panel) {
+  if (!argPart) {
+    if (window.Settings && typeof window.Settings.openSection === "function") window.Settings.openSection("automation");
+    return;
+  }
+  const w = parseWatchCommand(argPart);
+  if (w.error) {
+    appendCommandBubble(tr("watch.err." + w.error), true, panel);
+    return;
+  }
+  try {
+    const res = await apiFetch("/api/event-subscriptions", {
+      method: "POST",
+      body: JSON.stringify({ server: w.server, event: w.event, arguments: w.arguments, instructions: w.instructions }),
+    });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) { appendCommandBubble(j.error || `error ${res.status}`, true, panel); return; }
+    appendCommandBubble(tr("watch.created", { server: w.server, event: w.event, id: (j.subscription && j.subscription.id) || "" }), false, panel);
+  } catch (err) { appendCommandBubble(String(err), true, panel); }
+}
+
 // handleSchedulerCommand implements /loop and /schedule: create, list, stop,
 // remove, run. Backed by the /api/schedules routes.
 async function handleSchedulerCommand(cmd, argPart, panel) {
@@ -12911,6 +12950,11 @@ async function handleSlashCommand(raw, panel) {
     case "loop":
     case "schedule": {
       await handleSchedulerCommand(cmd, argPart.trim(), panel);
+      break;
+    }
+
+    case "watch": {
+      await handleWatchCommand(argPart.trim(), panel);
       break;
     }
 

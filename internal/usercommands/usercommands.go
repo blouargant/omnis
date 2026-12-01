@@ -155,6 +155,7 @@ var ReservedNames = map[string]struct{}{
 	"loop":         {},
 	"schedule":     {},
 	"goal":         {},
+	"watch":        {},
 	"rollback":     {},
 	"memory":       {},
 }
