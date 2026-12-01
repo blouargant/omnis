@@ -183,6 +183,9 @@ func runCLI(ctx context.Context, opts options, promptArgs []string) error {
 		return err
 	}
 	defer infra.Close()
+	// MCP OAuth sign-ins complete through a loopback listener; the URL is
+	// printed on stderr and the browser opened when possible.
+	defer cli.InstallOAuth(infra.MCPPool, os.Stderr)()
 	checkPermissionModeFlag(opts, infra.PermModes)
 	if agentOpts.Repo == "" {
 		agentOpts.Repo = infra.Repo
@@ -252,6 +255,9 @@ func runTUI(ctx context.Context, opts options) error {
 		return err
 	}
 	defer infra.Close()
+	// MCP OAuth sign-ins: the browser is opened; the URL is not printed
+	// because tview owns the terminal.
+	defer cli.InstallOAuth(infra.MCPPool, io.Discard)()
 	checkPermissionModeFlag(opts, infra.PermModes)
 	if agentOpts.Repo == "" {
 		agentOpts.Repo = infra.Repo

@@ -165,3 +165,17 @@ func (l *Loopback) Close() {
 		_ = srv.Close()
 	}
 }
+
+// LoopbackEnv is the OAuth environment of the CLI and the TUI: sign-ins are
+// completed through lb's loopback listener, and no Client ID Metadata
+// Document is offered (a loopback client has no public URL), so servers see a
+// dynamically registered client.
+func LoopbackEnv(lb *Loopback) *OAuthEnv {
+	return &OAuthEnv{
+		Fetcher: func(_, server, _, _ string) auth.AuthorizationCodeFetcher {
+			return lb.Fetcher(server)
+		},
+		RedirectURI:       func(string) (string, error) { return lb.RedirectURI() },
+		ClientMetadataURL: func(string) string { return "" },
+	}
+}

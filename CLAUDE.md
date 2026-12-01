@@ -2004,6 +2004,95 @@ and are not covered here.
   with `go test ./agent -run TestPromptGoldenDefaults -update` only when a
   default text is changed on purpose).
 
+### MCP OAuth per user
+
+An HTTP MCP server declared `"auth": "oauth"` (+ optional `oauth: {client_id,
+client_secret, scopes}`) in `mcp_config.json` is used with **each user's own
+account**. Design:
+[docs/superpowers/specs/2026-12-01-mcp-oauth-per-user-design.md](docs/superpowers/specs/2026-12-01-mcp-oauth-per-user-design.md).
+It rides on go-sdk's `auth.AuthorizationCodeHandler` (discovery, PKCE, CIMD/DCR,
+refresh); omnis adds per-owner connections, stores, sign-in orchestration and
+the surfaces. No `auth` ⇒ byte-identical to before.
+
+- **Config**: `Server.Auth`/`OAuth`/`UsesOAuth` ([internal/mcp/mcp.go](internal/mcp/mcp.go));
+  `auth`/`oauth` round-trip through the Settings MCP save (a key missing from
+  the whitelist is dropped). `client_secret` resolves like other secrets
+  (unresolved env-var name ⇒ absent). `oauth.scopes` **narrows** the scopes the
+  server advertises (never replaces them). An `Authorization` header is owned by
+  the handler; other `${input:}` headers are resolved per owner.
+- **Connections**: one `ownerConn` per (owner, server) in the pool
+  ([internal/mcp/oauth_conn.go](internal/mcp/oauth_conn.go)); owner `""` outside
+  cookie mode. Listing cache per owner. Surfaces install an `OAuthEnv`
+  (`Fetcher`, `RedirectURI`, `ClientMetadataURL`, `HTTPClient`) through
+  `Pool.SetOAuth`: the server installs `SignIns.Fetcher` (web cards), the CLI/TUI
+  the loopback's (`cli.InstallOAuth` in [internal/cli/oauth.go](internal/cli/oauth.go),
+  `mcp.LoopbackEnv`).
+- **Stores** ([internal/mcp/oauth_store.go](internal/mcp/oauth_store.go)):
+  per-owner `mcp-oauth.json` under the owner's root (`SetOAuthRootResolver` ⇒
+  `userRoot` in cookie mode), per server keyed by name **and** resource URL;
+  process-wide `mcp-oauth-clients.json` for DCR clients (one per issuer +
+  redirect URI, handed back as `PreregisteredClient`, dropped on
+  `invalid_client`). Mode 0600, atomic, **no encryption**: in a shared
+  deployment every user is the same Unix account, so a process-held key would not
+  protect the file (same trust as `preferences.json`). A failed refresh
+  (`invalid_grant`) drops the entry. A read error never wipes the file; a failed
+  save is retried.
+- **Sign-in only inside a tool call.** An oauth server with no usable token
+  exposes a placeholder tool `connect_<server>` (optional `reason` param, so it
+  is not parameterless — GLM streaming risk). Calling it, or any tool whose call
+  gets 401, runs the sign-in (`mcp.WithToolCallSignIn`, `CheckSignInAllowed`):
+  a card (ask-user kind `oauth`, server name + description in `Item.Source`,
+  start link `/api/mcp/oauth/start?id=…`) and the call waits. Outside a tool call
+  (listing for the model, background context) or non-interactive
+  (`OMNIS_NON_INTERACTIVE`) it refuses, so an unattended run never hangs on a
+  login. **The permission for the placeholder is call-scoped**: the gate
+  recognises it by a **code marker** on the tool (a method, never a name rule —
+  a name rule would auto-allow real MCP tools named `connect_*`), allows it
+  unless an explicit deny/ask rule matches. The card's own sign-in permission
+  must not leak to the session's detached background context (that produced a
+  card outside a tool call and a hang). Concurrent calls of one owner share one
+  card (`ErrSignedInElsewhere` for waiters ⇒ retry).
+- **Expiry**: question-mode card has no timeout before the click; the state is
+  single-use and valid 10 minutes from the click (`Start`); notify mode (ahead
+  of time) 10 minutes from creation.
+- **Server routes** ([server/mcp_oauth.go](server/mcp_oauth.go)): `GET
+  /api/mcp/oauth/start?id=` and `GET /api/mcp/oauth/callback` (both outside the
+  token chain, opened in a browser tab), `GET /api/mcp/oauth` (status for the
+  asking owner), `POST /api/mcp/oauth/:server/start` (sign in ahead of time:
+  `Pool.Connect` + `WithSignInNotify`, returns the start path), `DELETE
+  /api/mcp/oauth/:server` (sign out), `GET /oauth/client-metadata.json` (CIMD, 404
+  unless the public base is https). Event `mcp_auth_changed` `{server,state}`
+  (owner-scoped) once per sign-in.
+- **One 400 page for every bad start/callback** (R7): unknown, expired, used and
+  wrong-owner ids/states answer the same page — no existence oracle. A callback
+  with `error=` declines the pending sign-in (`SignIns.Decline`).
+- **Cookieless callback relies on state.** The provider's redirect is
+  cross-site, so a `SameSite=Strict` platform cookie is not sent: with no
+  identity cookie the callback trusts the `state` alone (256-bit, single-use,
+  bound to the pending owner); a present cookie of another owner ⇒ the 400 page.
+- **Public base**: `public_url` in `server.yaml` / `OMNIS_PUBLIC_URL`, else the
+  request origin (+ `base_path`); the redirect is `<base>/api/mcp/oauth/callback`.
+  go-sdk fixes it when the handler is built, so a proxy that **rewrites `Host`**
+  (or `X-Forwarded-Host` not honoured) needs `public_url`. An `https` base ⇒
+  CIMD is offered (client id = `<base>/oauth/client-metadata.json`), otherwise
+  DCR.
+- **CLI/TUI**: [internal/mcp/oauth_loopback.go](internal/mcp/oauth_loopback.go) —
+  one listener per `Loopback`, started lazily on `127.0.0.1:<random>`; redirect
+  `http://127.0.0.1:<port>/callback`; no CIMD (a DCR registration per run, since
+  the port changes). The URL is printed (CLI, stderr; discarded in the TUI, which
+  owns the terminal) and the browser opened (`xdg-open`/`open`/`rundll32`).
+  Installed in [main.go](main.go) for both, closed on exit.
+- **IA Parc facts**: the `url` must be exactly `https://<fqdn>/mcp` (the
+  `resource` parameter is checked); public clients only (never a secret);
+  S256 PKCE; DCR + CIMD accepted; redirect `https` on a DNS name or `http` on
+  loopback — so the web callback needs an https public base. **GitHub** has no
+  DCR: needs `oauth.client_id` (+ secret) and the callback URL registered in the
+  OAuth app.
+- **Known limits**: `${input:}` headers of an oauth server are per owner but the
+  `Authorization` header is not overridable; sign-in cards older than their
+  click window cannot complete; the success summary in the web card is a 15 s
+  heuristic until the resolve event carries an outcome.
+
 ### MCP client layer (media, annotations)
 
 omnis owns its MCP toolset ([internal/mcp/toolset.go](internal/mcp/toolset.go))
@@ -3128,7 +3217,7 @@ per-user `agents.json` no longer freezes the whole config. The engine lives in
 | `registry/agents/<name>/instruction.md` | Per-agent system instruction (markdown) |
 | `registry/agents/default.md` | Fallback system instruction for agents without their own |
 | `registry/skills/<name>/SKILL.md` | Authored skill playbooks (YAML front matter: name, description) |
-| `mcp_config.json` | MCP server definitions (name, command, args, env, `deferred`: `true` = tools loaded on demand via `tool_search`, `false` = always declared, absent = automatic under `mcp_deferred_budget`; a server's tool annotations are honoured, see "MCP client layer") |
+| `mcp_config.json` | MCP server definitions (name, command, args, env, `deferred`: `true` = tools loaded on demand via `tool_search`, `false` = always declared, absent = automatic under `mcp_deferred_budget`; a server's tool annotations are honoured, see "MCP client layer"; `auth: "oauth"` + `oauth: {client_id, client_secret, scopes}` make an HTTP server per-user OAuth, see "MCP OAuth per user"; `server.yaml` `public_url` is its web callback base) |
 | `a2a_config.json` | Remote A2A agent endpoints; each entry becomes an `a2a_<name>` tool on the leader |
 | `claude_model_map` (in `models.json`) | Overrides, alias by alias, which catalogue model a Claude Code plugin agent's `model:` alias (`haiku`/`sonnet`/`opus`) stands for; built-in `haiku→hosted, sonnet→high, opus→premium`. See "Claude Code plugins" |
 | `disabled_plugins` (in `agents.json`) | Names of installed Claude Code plugins that are switched off (agents, squad, skills, hooks not loaded). Toggled from Settings → Agents → Plugins (`PUT /api/plugins/:name`) |
@@ -3542,6 +3631,7 @@ mistaken for a broken reference.
 | `OMNIS_AUTH_ADMIN_ROLES` | Comma list of roles that would grant admin. Parsed into `identity.Config.AdminRoles` but **not yet enforced anywhere** in this (test) tier — reserved for a future target tier that restricts Settings to these roles. Overrides `server.yaml` `auth_admin_roles` |
 | `OMNIS_AUTH_LOGIN_URL` | The platform's login URL, returned in a cookie-mode 401's `login_url` field so the web UI can redirect there (with a `{return}` placeholder replaced by the current page URL) instead of showing the bearer-token prompt. Overrides `server.yaml` `auth_login_url`. Optional — empty logs a startup warning ("the web UI cannot redirect to the platform login") but does not fail |
 | `OMNIS_AUTH_CACHE_TTL` | Go duration bounding how long an accepted token is cached before re-validating (default 15m, further capped by the token's own JWT `exp` when it decodes as one). Overrides `server.yaml` `auth_cache_ttl` |
+| `OMNIS_PUBLIC_URL` | Externally reachable base URL of the server (overrides `server.yaml` `public_url`, trailing slash dropped). Builds the MCP OAuth redirect URI `<url>/api/mcp/oauth/callback`; an `https` value also enables the client metadata document. Needed behind a proxy that rewrites `Host`. See "MCP OAuth per user" |
 | `OMNIS_APP_NAME` | Application name reported by the server (default `omnis-server`) |
 | `OMNIS_SESSION_REBIND_IDLE` | Idle delay before an idle session is rebound to the current generation (Go duration, default `5s`; `0` disables — [server/idle_rebind.go](server/idle_rebind.go) `resolveRebindIdle`) |
 | `OMNIS_NON_INTERACTIVE` | `1`/`true`/`yes`/`on` — declares that **nobody can answer a prompt in this process**, so a `PreToolUse` hook's `ask` escalation is **refused** instead of waiting on a card no one will ever resolve (`askuser.DefaultTimeout` is `0` by design, so that wait ends only with the run context). What a bench or a CI run needs. Opt-in and deliberately DECLARED, never inferred from "does this session have a listener" — see `canEscalate` in [agent/hooks_ask.go](agent/hooks_ask.go) for why that inference is unsound. Scoped to the hook escalation only: the permission layer already has `defaultMode: bypassPermissions` for the same need, and the `ask_user` tool is untouched. It also makes **`AskUserQuestion` answer itself** at once (`Cancelled` + `tools.NonInteractiveAnswer`: "nobody will answer — decide, state the assumption, continue") instead of waiting on a card nobody resolves (the first Harbor smoke had the coder ask which branch to use). `askuser.NonInteractive()` is the one reader |
