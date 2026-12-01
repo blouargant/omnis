@@ -192,6 +192,10 @@ type ModelEntry struct {
 	// wrong for Anthropic models missing from its bundled cost map: it falls
 	// back to 4096 tokens (thinking included) and cuts replies mid-answer.
 	MaxOutputTokens int `json:"max_output_tokens,omitempty"`
+	// Vision marks a model that accepts images: images an MCP tool returned
+	// are then sent to it (absent ⇒ false: the model only sees the text line
+	// naming each image).
+	Vision *bool `json:"vision,omitempty"`
 }
 
 // modelsConfigFile is the on-disk shape of models.json.
@@ -316,6 +320,7 @@ type RuntimeModelConfig struct {
 	DisableStreaming                  bool
 	PromptCache                       bool
 	MaxOutputTokens                   int
+	Vision                            bool
 }
 
 // RuntimeAgentConfig is one fully-resolved agent configuration entry.
@@ -334,6 +339,7 @@ type RuntimeAgentConfig struct {
 	DisableStreaming                  bool
 	PromptCache                       bool
 	MaxOutputTokens                   int
+	Vision                            bool
 	Description                       string
 	Instruction                       string
 	Enabled                           bool
@@ -757,6 +763,7 @@ func normalizeModelCatalog(models map[string]ModelEntry, providers map[string]Ru
 			DisableStreaming:                  m.DisableStreaming,
 			PromptCache:                       promptCacheEnabled(m.PromptCache, provider),
 			MaxOutputTokens:                   max(m.MaxOutputTokens, 0),
+			Vision:                            m.Vision != nil && *m.Vision,
 		}
 	}
 	return out, nil
@@ -821,6 +828,7 @@ func resolveAgentEntries(entries []AgentEntry, modelCatalog map[string]RuntimeMo
 			DisableStreaming:                  refModel.DisableStreaming,
 			PromptCache:                       refModel.PromptCache,
 			MaxOutputTokens:                   refModel.MaxOutputTokens,
+			Vision:                            refModel.Vision,
 			Description:                       strings.TrimSpace(e.Description),
 			Instruction:                       strings.TrimSpace(e.Instruction),
 			Enabled:                           enabled,
@@ -927,6 +935,7 @@ func normalizedAgentConfig(in RuntimeAgentConfig) RuntimeAgentConfig {
 		DisableStreaming:                  in.DisableStreaming,
 		PromptCache:                       in.PromptCache,
 		MaxOutputTokens:                   in.MaxOutputTokens,
+		Vision:                            in.Vision,
 		Description:                       strings.TrimSpace(in.Description),
 		Instruction:                       strings.TrimSpace(in.Instruction),
 		Enabled:                           in.Enabled,
@@ -1724,6 +1733,7 @@ func applyModelOverride(rs *RuntimeSettings) {
 		rs.Agents[i].DisableStreaming = m.DisableStreaming
 		rs.Agents[i].PromptCache = m.PromptCache
 		rs.Agents[i].MaxOutputTokens = m.MaxOutputTokens
+		rs.Agents[i].Vision = m.Vision
 	}
 }
 

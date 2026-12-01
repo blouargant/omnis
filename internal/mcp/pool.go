@@ -10,13 +10,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"fmt"
 	"sort"
 	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/adk/v2/tool"
-	"google.golang.org/adk/v2/tool/mcptoolset"
 )
 
 // Handle is a refcounted reference to a pooled MCP toolset. Callers receive
@@ -92,11 +90,7 @@ func (p *Pool) Acquire(s Server, inputs []Input) (*Handle, error) {
 			}
 		},
 	})
-	ts, err := mcptoolset.New(mcptoolset.Config{Client: client, Transport: transport})
-	if err != nil {
-		return nil, fmt.Errorf("mcp server %q: %w", s.Name, err)
-	}
-	cached = newCachedToolset(s.Name, ts)
+	cached = newCachedToolset(s.Name, newServerToolset(s.Name, client, transport))
 	h := &Handle{Name: s.Name, Toolset: cached, Cached: cached, ReadOnly: s.ReadOnly, Deferred: s.Deferred, key: key}
 	p.entries[key] = &poolEntry{handle: h, refcount: 1}
 	return h, nil
@@ -127,10 +121,9 @@ func (p *Pool) AcquireAll(c *Config) ([]tool.Toolset, []*Handle, error) {
 }
 
 // Release decrements the handle's refcount. When the refcount hits zero
-// the entry is removed from the pool; the underlying transport is torn
-// down the next time ADK closes the toolset (mcptoolset does not
-// currently expose an explicit Close — termination occurs when the last
-// reference is dropped and Go's GC closes the pipes).
+// the entry is removed from the pool; the session is not closed here (a
+// generation still draining may hold the toolset) — it ends when the toolset
+// is closed (CachedToolset.Close → serverToolset.Close) or the process exits.
 func (p *Pool) Release(h *Handle) {
 	if h == nil {
 		return

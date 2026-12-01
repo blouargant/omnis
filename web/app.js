@@ -6911,7 +6911,16 @@ function resolveToolCall(block, response, durationMs) {
   // If the tool returned references to image files (image_generator,
   // MCP image tools, etc.), render thumbnails alongside the textual output.
   if (!isError) {
-    const imagePaths = collectImagePathsFromResponse(response);
+    // MCP tools list their images/audio under `media`; those are served by
+    // the session media route and shown below, so their paths are left out
+    // of the path-sniffing gallery.
+    const media = toolMediaRefs(response);
+    const mediaPaths = new Set(media.map(m => m.path));
+    const sniffed = media.length && response && typeof response === "object"
+      ? Object.fromEntries(Object.entries(response).filter(([k]) => k !== "media"))
+      : response;
+    const imagePaths = collectImagePathsFromResponse(sniffed).filter(p => !mediaPaths.has(p));
+    if (media.length) outDiv.appendChild(buildToolMediaGallery(media, sessionIdOfNode(block)));
     if (imagePaths.length > 0) {
       const gallery = document.createElement("div");
       gallery.className = "tool-image-gallery";
@@ -6927,6 +6936,75 @@ function resolveToolCall(block, response, durationMs) {
     }
   }
   slot.replaceWith(outDiv);
+}
+
+// ─── MCP tool media (images / audio) ──────────────────────────────────────────
+// An MCP tool result lists the images and audio it returned under `media`
+// (core/toolmedia.MediaRef: kind, mime, file, path, bytes, index). The files
+// are served by GET /api/sessions/:id/media/:file and fetched with the auth
+// header as blob URLs.
+
+const TOOL_MEDIA_FILE_RE = /^[A-Za-z0-9._-]+$/;
+const toolMediaBlobCache = new Map(); // sid|file → Promise<objectURL>
+
+function toolMediaRefs(response) {
+  if (!response || typeof response !== "object" || !Array.isArray(response.media)) return [];
+  return response.media.filter(m => m && typeof m === "object"
+    && (m.kind === "image" || m.kind === "audio")
+    && typeof m.file === "string" && TOOL_MEDIA_FILE_RE.test(m.file));
+}
+
+function fetchToolMediaURL(sessionId, file) {
+  const key = sessionId + "|" + file;
+  if (!toolMediaBlobCache.has(key)) {
+    const p = apiFetch(`/api/sessions/${encodeURIComponent(sessionId)}/media/${encodeURIComponent(file)}`)
+      .then(res => {
+        if (!res.ok) throw new Error(String(res.status));
+        return res.blob();
+      })
+      .then(blob => URL.createObjectURL(blob));
+    p.catch(() => toolMediaBlobCache.delete(key)); // retry on the next render
+    toolMediaBlobCache.set(key, p);
+  }
+  return toolMediaBlobCache.get(key);
+}
+
+function buildToolMediaGallery(refs, sessionId) {
+  const gallery = document.createElement("div");
+  gallery.className = "tool-media-gallery";
+  for (const ref of refs) {
+    const isImage = ref.kind === "image";
+    const item = document.createElement("div");
+    item.className = "tool-media-item tool-media-" + ref.kind;
+    const label = tr(isImage ? "chat.toolMedia.image" : "chat.toolMedia.audio", { n: ref.index || 1 });
+    let el;
+    if (isImage) {
+      el = document.createElement("button");
+      el.type = "button";
+      el.className = "tool-media-thumb";
+      el.setAttribute("data-tip", tr("chat.toolMedia.open"));
+      el.setAttribute("aria-label", label);
+      const img = document.createElement("img");
+      img.alt = label;
+      el.appendChild(img);
+      el.addEventListener("click", () => previewFile(ref.path, sessionId));
+    } else {
+      el = document.createElement("audio");
+      el.controls = true;
+      el.preload = "metadata";
+      el.setAttribute("aria-label", label);
+    }
+    item.appendChild(el);
+    gallery.appendChild(item);
+    if (!sessionId) { item.classList.add("is-unavailable"); continue; }
+    fetchToolMediaURL(sessionId, ref.file).then(url => {
+      if (isImage) el.querySelector("img").src = url; else el.src = url;
+    }).catch(() => {
+      item.classList.add("is-unavailable");
+      item.textContent = tr("chat.toolMedia.unavailable", { label });
+    });
+  }
+  return gallery;
 }
 
 // ─── API helpers ─────────────────────────────────────────────────────────────
@@ -10787,9 +10865,14 @@ function renderHistoryTurn(turn, container, index) {
 }
 
 // toolRecordResponse rebuilds the response object resolveToolCall expects.
+// The record keeps a call's media apart from its (capped) result; put them
+// back so the media render as they did live.
 function toolRecordResponse(c) {
   if (c.error) return { error: c.error };
-  return c.result == null ? {} : c.result;
+  const res = c.result == null ? {} : c.result;
+  if (!Array.isArray(c.media) || !c.media.length) return res;
+  if (res && typeof res === "object" && !Array.isArray(res)) return { ...res, media: c.media };
+  return { output: typeof res === "string" ? res : JSON.stringify(res, null, 2), media: c.media };
 }
 
 // rerenderSessionFromHistory clears a session's transcript and rebuilds it from

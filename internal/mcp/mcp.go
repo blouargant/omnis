@@ -24,6 +24,7 @@
 package mcp
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -33,7 +34,6 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/adk/v2/tool"
-	"google.golang.org/adk/v2/tool/mcptoolset"
 
 	"github.com/blouargant/omnis/internal/configedit"
 	"github.com/blouargant/omnis/internal/deps"
@@ -228,11 +228,7 @@ func buildToolset(s Server) (tool.Toolset, error) {
 	if err != nil {
 		return nil, err
 	}
-	ts, err := mcptoolset.New(mcptoolset.Config{Transport: transport})
-	if err != nil {
-		return nil, fmt.Errorf("mcp server %q: %w", s.Name, err)
-	}
-	return ts, nil
+	return newServerToolset(s.Name, nil, transport), nil
 }
 
 // buildTransport constructs the underlying MCP transport for one
@@ -253,13 +249,24 @@ func buildTransport(s Server) (mcp.Transport, error) {
 		if strings.TrimSpace(s.Command) == "" {
 			return nil, fmt.Errorf("mcp server %q: stdio transport requires `command`", s.Name)
 		}
-		cmd := exec.Command(s.Command, s.Args...)
-		cmd.Env = os.Environ()
-		for k, v := range s.Env {
-			cmd.Env = append(cmd.Env, fmt.Sprintf("%s=%s", k, v))
-		}
-		return &mcp.CommandTransport{Command: cmd}, nil
+		return &commandTransport{server: s}, nil
 	}
+}
+
+// commandTransport is a stdio transport that can connect more than once: an
+// exec.Cmd starts only once, so every Connect builds a fresh command (same
+// command, args and env) and delegates to a new mcp.CommandTransport.
+type commandTransport struct {
+	server Server
+}
+
+func (c *commandTransport) Connect(ctx context.Context) (mcp.Connection, error) {
+	cmd := exec.Command(c.server.Command, c.server.Args...)
+	cmd.Env = os.Environ()
+	for k, v := range c.server.Env {
+		cmd.Env = append(cmd.Env, fmt.Sprintf("%s=%s", k, v))
+	}
+	return (&mcp.CommandTransport{Command: cmd}).Connect(ctx)
 }
 
 // httpClientWithHeaders returns an *http.Client that injects the given

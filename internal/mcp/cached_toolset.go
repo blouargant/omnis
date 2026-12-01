@@ -1,6 +1,6 @@
 // cached_toolset.go — a tool.Toolset wrapper that caches an MCP server's tool
 // listing. ADK calls Toolset.Tools before every model call; the bare
-// mcptoolset does a full tools/list each time and fails the whole model
+// server toolset does a full tools/list each time and fails the whole model
 // request when it errors. CachedToolset lists at most once per TTL, keeps the
 // last good list on failure and backs off retries, so a listing error never
 // fails a request.

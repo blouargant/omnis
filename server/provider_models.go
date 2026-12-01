@@ -48,6 +48,8 @@ type providerModelInfo struct {
 	Dim                               int     `json:"dim,omitempty"`
 	Mode                              string  `json:"mode,omitempty"`
 	Embedding                         bool    `json:"embedding,omitempty"`
+	// Vision is LiteLLM's supports_vision: the model accepts images.
+	Vision bool `json:"vision,omitempty"`
 }
 
 // registerProviderModelsRoute mounts POST /providers/models on the given router
@@ -513,6 +515,7 @@ func fetchLiteLLMModelInfo(ctx context.Context, apiKey, baseURL string) ([]provi
 				CacheReadInputTokenCost     float64 `json:"cache_read_input_token_cost"`
 				CacheCreationInputTokenCost float64 `json:"cache_creation_input_token_cost"`
 				OutputVectorSize            float64 `json:"output_vector_size"`
+				SupportsVision              bool    `json:"supports_vision"`
 			} `json:"model_info"`
 		} `json:"data"`
 	}
@@ -548,6 +551,7 @@ func fetchLiteLLMModelInfo(ctx context.Context, apiKey, baseURL string) ([]provi
 			Dim:                               int(mi.OutputVectorSize),
 			Mode:                              mi.Mode,
 			Embedding:                         mi.Mode == "embedding",
+			Vision:                            mi.SupportsVision,
 		})
 	}
 	if len(out) == 0 {

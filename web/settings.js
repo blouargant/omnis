@@ -3277,12 +3277,13 @@ const BASE_PATH = window.BASE_PATH || "";
         if (row) renderGeneralSelectors(d, row);
       };
       const rerender = () => { renderModelCards(d, el); refreshEmbed(); };
-      const { streamWrap, cacheWrap, fg } = buildModelConfigFields(d, m, {
+      const { streamWrap, cacheWrap, visionWrap, fg } = buildModelConfigFields(d, m, {
         onChange, rerender, refreshEmbedSelector: refreshEmbed, name,
       });
       const titleEl = card.querySelector(".model-card-title");
       titleEl.appendChild(streamWrap);
       titleEl.appendChild(cacheWrap);
+      titleEl.appendChild(visionWrap);
       body.appendChild(fg);
 
       card.querySelector(".model-remove-link").addEventListener("click", async () => {
@@ -3374,6 +3375,31 @@ const BASE_PATH = window.BASE_PATH || "";
     cacheSwitch.appendChild(cacheCb); cacheSwitch.appendChild(cacheSlider);
     cacheWrap.appendChild(cacheSwitch); cacheWrap.appendChild(cacheText);
 
+    // VISION toggle — the model accepts images (persisted as vision, true or
+    // false once the user changes it; absent = off). Images an MCP tool returns are sent to the model only when ON.
+    const visionWrap = document.createElement("span");
+    visionWrap.className = "model-stream-wrap";
+    visionWrap.setAttribute("data-tip", tr("set.model.visionTip"));
+    const visionText = document.createElement("span");
+    visionText.className = "model-stream-label";
+    visionText.textContent = tr("set.model.vision");
+    const visionSwitch = document.createElement("label");
+    visionSwitch.className = "agent-toggle-switch model-stream-toggle";
+    const visionCb = document.createElement("input");
+    visionCb.type = "checkbox";
+    visionCb.className = "agent-toggle-input";
+    visionCb.checked = !!m.vision;
+    visionCb.addEventListener("change", () => {
+      // Always the explicit boolean: a delete would write no overlay, so a
+      // model a lower config layer marks vision could never be turned off.
+      m.vision = visionCb.checked;
+      onChange();
+    });
+    const visionSlider = document.createElement("span");
+    visionSlider.className = "agent-toggle-slider";
+    visionSwitch.appendChild(visionCb); visionSwitch.appendChild(visionSlider);
+    visionWrap.appendChild(visionSwitch); visionWrap.appendChild(visionText);
+
     const fg = document.createElement("div");
     fg.className = "model-field-grid";
 
@@ -3456,7 +3482,7 @@ const BASE_PATH = window.BASE_PATH || "";
     // the first response. The ⟳ button probes the embeddings endpoint.
     fg.appendChild(dimField(m, onChange));
 
-    return { streamWrap, cacheWrap, fg };
+    return { streamWrap, cacheWrap, visionWrap, fg };
   }
 
   // appModelDialog presents a full model-configuration popup for adding a new
@@ -3505,7 +3531,7 @@ const BASE_PATH = window.BASE_PATH || "";
 
       function renderConfig() {
         configHost.innerHTML = "";
-        const { streamWrap, cacheWrap, fg } = buildModelConfigFields(d, m, {
+        const { streamWrap, cacheWrap, visionWrap, fg } = buildModelConfigFields(d, m, {
           onChange: () => {},
           rerender: renderConfig,
           refreshEmbedSelector: () => {},
@@ -3516,6 +3542,7 @@ const BASE_PATH = window.BASE_PATH || "";
         streamRow.className = "model-dialog-stream";
         streamRow.appendChild(streamWrap);
         streamRow.appendChild(cacheWrap);
+        streamRow.appendChild(visionWrap);
         configHost.appendChild(streamRow);
         configHost.appendChild(fg);
       }
@@ -3775,6 +3802,8 @@ const BASE_PATH = window.BASE_PATH || "";
           // An embedding-mode model selected here is, by definition, an embedder.
           if (mdl.embedding) m.embedding = true;
           else if (prefillOverwrites) delete m.embedding;
+          if (mdl.vision) m.vision = true;
+          else if (prefillOverwrites) m.vision = false;
           onChange();
           panel.hidden = true;
           // Re-render so the prefilled fields (which are static inputs built at

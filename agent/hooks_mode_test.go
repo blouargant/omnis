@@ -8,6 +8,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"google.golang.org/adk/v2/tool"
+
 	"github.com/blouargant/omnis/core/adk"
 	"github.com/blouargant/omnis/core/permissions"
 	"github.com/blouargant/omnis/internal/askuser"
@@ -16,11 +18,12 @@ import (
 )
 
 type modeRig struct {
-	before func(adk.ToolContext, string, map[string]any) map[string]any
-	asked  atomic.Int32
-	judged atomic.Int32
-	clear  *permissions.Clearances
-	modes  *permissions.ModeStore
+	before     func(adk.ToolContext, string, map[string]any) map[string]any
+	beforeTool func(adk.ToolContext, tool.Tool, map[string]any) map[string]any
+	asked      atomic.Int32
+	judged     atomic.Int32
+	clear      *permissions.Clearances
+	modes      *permissions.ModeStore
 }
 
 func newModeRig(t *testing.T, hookCmd string, mode permissions.Mode, judge permissions.AutoJudge) *modeRig {
@@ -44,15 +47,19 @@ func newModeRig(t *testing.T, hookCmd string, mode permissions.Mode, judge permi
 	modes.Set("s1", mode)
 	var wrapped permissions.AutoJudge
 	if judge != nil {
-		wrapped = func(tc adk.ToolContext, tool string, args map[string]any, cwd, why string) (permissions.AutoVerdict, error) {
+		wrapped = func(tc adk.ToolContext, tool string, args map[string]any, cwd, why string, ann *permissions.ToolAnnotations) (permissions.AutoVerdict, error) {
 			r.judged.Add(1)
-			return judge(tc, tool, args, cwd, why)
+			return judge(tc, tool, args, cwd, why, ann)
 		}
 	}
 	cb, _ := hookToolCallbacks(hooks.NewReloader(cfgPath, nil), reg, hookstate.New(), nil, r.clear, nil, false,
 		hookPermDeps{Modes: modes, Judge: wrapped})
 	r.before = func(tc adk.ToolContext, name string, args map[string]any) map[string]any {
 		out, _ := cb(tc, hookTestTool{name: name}, args)
+		return out
+	}
+	r.beforeTool = func(tc adk.ToolContext, tl tool.Tool, args map[string]any) map[string]any {
+		out, _ := cb(tc, tl, args)
 		return out
 	}
 	return r
@@ -87,7 +94,7 @@ func TestHookAskBypassAllows(t *testing.T) {
 }
 
 func TestHookAskAutoJudged(t *testing.T) {
-	block := func(adk.ToolContext, string, map[string]any, string, string) (permissions.AutoVerdict, error) {
+	block := func(adk.ToolContext, string, map[string]any, string, string, *permissions.ToolAnnotations) (permissions.AutoVerdict, error) {
 		return permissions.AutoVerdict{Allow: false, Reason: "nope"}, nil
 	}
 	r := newModeRig(t, askCmd, permissions.ModeAuto, block)
@@ -99,7 +106,7 @@ func TestHookAskAutoJudged(t *testing.T) {
 		t.Fatal("must not ask")
 	}
 
-	allow := func(adk.ToolContext, string, map[string]any, string, string) (permissions.AutoVerdict, error) {
+	allow := func(adk.ToolContext, string, map[string]any, string, string, *permissions.ToolAnnotations) (permissions.AutoVerdict, error) {
 		return permissions.AutoVerdict{Allow: true}, nil
 	}
 	r = newModeRig(t, askCmd, permissions.ModeAuto, allow)
@@ -112,7 +119,7 @@ func TestHookAskAutoJudged(t *testing.T) {
 }
 
 func TestHookAskAutoJudgeErrorFallsThroughToAsk(t *testing.T) {
-	fail := func(adk.ToolContext, string, map[string]any, string, string) (permissions.AutoVerdict, error) {
+	fail := func(adk.ToolContext, string, map[string]any, string, string, *permissions.ToolAnnotations) (permissions.AutoVerdict, error) {
 		return permissions.AutoVerdict{}, os.ErrInvalid
 	}
 	r := newModeRig(t, askCmd, permissions.ModeAuto, fail)
@@ -125,7 +132,7 @@ func TestHookAskAutoJudgeErrorFallsThroughToAsk(t *testing.T) {
 	}
 }
 
-func blockJudge(adk.ToolContext, string, map[string]any, string, string) (permissions.AutoVerdict, error) {
+func blockJudge(adk.ToolContext, string, map[string]any, string, string, *permissions.ToolAnnotations) (permissions.AutoVerdict, error) {
 	return permissions.AutoVerdict{Allow: false, Reason: "nope"}, nil
 }
 
@@ -161,7 +168,7 @@ func TestHookAskHonoursEscalationFromTheGate(t *testing.T) {
 }
 
 func TestHookAutoAllowResetsConsecutive(t *testing.T) {
-	allow := func(adk.ToolContext, string, map[string]any, string, string) (permissions.AutoVerdict, error) {
+	allow := func(adk.ToolContext, string, map[string]any, string, string, *permissions.ToolAnnotations) (permissions.AutoVerdict, error) {
 		return permissions.AutoVerdict{Allow: true}, nil
 	}
 	r := newModeRig(t, askCmd, permissions.ModeAuto, allow)
@@ -200,5 +207,32 @@ func TestHookDenyBlocksInBypass(t *testing.T) {
 	out := r.before(wtc("a"), "Bash", map[string]any{"command": "x"})
 	if !strings.HasPrefix(outStr(out), "[BLOCKED BY HOOK]") {
 		t.Fatalf("out = %v", out)
+	}
+}
+
+// annHookTool is a hook test tool carrying MCP annotations.
+type annHookTool struct {
+	hookTestTool
+	ann *permissions.ToolAnnotations
+}
+
+func (a annHookTool) MCPAnnotations() *permissions.ToolAnnotations { return a.ann }
+
+func TestHookAskDestructiveSkipsJudge(t *testing.T) {
+	allow := func(adk.ToolContext, string, map[string]any, string, string, *permissions.ToolAnnotations) (permissions.AutoVerdict, error) {
+		return permissions.AutoVerdict{Allow: true}, nil
+	}
+	r := newModeRig(t, askCmd, permissions.ModeAuto, allow)
+	destr := true
+	tl := annHookTool{hookTestTool{name: "Bash"}, &permissions.ToolAnnotations{DestructiveHint: &destr}}
+	r.beforeTool(wtc("a"), tl, map[string]any{"command": "x"})
+	if r.judged.Load() != 0 || r.asked.Load() != 1 {
+		t.Fatalf("judged=%d asked=%d, want 0/1", r.judged.Load(), r.asked.Load())
+	}
+	// Unknown destructiveness is judged as before.
+	tl.ann = &permissions.ToolAnnotations{ReadOnlyHint: true}
+	r.beforeTool(wtc("a"), tl, map[string]any{"command": "y"})
+	if r.judged.Load() != 1 {
+		t.Fatalf("judged=%d, want 1", r.judged.Load())
 	}
 }

@@ -1656,6 +1656,7 @@ func Run(ctx context.Context, cfg Config) error {
 				// owns the per-run buffers, so the corrective retry below can call it
 				// a second time without inheriting the first run's accumulated text.
 				consumeHop := func(runParts []*genai.Part) (string, error) {
+					rctx := events.WithRootSession(rctx, sessionID)
 					seq := hopSq.Runner.Run(rctx, cfg.UserID, sessionID,
 						&genai.Content{Role: "user", Parts: runParts},
 						adkagent.RunConfig{})

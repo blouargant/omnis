@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"sync"
 
+	"github.com/blouargant/omnis/core/toolmedia"
 	"github.com/pkoukk/tiktoken-go"
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/genai"
@@ -80,13 +81,40 @@ func CountPart(p *genai.Part) int {
 	}
 	if p.FunctionResponse != nil {
 		n += CountText(p.FunctionResponse.Name)
-		if len(p.FunctionResponse.Response) > 0 {
-			if b, err := json.Marshal(p.FunctionResponse.Response); err == nil {
+		resp, images := withoutMedia(p.FunctionResponse.Response)
+		if len(resp) > 0 {
+			if b, err := json.Marshal(resp); err == nil {
 				n += CountText(string(b))
 			}
 		}
+		n += images * ImageTokens
 	}
 	return n
+}
+
+// ImageTokens is the estimated cost of one tool image sent to the model.
+const ImageTokens = 1500
+
+// withoutMedia returns the response minus its media refs (the refs are file
+// pointers, not what the model is billed for) and the number of image refs.
+// A response without media is returned as is.
+func withoutMedia(r map[string]any) (map[string]any, int) {
+	if _, ok := r[toolmedia.Key]; !ok {
+		return r, 0
+	}
+	images := 0
+	for _, ref := range toolmedia.Refs(r) {
+		if ref.Kind == "image" {
+			images++
+		}
+	}
+	out := make(map[string]any, len(r))
+	for k, v := range r {
+		if k != toolmedia.Key {
+			out[k] = v
+		}
+	}
+	return out, images
 }
 
 // CountRequestOverhead counts what rides along on every call besides the

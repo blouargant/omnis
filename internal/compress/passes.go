@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/blouargant/omnis/core/toolmedia"
 	"google.golang.org/genai"
 )
 
@@ -328,6 +329,23 @@ func hashArgs(args map[string]any) string {
 func renderResponse(r map[string]any) string {
 	if r == nil {
 		return ""
+	}
+	if _, ok := r[toolmedia.Key]; ok {
+		var notes []string
+		for _, ref := range toolmedia.Refs(r) {
+			if ref.Kind == "image" {
+				notes = append(notes, "["+ref.MIME+" omitted]")
+			}
+		}
+		rest, _ := withoutMedia(r)
+		text := renderResponse(rest)
+		if len(notes) > 0 {
+			if text != "" {
+				text += "\n"
+			}
+			text += strings.Join(notes, "\n")
+		}
+		return text
 	}
 	for _, k := range []string{"result", "output", "content"} {
 		if v, ok := r[k]; ok {

@@ -63,6 +63,11 @@ type Selection struct {
 	// adapter's own behaviour: no field on openai/openai_compat, the built-in
 	// default on anthropic. No effect on gemini.
 	MaxOutputTokens int
+	// Vision marks a model that accepts images: images a tool returned
+	// (toolmedia refs in a function response) are sent to it by the openai
+	// and anthropic adapters (models.json `vision`). False sends the text
+	// lines only. No effect on gemini.
+	Vision bool
 }
 
 // New returns an ADK LLM selected by OMNIS_PROVIDER.
@@ -151,9 +156,11 @@ func applyModelPrefs(m model.LLM, sel Selection) model.LLM {
 		v.forceNonStreaming = sel.DisableStreaming
 		v.promptCache = sel.PromptCache
 		v.maxOutputTokens = int32(sel.MaxOutputTokens)
+		v.vision = sel.Vision
 	case *anthropic:
 		v.forceNonStreaming = sel.DisableStreaming
 		v.maxOutputTokens = int32(sel.MaxOutputTokens)
+		v.vision = sel.Vision
 	}
 	return m
 }

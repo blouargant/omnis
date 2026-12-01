@@ -1035,8 +1035,16 @@ func NewGate(cfg PluginConfig) (*Gate, error) {
 		case DecisionAsk:
 			if v.DefaultAsk && mode == ModeAuto && cfg.AutoJudge != nil {
 				nonInt := cfg.NonInteractive()
-				if nonInt || !cfg.Modes.AutoEscalated(sid) {
-					av, jerr := cfg.AutoJudge(tc, t.Name(), args, cwd, reason)
+				ann := AnnotationsOf(t)
+				// A tool its server declares destructive is never left to the
+				// judge: the user confirms it (annotations only tighten).
+				if IsDestructive(ann) {
+					if nonInt {
+						logf("auto DENY destructive sid=%q tool=%s", sid, t.Name())
+						return map[string]any{"output": DestructiveDeniedMessage(t.Name())}, nil
+					}
+				} else if nonInt || !cfg.Modes.AutoEscalated(sid) {
+					av, jerr := cfg.AutoJudge(tc, t.Name(), args, cwd, reason, ann)
 					switch {
 					case jerr != nil:
 						logf("auto judge error sid=%q tool=%s: %v", sid, t.Name(), jerr)

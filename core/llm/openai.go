@@ -51,6 +51,9 @@ type openAI struct {
 	// maxOutputTokens, when > 0, is sent as `max_tokens` on requests that set
 	// none (models.json `max_output_tokens`).
 	maxOutputTokens int32
+	// vision sends the images a tool returned to the model (models.json
+	// `vision`), see planToolImages.
+	vision bool
 }
 
 // NewOpenAI returns an LLM. baseURL may be empty for the official endpoint.
@@ -83,6 +86,10 @@ type oaiMessage struct {
 	// Each entry mirrors the user-side image_url shape: a data URL embedding
 	// the base64 bytes. We capture them here and decode in oaiMsgToContent.
 	Images []oaiContentPart `json:"images,omitempty"`
+	// toolImages marks the synthetic user message carrying the images of a
+	// run of tool messages (never serialised): its cache breakpoint goes on
+	// its last text part rather than on an image.
+	toolImages bool
 }
 
 type oaiToolCall struct {
@@ -207,6 +214,19 @@ func (o *openAI) toMessages(req *model.LLMRequest) []oaiMessage {
 	if sys := systemTextFromReq(req); sys != "" {
 		msgs = append(msgs, oaiMessage{Role: "system", Content: sys})
 	}
+	// With vision, the images of a run of tool messages go in ONE user
+	// message right after the run (a tool message cannot carry images).
+	var plan map[*genai.FunctionResponse][]plannedImage
+	if o.vision {
+		plan = planToolImages(req.Contents)
+	}
+	var toolImgs []oaiContentPart
+	flushToolImgs := func() {
+		if len(toolImgs) > 0 {
+			msgs = append(msgs, oaiMessage{Role: "user", Content: toolImgs, toolImages: true})
+			toolImgs = nil
+		}
+	}
 	for _, c := range req.Contents {
 		// Group consecutive non-tool parts into one message; tool responses
 		// must be standalone "tool" messages.
@@ -221,6 +241,7 @@ func (o *openAI) toMessages(req *model.LLMRequest) []oaiMessage {
 			case p.FunctionResponse != nil:
 				// Flush pending text/calls/images first.
 				if text.Len() > 0 || len(calls) > 0 || len(imgParts) > 0 {
+					flushToolImgs()
 					msgs = append(msgs, buildUserMsg(role, text.String(), calls, imgParts))
 					text.Reset()
 					calls = nil
@@ -231,6 +252,19 @@ func (o *openAI) toMessages(req *model.LLMRequest) []oaiMessage {
 					ToolCallID: firstNonEmpty(p.FunctionResponse.ID, p.FunctionResponse.Name),
 					Content:    renderFunctionResponse(p.FunctionResponse),
 				})
+				for _, im := range plan[p.FunctionResponse] {
+					if im.Removed {
+						toolImgs = append(toolImgs, oaiContentPart{Type: "text", Text: removedImageText})
+						continue
+					}
+					if im.Note != "" {
+						toolImgs = append(toolImgs, oaiContentPart{Type: "text", Text: toolImageNoteText(im, p.FunctionResponse)})
+						continue
+					}
+					toolImgs = append(toolImgs,
+						oaiContentPart{Type: "text", Text: toolImageCaption(im, p.FunctionResponse)},
+						oaiContentPart{Type: "image_url", ImageURL: &oaiImageURL{URL: im.dataURL()}})
+				}
 			case p.FunctionCall != nil:
 				calls = append(calls, oaiToolCall{
 					ID:   firstNonEmpty(p.FunctionCall.ID, p.FunctionCall.Name),
@@ -254,9 +288,11 @@ func (o *openAI) toMessages(req *model.LLMRequest) []oaiMessage {
 			}
 		}
 		if text.Len() > 0 || len(calls) > 0 || len(imgParts) > 0 {
+			flushToolImgs()
 			msgs = append(msgs, buildUserMsg(role, text.String(), calls, imgParts))
 		}
 	}
+	flushToolImgs()
 	return msgs
 }
 
@@ -314,9 +350,12 @@ func markCacheablePrefix(msgs []oaiMessage) {
 }
 
 // markMessageCacheable attaches an ephemeral cache_control breakpoint to a
-// message's last content part, converting a plain string body to array form so
-// the annotation has somewhere to live. Messages with no textual content
-// (e.g. an assistant turn carrying only tool_calls) are left untouched.
+// message's last part, converting a plain string body to array form so the
+// annotation has somewhere to live. On the synthetic tool-image message the
+// last text part is used instead (a gateway's support for cache_control on an
+// image part is unverified, and that message ends with one); every other
+// message keeps the breakpoint on its last part. Messages with no content (e.g. an assistant turn carrying only tool_calls)
+// are left untouched.
 func markMessageCacheable(m *oaiMessage) {
 	cc := &oaiCacheControl{Type: "ephemeral"}
 	switch c := m.Content.(type) {
@@ -329,7 +368,16 @@ func markMessageCacheable(m *oaiMessage) {
 		if len(c) == 0 {
 			return
 		}
-		c[len(c)-1].CacheControl = cc
+		at := len(c) - 1
+		if m.toolImages {
+			for i := len(c) - 1; i >= 0; i-- {
+				if c[i].Type == "text" {
+					at = i
+					break
+				}
+			}
+		}
+		c[at].CacheControl = cc
 	}
 }
 

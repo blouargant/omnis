@@ -998,6 +998,7 @@ func newEngine(d serverDeps) *gin.Engine {
 	auth.PUT("/file", handleFileWrite(d))
 	auth.POST("/sessions/:id/files", handleFileUpload(d))
 	auth.GET("/sessions/:id/media", handleMedia(d))
+	auth.GET("/sessions/:id/media/:file", handleToolMedia(d))
 	auth.POST("/sessions/:id/ask-user/:qid", handleAskUserResponse(d))
 
 	root, _ := os.Getwd()
