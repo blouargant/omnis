@@ -264,7 +264,8 @@ func memoryTools(verify memoryVerifier, notes func(sessionID string) []string) [
 					// in the recorded history as user-role messages: not the user.
 					user, _ := splitUserWords(recorded, "")
 					if notes != nil {
-						user = append(user, notes(sid)...)
+						// An app's message sent through the steer route is not.
+						user = append(user, userSteeringNotes(notes(sid))...)
 					}
 					if !checkProvenance(tc, verify, user, reply, in) {
 						return memorySaveOut{Name: in.Name, Error: errMemNotFromUser}, nil

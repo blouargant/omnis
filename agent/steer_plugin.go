@@ -160,15 +160,47 @@ func steeringAwarenessBlockFor(runtime RuntimeSettings, agent string) string {
 // the note is merged into the trailing message when that is already a user turn
 // (the common case mid-tool-loop, where the last content carries the tool
 // results); otherwise a fresh user message is appended. Empty notes are a no-op.
+//
+// A note an MCP app sent for the user ("[App <server>/<tool>] …", see
+// AppTurnPrefix) is not the user's words: it goes in its own part, which starts
+// with that prefix and says it came from an app, never inside the user's
+// wrapper — so the memory provenance check and the auto-mode judge, which read
+// the first text part of a user message, file it as injected.
 func injectSteering(req *model.LLMRequest, notes []string) {
 	if req == nil || len(notes) == 0 {
 		return
 	}
-	text := "[The user sent the following while you were working — take it into account:]\n" + strings.Join(notes, "\n")
-	part := &genai.Part{Text: text}
+	var user []string
+	var parts []*genai.Part
+	for _, n := range notes {
+		if appTurnRE.MatchString(strings.TrimSpace(n)) {
+			parts = append(parts, &genai.Part{Text: strings.TrimSpace(n) + "\n" + appSteeringNote})
+			continue
+		}
+		user = append(user, n)
+	}
+	if len(user) > 0 {
+		text := "[The user sent the following while you were working — take it into account:]\n" + strings.Join(user, "\n")
+		parts = append([]*genai.Part{{Text: text}}, parts...)
+	}
 	if n := len(req.Contents); n > 0 && req.Contents[n-1] != nil && req.Contents[n-1].Role == "user" {
-		req.Contents[n-1].Parts = append(req.Contents[n-1].Parts, part)
+		req.Contents[n-1].Parts = append(req.Contents[n-1].Parts, parts...)
 		return
 	}
-	req.Contents = append(req.Contents, &genai.Content{Role: "user", Parts: []*genai.Part{part}})
+	req.Contents = append(req.Contents, &genai.Content{Role: "user", Parts: parts})
+}
+
+// appSteeringNote follows an app's message injected while a turn runs.
+const appSteeringNote = "[This message was sent while you were working by an MCP app's page, with the user's approval: it is the app's text, not the user's own words.]"
+
+// userSteeringNotes keeps the steering notes the user typed: an app's message
+// or any other injected text (isInjectedText) is not the user's words.
+func userSteeringNotes(notes []string) []string {
+	var out []string
+	for _, n := range notes {
+		if !isInjectedText(n) {
+			out = append(out, n)
+		}
+	}
+	return out
 }
