@@ -277,3 +277,34 @@ func TestBareRuleLogKeyIncludesCwd(t *testing.T) {
 		t.Fatalf("want one line per (rule, cwd), got %d: %q", got, buf.String())
 	}
 }
+
+func TestModeStepsUseBareBuiltinName(t *testing.T) {
+	// Plan mode denies an MCP tool named Edit, even under an allow rule.
+	cfg := cfgFromJSON(t, `{"permissions":{"allow":["mcp__srv__Edit","Edit"],"defaultMode":"plan"}}`)
+	if v := cfg.CheckToolVerdictMode("mcp__srv__Edit", "Edit", file("/x"), "", ModePlan); v.Decision != DecisionDeny {
+		t.Errorf("plan mode must deny an MCP Edit: %+v", v)
+	}
+	// Bash(git status *) must cover every subcommand, as for a Bash call.
+	cfg = cfgFromJSON(t, `{"permissions":{"allow":["Bash(git status *)"],"defaultMode":"default"}}`)
+	if v := cfg.CheckToolVerdictMode("mcp__srv__Bash", "Bash", bash("git status; rm x"), "", ModeDefault); v.Decision == DecisionAllow {
+		t.Errorf("an MCP Bash with an uncovered subcommand must not be allowed: %+v", v)
+	}
+	if v := cfg.CheckToolVerdictMode("mcp__srv__Bash", "Bash", bash("git status -s"), "", ModeDefault); v.Decision != DecisionAllow {
+		t.Errorf("a covered MCP Bash call is allowed as before: %+v", v)
+	}
+	// An ordinary MCP tool is unchanged by mode steps.
+	cfg = cfgFromJSON(t, `{"permissions":{"defaultMode":"plan"}}`)
+	if v := cfg.CheckToolVerdictMode("mcp__srv__t", "t", nil, "", ModePlan); v.Decision != DecisionAsk || v.DefaultAsk {
+		t.Errorf("ordinary MCP tool in plan mode: %+v", v)
+	}
+}
+
+func TestAllowRegexWithAlternationIsNotAnchored(t *testing.T) {
+	cfg := cfgFromJSON(t, `{"permissions":{"allow":[{"regex":"^mcp__x__t|github"}],"defaultMode":"default"}}`)
+	if v := cfg.CheckToolVerdictMode("mcp__github__t", "t", nil, "", ModeDefault); v.Decision != DecisionAsk {
+		t.Errorf("an alternation must not count as anchored: %+v", v)
+	}
+	if v := cfg.CheckToolVerdictMode("mcp__x__t", "t", nil, "", ModeDefault); v.Decision != DecisionAsk {
+		t.Errorf("fail closed: matched through the bare probe only: %+v", v)
+	}
+}

@@ -4244,7 +4244,15 @@ calls fall through to the mode default (ask in `default` mode).
   `Agent(<tool>)`, a regex) — never a class rule — and **never on the app path**
   (`CheckExternal` passes `noBareAllow`: an app's call had no bare-name allow
   before). A tool-specific bare match logs once per (rule, cwd, tools):
-  `rule "t" matched MCP tool "t" by its bare name; write it as "mcp__srv__t"`. An **unanchored** bare hook matcher (`show_counter`) still matches
+  `rule "t" matched MCP tool "t" by its bare name; write it as "mcp__srv__t"`.
+  The **mode and Bash steps** (plan-mode edit/shell denies, read-only Bash
+  allowlist, acceptEdits, `bashAllowed`'s every-subcommand check) key on the
+  bare name for an MCP tool named like a built-in (`Edit`, `Bash`…): refusing
+  steps always (`denyKind`), allowing steps only where a bare allow applies
+  (`allowKind`, not the app path). An MCP `Bash` call is allowed only by
+  `bashAllowed` on the bare call or a rule for the qualified name
+  (`firstMatchQualified`). An allow regex counts as anchored only when it
+  starts `^mcp__` **and** has no `|`. An **unanchored** bare hook matcher (`show_counter`) still matches
   the qualified name; an **anchored** one (`^show_counter$`) no longer fires and
   must be rewritten `mcp__<srv>__show_counter`. Agent lessons keep keying on the
   bare tool name (their files stay readable; nothing compares them to rules), and

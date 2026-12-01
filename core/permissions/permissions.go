@@ -443,6 +443,9 @@ func (c *Config) checkArgsVerdict(toolName, bareName string, noBareAllow bool, a
 		ctx.filePath = stringArg(args, "path")
 	}
 	if bareName != "" {
+		if bareName == "bash_background" || bareName == "monitor" {
+			bareName = "Bash"
+		}
 		b := ctx
 		b.toolName, b.bareName = bareName, ""
 		b.probe = bareName + " " + flattenArgs(args)
@@ -461,16 +464,30 @@ func (c *Config) checkArgsVerdict(toolName, bareName string, noBareAllow bool, a
 	if mode == ModeBypass {
 		return Verdict{Decision: DecisionAllow, Reason: "bypassPermissions mode"}
 	}
+	// The mode-specific and Bash-specific steps key on what the tool IS. An
+	// MCP tool whose bare name is a built-in (Edit, Bash…) was decided by that
+	// name before MCP tools were evaluated as mcp__<server>__<tool>, and must
+	// still be — never more loosely. denyKind drives the steps that refuse;
+	// allowKind those that allow, and is the bare name only where a bare-name
+	// allow applies (an agent's call, not an app's: noBareAllow).
+	denyKind, allowKind := toolName, toolName
+	fp := ctx.filePath
+	if ctx.bare != nil {
+		denyKind, fp = ctx.bare.toolName, ctx.bare.filePath
+		if !noBareAllow {
+			allowKind = denyKind
+		}
+	}
 	// 3. plan mode is authoritative: reads allowed, edits / non-read-only
 	//    shell denied.
 	if mode == ModePlan {
 		switch {
-		case isReadTool(toolName):
-			return Verdict{Decision: DecisionAllow, Reason: "plan mode (read-only)"}
-		case isEditTool(toolName):
+		case isEditTool(denyKind):
 			return Verdict{Decision: DecisionDeny, Reason: "plan mode forbids edits"}
-		case toolName == "Bash" && ctx.command != "" && !allReadOnly(ctx.command):
+		case denyKind == "Bash" && ctx.command != "" && !allReadOnly(ctx.command):
 			return Verdict{Decision: DecisionDeny, Reason: "plan mode forbids non-read-only commands"}
+		case isReadTool(allowKind):
+			return Verdict{Decision: DecisionAllow, Reason: "plan mode (read-only)"}
 		}
 	}
 	// 4. Explicit ask.
@@ -479,22 +496,33 @@ func (c *Config) checkArgsVerdict(toolName, bareName string, noBareAllow bool, a
 	}
 	// 5. Built-in read-only Bash commands run without prompting (overridable
 	//    by deny/ask above).
-	if toolName == "Bash" && ctx.command != "" && allReadOnly(ctx.command) {
+	if allowKind == "Bash" && ctx.command != "" && allReadOnly(ctx.command) {
 		return Verdict{Decision: DecisionAllow, Reason: "read-only command"}
 	}
 	// 6. acceptEdits auto-allows edits in the working dir + common fs commands.
 	if mode == ModeAcceptEdits || mode == ModeAuto {
-		if isEditTool(toolName) && underWorkingDir(ctx.filePath, cwd, ps) {
+		if isEditTool(allowKind) && underWorkingDir(fp, cwd, ps) {
 			return Verdict{Decision: DecisionAllow, Reason: "acceptEdits mode"}
 		}
-		if toolName == "Bash" && ctx.command != "" && isCommonFsCommand(ctx.command, cwd, ps) {
+		if allowKind == "Bash" && ctx.command != "" && isCommonFsCommand(ctx.command, cwd, ps) {
 			return Verdict{Decision: DecisionAllow, Reason: "acceptEdits mode"}
 		}
 	}
-	// 7. Explicit allow.
-	if toolName == "Bash" && ctx.command != "" {
-		if bashAllowed(ps.Allow, ctx) {
+	// 7. Explicit allow. A Bash call must have every subcommand covered; for an
+	//    MCP tool named Bash that check runs on the bare call, and only a rule
+	//    written for the qualified name may allow it otherwise.
+	if allowKind == "Bash" && ctx.command != "" {
+		bctx := ctx
+		if ctx.bare != nil {
+			bctx = *ctx.bare
+		}
+		if bashAllowed(ps.Allow, bctx) {
 			return Verdict{Decision: DecisionAllow, Reason: "allowed by rule"}
+		}
+		if ctx.bare != nil {
+			if rl, ok := firstMatchQualified(ps.Allow, ctx); ok {
+				return Verdict{Decision: DecisionAllow, Reason: reasonOr(rl, "allowed by rule")}
+			}
 		}
 	} else if rl, ok := firstMatch(ps.Allow, ctx, tierAllow); ok {
 		return Verdict{Decision: DecisionAllow, Reason: reasonOr(rl, "allowed by rule")}
@@ -574,15 +602,31 @@ func ruleMatchesTier(r *Rule, ctx matchCtx, tier ruleTier) bool {
 }
 
 // unanchoredRegex reports a regex rule not written for a qualified MCP name:
-// its pattern does not start with "^mcp__".
+// its pattern does not start with "^mcp__", or contains an alternation (fail
+// closed: "^mcp__x__t|github" is not anchored).
 func unanchoredRegex(r *Rule) bool {
+	var pat string
 	switch {
 	case r.re != nil:
-		return !strings.HasPrefix(strings.ToLower(r.Regex), "^mcp__")
+		pat = r.Regex
 	case r.spec != nil && r.spec.IsRegex:
-		return !strings.HasPrefix(strings.ToLower(r.spec.Arg), "^mcp__")
+		pat = r.spec.Arg
+	default:
+		return false
 	}
-	return false
+	return !strings.HasPrefix(strings.ToLower(pat), "^mcp__") || strings.Contains(pat, "|")
+}
+
+// firstMatchQualified returns the first allow rule matching an MCP call under
+// its qualified name alone (no bare-name fallback, no unanchored regex).
+func firstMatchQualified(rules []Rule, ctx matchCtx) (*Rule, bool) {
+	for i := range rules {
+		r := &rules[i]
+		if !unanchoredRegex(r) && ruleMatchesName(r, ctx) {
+			return r, true
+		}
+	}
+	return nil, false
 }
 
 func ruleMatchesName(r *Rule, ctx matchCtx) bool {
