@@ -94,6 +94,21 @@ type PollResult struct {
 	NextPollMs int     `json:"nextPollMs"`
 }
 
+// mcpOwner maps the owner of a request made outside any tool call to the key
+// tool calls use for the same user: with no owner resolver (one user per
+// process) tool calls run as "" (ownerOf), so the stored token, its refreshing
+// source and the input cache must be reached as "" too — a second source over
+// the same stored token would race the tool side on the refresh token.
+func mcpOwner(owner string) string {
+	ownerMu.RLock()
+	scoped := ownerResolver != nil
+	ownerMu.RUnlock()
+	if !scoped {
+		return ""
+	}
+	return owner
+}
+
 // eventsReqID numbers the JSON-RPC requests of this process.
 var eventsReqID atomic.Int64
 
@@ -214,6 +229,7 @@ func (p *Pool) expandCached(t eventsTarget, owner, what, text string) (string, e
 
 // eventsCall posts one JSON-RPC request and returns its result.
 func (p *Pool) eventsCall(ctx context.Context, server, owner, method, name string, params map[string]any) (json.RawMessage, error) {
+	owner = mcpOwner(owner)
 	t, err := p.eventsTarget(server)
 	if err != nil {
 		return nil, err

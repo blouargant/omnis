@@ -266,6 +266,9 @@ func TestPollUsesOwnerToken(t *testing.T) {
 	t.Setenv("OMNIS_HOME", home)
 	SetOAuthRootResolver(func(owner string) string { return filepath.Join(home, "users", owner) })
 	t.Cleanup(func() { SetOAuthRootResolver(nil) })
+	// A shared deployment installs the owner resolver with the root resolver.
+	SetOwnerResolver(func(sid string) string { return sid })
+	t.Cleanup(func() { SetOwnerResolver(nil) })
 
 	f := newFakeEvents(t)
 	reg := askuser.NewRegistry()
@@ -384,6 +387,9 @@ func TestPollRefreshesStoredToken(t *testing.T) {
 	t.Setenv("OMNIS_HOME", home)
 	SetOAuthRootResolver(func(owner string) string { return filepath.Join(home, "users", owner) })
 	t.Cleanup(func() { SetOAuthRootResolver(nil) })
+	// A shared deployment: the owner resolver goes with the root resolver.
+	SetOwnerResolver(func(sid string) string { return sid })
+	t.Cleanup(func() { SetOwnerResolver(nil) })
 
 	var refuse bool
 	var mu sync.Mutex
@@ -479,6 +485,9 @@ func oauthEventsPool(t *testing.T, f *fakeEvents) (*Pool, *Handle) {
 	t.Setenv("OMNIS_HOME", home)
 	SetOAuthRootResolver(func(owner string) string { return filepath.Join(home, "users", owner) })
 	t.Cleanup(func() { SetOAuthRootResolver(nil) })
+	// A shared deployment: the owner resolver goes with the root resolver.
+	SetOwnerResolver(func(sid string) string { return sid })
+	t.Cleanup(func() { SetOwnerResolver(nil) })
 	pool := NewPool(nil)
 	pool.SetOAuth(&OAuthEnv{})
 	h, err := pool.Acquire(Server{Name: "ev", Type: "http", URL: f.srv.URL, Auth: "oauth"}, nil)
@@ -598,5 +607,48 @@ func TestEventsResponseChecks(t *testing.T) {
 	t.Cleanup(func() { _ = h2.Cached.Close() })
 	if _, err := pool.PollEvents(evCtx(t), "other", "", PollRequest{Name: "x"}); err == nil || !strings.Contains(err.Error(), "id") {
 		t.Fatalf("id mismatch err = %v", err)
+	}
+}
+
+// With one user per process (no owner resolver) tool calls use the owner ""
+// (ownerOf), so a poll for the session's user must use the same token source:
+// two refreshing sources over one stored token race on the refresh token.
+func TestPollSharesTheToolTokenSourceWithoutOwnerResolver(t *testing.T) {
+	t.Setenv("OMNIS_HOME", t.TempDir())
+	SetOwnerResolver(nil)
+	SetOAuthRootResolver(nil)
+
+	f := newFakeEvents(t)
+	reg := askuser.NewRegistry()
+	pool := NewPool(NewInputResolver(reg))
+	pool.SetOAuth(&OAuthEnv{Fetcher: NewSignIns(reg).Fetcher})
+	srv := Server{Name: "ev", Type: "http", URL: f.srv.URL, Auth: "oauth"}
+	h, err := pool.Acquire(srv, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = h.Cached.Close() })
+	tok := &oauth2.Token{AccessToken: "the-token", Expiry: time.Now().Add(time.Hour)}
+	if err := OAuthTokensIn(oauthRoot("")).Save("ev", f.srv.URL, tok, nil); err != nil {
+		t.Fatal(err)
+	}
+	o := h.oauth
+	if _, err := o.storedToken(""); err != nil { // the tool side's source
+		t.Fatal(err)
+	}
+	if _, err := pool.PollEvents(evCtx(t), "ev", "web-user", PollRequest{Name: "workload.status"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.ListEvents(evCtx(t), "ev", "web-user"); err != nil {
+		t.Fatal(err)
+	}
+	o.srcMu.Lock()
+	n, shared := len(o.srcs), o.srcs[""] != nil
+	o.srcMu.Unlock()
+	if n != 1 || !shared {
+		t.Fatalf("token sources = %d (shared %v), want the tool's one", n, shared)
+	}
+	if got := f.requests()[0].header.Get("Authorization"); got != "Bearer the-token" {
+		t.Fatalf("Authorization = %q", got)
 	}
 }
