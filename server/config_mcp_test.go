@@ -36,3 +36,11 @@ func TestPublicURLEnvOverridesYAML(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestMCPConfigRoundTripKeepsSkills(t *testing.T) {
+	body := `{"servers":{"a":{"type":"http","url":"https://x/mcp","skills":false},"b":{"type":"http","url":"https://y/mcp","skills":true}}}`
+	got := roundTripParsedConfig(t, "mcp", body)
+	if !strings.Contains(got, `"skills":false`) || !strings.Contains(got, `"skills":true`) {
+		t.Fatalf("skills did not survive the round trip:\n%s", got)
+	}
+}
