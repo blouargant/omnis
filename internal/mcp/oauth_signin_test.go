@@ -193,23 +193,172 @@ func TestCompleteStateSingleUse(t *testing.T) {
 	<-out
 }
 
-func TestPendingExpires(t *testing.T) {
-	s, reg := newTestSignIns()
-	var mu sync.Mutex
-	now := time.Unix(1_700_000_000, 0)
-	s.now = func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
-	ctx, cancel := context.WithCancel(WithToolCallSignIn(context.Background()))
-	defer cancel()
-	runFetch(ctx, s.Fetcher("alice", "github", "s1", ""), "st")
-	id := idFromLink(t, waitQuestions(t, reg, "s1", 1)[0].Link)
-	mu.Lock()
-	now = now.Add(10*time.Minute + time.Second)
-	mu.Unlock()
-	if _, err := s.Start(id, "alice"); !errors.Is(err, ErrSignInExpired) {
-		t.Fatalf("Start after expiry: %v", err)
+// fakeClock drives SignIns' clock and timers from a test.
+type fakeClock struct {
+	mu     sync.Mutex
+	now    time.Time
+	timers []fakeTimer
+}
+
+type fakeTimer struct {
+	at time.Time
+	ch chan time.Time
+}
+
+func newFakeClock(s *SignIns) *fakeClock {
+	c := &fakeClock{now: time.Unix(1_700_000_000, 0)}
+	s.now = c.Now
+	s.after = c.After
+	return c
+}
+
+func (c *fakeClock) Now() time.Time { c.mu.Lock(); defer c.mu.Unlock(); return c.now }
+
+func (c *fakeClock) After(d time.Duration) (<-chan time.Time, func()) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	ch := make(chan time.Time, 1)
+	c.timers = append(c.timers, fakeTimer{c.now.Add(d), ch})
+	return ch, func() {}
+}
+
+func (c *fakeClock) Advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+	keep := c.timers[:0]
+	for _, t := range c.timers {
+		if !t.at.After(c.now) {
+			t.ch <- c.now
+		} else {
+			keep = append(keep, t)
+		}
 	}
-	if _, err := s.Complete("st", "c", "", "alice"); !errors.Is(err, ErrSignInExpired) {
-		t.Fatalf("Complete after expiry: %v", err)
+	c.timers = keep
+}
+
+func (c *fakeClock) waitTimers(t *testing.T, n int) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		c.mu.Lock()
+		got := len(c.timers)
+		c.mu.Unlock()
+		if got >= n {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("want %d armed timers", n)
+}
+
+// Notify mode: the pending sign-in lives 10 minutes from its creation.
+func TestPendingExpires(t *testing.T) {
+	s, _ := newTestSignIns()
+	clock := newFakeClock(s)
+	paths := make(chan string, 1)
+	ctx := WithSignInNotify(WithToolCallSignIn(context.Background()), func(p string) { paths <- p })
+	out := runFetch(ctx, s.Fetcher("alice", "github", "s1", ""), "st")
+	id := idFromLink(t, <-paths)
+	clock.waitTimers(t, 1)
+	clock.Advance(10*time.Minute + time.Second)
+	if o := <-out; !errors.Is(o.err, ErrSignInExpired) {
+		t.Fatalf("fetcher: %+v", o)
+	}
+	if _, err := s.Start(id, "alice"); err == nil {
+		t.Fatal("Start after expiry must fail")
+	}
+	if _, err := s.Complete("st", "c", "", "alice"); err == nil {
+		t.Fatal("Complete after expiry must fail")
+	}
+}
+
+// Question mode: a card never clicked never expires.
+func TestQuestionModeNoDeadlineBeforeStart(t *testing.T) {
+	s, reg := newTestSignIns()
+	clock := newFakeClock(s)
+	out := runFetch(WithToolCallSignIn(context.Background()), s.Fetcher("alice", "github", "s1", ""), "st")
+	id := idFromLink(t, waitQuestions(t, reg, "s1", 1)[0].Link)
+	clock.Advance(time.Hour)
+	if _, err := s.Start(id, "alice"); err != nil {
+		t.Fatalf("Start an hour later: %v", err)
+	}
+	if _, err := s.Complete("st", "c", "", "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if o := <-out; o.err != nil || o.res.Code != "c" {
+		t.Fatalf("got %+v", o)
+	}
+}
+
+// Question mode: the 10 minutes start at Start (the click).
+func TestQuestionModeExpiresAfterStart(t *testing.T) {
+	s, reg := newTestSignIns()
+	clock := newFakeClock(s)
+	out := runFetch(WithToolCallSignIn(context.Background()), s.Fetcher("alice", "github", "s1", ""), "st")
+	id := idFromLink(t, waitQuestions(t, reg, "s1", 1)[0].Link)
+	if _, err := s.Start(id, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	clock.waitTimers(t, 1)
+	clock.Advance(11 * time.Minute)
+	if o := <-out; !errors.Is(o.err, ErrSignInExpired) {
+		t.Fatalf("fetcher: %+v", o)
+	}
+	if _, err := s.Complete("st", "c", "", "alice"); err == nil {
+		t.Fatal("Complete after expiry must fail")
+	}
+	waitQuestions(t, reg, "s1", 0)
+}
+
+// A non-cancelled answer that is not a sign-in ends the wait as a decline.
+func TestSignInStrayAnswerDeclines(t *testing.T) {
+	s, reg := newTestSignIns()
+	out := runFetch(WithToolCallSignIn(context.Background()), s.Fetcher("alice", "github", "s1", ""), "st")
+	q := waitQuestions(t, reg, "s1", 1)[0]
+	if err := reg.Resolve("s1", q.ID, askuser.Answer{Text: "hello"}); err != nil {
+		t.Fatal(err)
+	}
+	if o := <-out; !errors.Is(o.err, ErrSignInDeclined) {
+		t.Fatalf("got %+v", o)
+	}
+}
+
+// A waiter whose first caller was cancelled starts its own sign-in.
+func TestWaiterRestartsAfterFirstCancelled(t *testing.T) {
+	s, reg := newTestSignIns()
+	base := WithToolCallSignIn(context.Background())
+	firstCtx, cancelFirst := context.WithCancel(base)
+	first := runFetch(firstCtx, s.Fetcher("alice", "github", "s1", ""), "st-1")
+	firstQ := waitQuestions(t, reg, "s1", 1)[0]
+	second := runFetch(base, s.Fetcher("alice", "github", "s1", ""), "st-2")
+	time.Sleep(30 * time.Millisecond)
+	cancelFirst()
+	if o := <-first; !errors.Is(o.err, context.Canceled) {
+		t.Fatalf("first: %+v", o)
+	}
+	// Wait for the second caller's own card (the first's is dismissed).
+	var q askuser.Question
+	deadline := time.Now().Add(2 * time.Second)
+	for q.ID == "" && time.Now().Before(deadline) {
+		for _, c := range reg.Pending("s1") {
+			if c.ID != firstQ.ID {
+				q = c
+			}
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if q.ID == "" {
+		t.Fatal("the waiter raised no card of its own")
+	}
+	if _, err := s.Start(idFromLink(t, q.Link), "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Complete("st-2", "c", "", "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if o := <-second; o.err != nil || o.res.State != "st-2" {
+		t.Fatalf("second: %+v", o)
 	}
 }
 
@@ -327,22 +476,21 @@ func TestFetcherRejectsURLWithoutState(t *testing.T) {
 	}
 }
 
-// An expired sign-in (its card can no longer complete) does not make a new
-// call for the same (owner, server) wait on it.
+// An expired sign-in does not make a new call for the same (owner, server)
+// wait on it.
 func TestExpiredSignInDoesNotBlockNew(t *testing.T) {
 	s, reg := newTestSignIns()
-	var mu sync.Mutex
-	now := time.Unix(1_700_000_000, 0)
-	s.now = func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+	clock := newFakeClock(s)
 	ctx, cancel := context.WithCancel(WithToolCallSignIn(context.Background()))
 	defer cancel()
-	runFetch(ctx, s.Fetcher("alice", "github", "s1", ""), "old")
-	waitQuestions(t, reg, "s1", 1)
-	mu.Lock()
-	now = now.Add(11 * time.Minute)
-	mu.Unlock()
+	notified := make(chan string, 1)
+	runFetch(WithSignInNotify(ctx, func(p string) { notified <- p }), s.Fetcher("alice", "github", "s1", ""), "old")
+	<-notified
+	clock.mu.Lock()
+	clock.now = clock.now.Add(11 * time.Minute) // expired, timer not fired: the entry stays
+	clock.mu.Unlock()
 	out := runFetch(ctx, s.Fetcher("alice", "github", "s1", ""), "new")
-	waitQuestions(t, reg, "s1", 2)
+	waitQuestions(t, reg, "s1", 1)
 	if _, err := s.Complete("new", "c", "", "alice"); err != nil {
 		t.Fatal(err)
 	}

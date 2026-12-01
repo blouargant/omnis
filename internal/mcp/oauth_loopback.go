@@ -24,13 +24,24 @@ type Loopback struct {
 	redirect string
 	srv      *http.Server
 	closed   bool
-	waiters  map[string]chan *auth.AuthorizationResult // by OAuth state
+	done     chan struct{}             // closed by Close
+	waiters  map[string]loopbackWaiter // by OAuth state
+}
+
+type loopbackOutcome struct {
+	res *auth.AuthorizationResult
+	err error
+}
+
+type loopbackWaiter struct {
+	server string
+	ch     chan loopbackOutcome // buffer 1
 }
 
 // NewLoopback returns a Loopback that prints sign-in URLs to out and tries to
 // open them with open.
 func NewLoopback(open func(url string) error, out io.Writer) *Loopback {
-	return &Loopback{open: open, out: out, waiters: map[string]chan *auth.AuthorizationResult{}}
+	return &Loopback{open: open, out: out, done: make(chan struct{}), waiters: map[string]loopbackWaiter{}}
 }
 
 // RedirectURI starts the listener if needed and returns its callback URL.
@@ -60,19 +71,25 @@ func (l *Loopback) handleCallback(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	state := q.Get("state")
 	l.mu.Lock()
-	ch := l.waiters[state]
-	if ch != nil {
+	wt, ok := l.waiters[state]
+	if ok {
 		delete(l.waiters, state)
 	}
 	l.mu.Unlock()
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	if state == "" || ch == nil {
+	if state == "" || !ok {
 		w.WriteHeader(http.StatusBadRequest)
 		_, _ = io.WriteString(w, loopbackPage("Sign-in failed", "This sign-in link is unknown or was already used. Return to omnis and try again."))
 		return
 	}
-	ch <- &auth.AuthorizationResult{Code: q.Get("code"), State: state, Iss: q.Get("iss")}
+	if q.Get("error") != "" {
+		// The provider refused (e.g. access_denied): the user declined.
+		wt.ch <- loopbackOutcome{err: declinedError(wt.server)}
+		_, _ = io.WriteString(w, loopbackPage("Sign-in cancelled", "You can close this tab and return to omnis."))
+		return
+	}
+	wt.ch <- loopbackOutcome{res: &auth.AuthorizationResult{Code: q.Get("code"), State: state, Iss: q.Get("iss")}}
 	_, _ = io.WriteString(w, loopbackPage("Connected", "You can close this tab and return to omnis."))
 }
 
@@ -96,7 +113,7 @@ func (l *Loopback) Fetcher(server string) auth.AuthorizationCodeFetcher {
 		if err != nil {
 			return nil, err
 		}
-		ch := make(chan *auth.AuthorizationResult, 1)
+		ch := make(chan loopbackOutcome, 1)
 		l.mu.Lock()
 		if l.closed || l.redirect == "" {
 			l.mu.Unlock()
@@ -106,11 +123,12 @@ func (l *Loopback) Fetcher(server string) auth.AuthorizationCodeFetcher {
 			l.mu.Unlock()
 			return nil, errors.New("mcp: duplicate OAuth state")
 		}
-		l.waiters[state] = ch
+		l.waiters[state] = loopbackWaiter{server: server, ch: ch}
+		closed := l.done
 		l.mu.Unlock()
 		defer func() {
 			l.mu.Lock()
-			if l.waiters[state] == ch {
+			if l.waiters[state].ch == ch {
 				delete(l.waiters, state)
 			}
 			l.mu.Unlock()
@@ -123,18 +141,23 @@ func (l *Loopback) Fetcher(server string) auth.AuthorizationCodeFetcher {
 			_ = l.open(args.URL) // the printed URL is the fallback
 		}
 		select {
-		case res := <-ch:
-			return res, nil
+		case o := <-ch:
+			return o.res, o.err
 		case <-ctx.Done():
 			return nil, ctx.Err()
+		case <-closed:
+			return nil, errors.New("mcp: loopback closed before the sign-in completed")
 		}
 	}
 }
 
-// Close stops the listener; waiting fetchers keep waiting on their context.
+// Close stops the listener and releases waiting fetchers with an error.
 func (l *Loopback) Close() {
 	l.mu.Lock()
 	srv := l.srv
+	if !l.closed {
+		close(l.done)
+	}
 	l.closed = true
 	l.srv = nil
 	l.mu.Unlock()

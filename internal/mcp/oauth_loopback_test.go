@@ -119,3 +119,56 @@ func TestLoopbackFetcherRefusesOutsideToolCall(t *testing.T) {
 		t.Fatal("browser opened outside a tool call")
 	}
 }
+
+func TestLoopbackCallbackErrorDeclines(t *testing.T) {
+	lb := NewLoopback(func(string) error { return nil }, &syncBuf{})
+	defer lb.Close()
+	redirect, err := lb.RedirectURI()
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := lb.Fetcher("github")(WithToolCallSignIn(context.Background()), &auth.AuthorizationArgs{URL: authURLWithState("s")})
+		done <- err
+	}()
+	var resp *http.Response
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		resp, err = http.Get(redirect + "?error=access_denied&state=s")
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(5 * time.Millisecond) // the fetcher has not registered yet
+	}
+	err = <-done
+	if !errors.Is(err, ErrSignInDeclined) || err.Error() != "The user declined to sign in to github" {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestLoopbackCloseReleasesFetchers(t *testing.T) {
+	lb := NewLoopback(func(string) error { return nil }, &syncBuf{})
+	if _, err := lb.RedirectURI(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := lb.Fetcher("github")(WithToolCallSignIn(context.Background()), &auth.AuthorizationArgs{URL: authURLWithState("s")})
+		done <- err
+	}()
+	time.Sleep(20 * time.Millisecond)
+	lb.Close()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("want an error after Close")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("fetcher still waiting after Close")
+	}
+}

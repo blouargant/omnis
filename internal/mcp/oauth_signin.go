@@ -124,8 +124,9 @@ func stateFromAuthURL(raw string) (string, error) {
 
 type pendingSignIn struct {
 	id, state, owner, server, session, authURL string
-	deadline                                   time.Time
+	deadline                                   time.Time                      // zero: no deadline yet (a card not clicked)
 	started                                    bool                           // Start consumed the id
+	startedCh                                  chan struct{}                  // closed by Start
 	completed                                  bool                           // Complete consumed the state
 	questionID                                 string                         // the card, when one was asked
 	result                                     chan *auth.AuthorizationResult // buffer 1
@@ -137,8 +138,9 @@ type pendingSignIn struct {
 // server), reachable by its start id (the card's link) and by its OAuth state
 // (the provider's callback).
 type SignIns struct {
-	reg *askuser.Registry
-	now func() time.Time
+	reg   *askuser.Registry
+	now   func() time.Time
+	after func(d time.Duration) (<-chan time.Time, func()) // a timer and its stop
 
 	mu        sync.Mutex
 	startPath func(id string) string
@@ -152,6 +154,7 @@ func NewSignIns(reg *askuser.Registry) *SignIns {
 	return &SignIns{
 		reg:       reg,
 		now:       time.Now,
+		after:     realAfter,
 		startPath: func(id string) string { return "/api/mcp/oauth/start?id=" + url.QueryEscape(id) },
 		byID:      map[string]*pendingSignIn{},
 		byState:   map[string]*pendingSignIn{},
@@ -168,6 +171,11 @@ func (s *SignIns) SetStartPath(fn func(id string) string) {
 	s.mu.Lock()
 	s.startPath = fn
 	s.mu.Unlock()
+}
+
+func realAfter(d time.Duration) (<-chan time.Time, func()) {
+	t := time.NewTimer(d)
+	return t.C, func() { t.Stop() }
 }
 
 func signInKey(owner, server string) string { return owner + "\x00" + server }
@@ -187,22 +195,38 @@ func (s *SignIns) Fetcher(owner, server, sessionID, description string) auth.Aut
 		if err != nil {
 			return nil, err
 		}
-		p, first, err := s.register(owner, server, sessionID, state, args.URL)
-		if err != nil {
-			return nil, err
+		notify := signInNotify(ctx)
+		for {
+			p, first, err := s.register(owner, server, sessionID, state, args.URL, notify != nil)
+			if err != nil {
+				return nil, err
+			}
+			if first {
+				res, err := s.wait(ctx, p, notify, description)
+				s.finish(p, err)
+				return res, err
+			}
+			res, err := s.waitOther(ctx, p)
+			// The first caller was stopped, not this one: sign in ourselves.
+			if errors.Is(err, context.Canceled) && ctx.Err() == nil {
+				continue
+			}
+			return res, err
 		}
-		if !first {
-			return s.waitOther(ctx, p)
-		}
-		res, err := s.wait(ctx, p, description)
-		s.finish(p, err)
-		return res, err
 	}
+}
+
+// live reports whether p can still complete.
+func (s *SignIns) live(p *pendingSignIn) bool {
+	return p.deadline.IsZero() || s.now().Before(p.deadline)
 }
 
 // register adds a pending sign-in, or returns the live one of (owner, server)
 // with first=false.
-func (s *SignIns) register(owner, server, session, state, authURL string) (*pendingSignIn, bool, error) {
+//
+// In notify mode the sign-in lives signInTTL from now. In question mode it has
+// no deadline until Start (the click), which gives it signInTTL.
+func (s *SignIns) register(owner, server, session, state, authURL string, notify bool) (*pendingSignIn, bool, error) {
 	id, err := randomToken()
 	if err != nil {
 		return nil, false, err
@@ -212,7 +236,7 @@ func (s *SignIns) register(owner, server, session, state, authURL string) (*pend
 	key := signInKey(owner, server)
 	// A live sign-in for the same (owner, server) is shared; an expired one
 	// (its card can no longer complete) does not block a new one.
-	if cur := s.byKey[key]; cur != nil && s.now().Before(cur.deadline) {
+	if cur := s.byKey[key]; cur != nil && s.live(cur) {
 		return cur, false, nil
 	}
 	if _, dup := s.byState[state]; dup {
@@ -220,9 +244,12 @@ func (s *SignIns) register(owner, server, session, state, authURL string) (*pend
 	}
 	p := &pendingSignIn{
 		id: id, state: state, owner: owner, server: server, session: session, authURL: authURL,
-		deadline: s.now().Add(signInTTL),
-		result:   make(chan *auth.AuthorizationResult, 1),
-		done:     make(chan struct{}),
+		result:    make(chan *auth.AuthorizationResult, 1),
+		startedCh: make(chan struct{}),
+		done:      make(chan struct{}),
+	}
+	if notify {
+		p.deadline = s.now().Add(signInTTL)
 	}
 	s.byID[id] = p
 	s.byState[state] = p
@@ -244,21 +271,21 @@ func (s *SignIns) waitOther(ctx context.Context, p *pendingSignIn) (*auth.Author
 	}
 }
 
-func (s *SignIns) wait(ctx context.Context, p *pendingSignIn, description string) (*auth.AuthorizationResult, error) {
+func (s *SignIns) wait(ctx context.Context, p *pendingSignIn, notify func(string), description string) (*auth.AuthorizationResult, error) {
 	s.mu.Lock()
 	link := s.startPath(p.id)
 	s.mu.Unlock()
 
-	if notify := signInNotify(ctx); notify != nil {
+	if notify != nil {
 		notify(link)
-		timer := time.NewTimer(time.Until(p.deadline))
-		defer timer.Stop()
+		expired, stop := s.after(p.deadline.Sub(s.now()))
+		defer stop()
 		select {
 		case res := <-p.result:
 			return res, nil
 		case <-ctx.Done():
 			return nil, ctx.Err()
-		case <-timer.C:
+		case <-expired:
 			return nil, ErrSignInExpired
 		}
 	}
@@ -286,12 +313,25 @@ func (s *SignIns) wait(ctx context.Context, p *pendingSignIn, description string
 		})
 		answers <- ans
 	}()
+	started := p.startedCh
+	var expired <-chan time.Time
+	stopTimer := func() {}
+	defer func() { stopTimer() }()
 	for {
 		select {
 		case res := <-p.result:
 			return res, nil
 		case <-ctx.Done():
 			return nil, ctx.Err()
+		case <-started:
+			// The user clicked: the sign-in now has signInTTL to complete.
+			started = nil
+			s.mu.Lock()
+			d := p.deadline.Sub(s.now())
+			s.mu.Unlock()
+			expired, stopTimer = s.after(d)
+		case <-expired:
+			return nil, ErrSignInExpired
 		case ans := <-answers:
 			// Complete delivers the result before it resolves the card.
 			select {
@@ -299,15 +339,11 @@ func (s *SignIns) wait(ctx context.Context, p *pendingSignIn, description string
 				return res, nil
 			default:
 			}
-			if ans.Cancelled {
-				if ctx.Err() != nil {
-					return nil, ctx.Err()
-				}
-				return nil, declinedError(p.server)
+			if ans.Cancelled && ctx.Err() != nil {
+				return nil, ctx.Err()
 			}
-			// An answer that is not a cancellation does not sign in: keep
-			// waiting for the callback.
-			answers = nil
+			// A cancellation, or any answer that did not sign in, declines.
+			return nil, declinedError(p.server)
 		}
 	}
 }
@@ -337,7 +373,7 @@ func (s *SignIns) Start(id, owner string) (string, error) {
 	if p == nil || p.started {
 		return "", ErrUnknownSignIn
 	}
-	if !s.now().Before(p.deadline) {
+	if !s.live(p) {
 		delete(s.byID, id)
 		return "", ErrSignInExpired
 	}
@@ -345,6 +381,10 @@ func (s *SignIns) Start(id, owner string) (string, error) {
 		return "", ErrWrongOwner
 	}
 	p.started = true
+	if p.deadline.IsZero() {
+		p.deadline = s.now().Add(signInTTL)
+	}
+	close(p.startedCh)
 	delete(s.byID, id)
 	return p.authURL, nil
 }
@@ -358,7 +398,7 @@ func (s *SignIns) Complete(state, code, iss, owner string) (string, error) {
 		s.mu.Unlock()
 		return "", ErrUnknownSignIn
 	}
-	if !s.now().Before(p.deadline) {
+	if !s.live(p) {
 		delete(s.byState, state)
 		s.mu.Unlock()
 		return "", ErrSignInExpired
