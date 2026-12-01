@@ -131,3 +131,30 @@ func TestPending(t *testing.T) {
 		t.Fatal("timed out waiting for Pending check")
 	}
 }
+
+// The cancel callback receives the answer that resolved the question, so a
+// surface can tell an answered question (an OAuth sign-in that finished) from
+// one that was cancelled (Stop, timeout).
+func TestCancelCallbackReceivesAnswer(t *testing.T) {
+	got := make(chan askuser.Answer, 2)
+	var r *askuser.Registry
+	r = askuser.NewRegistry(
+		askuser.WithNotify(func(q askuser.Question) {
+			go func() { _ = r.Resolve(q.SessionID, q.ID, askuser.Answer{Text: "ok"}) }()
+		}),
+		askuser.WithCancel(func(q askuser.Question, ans askuser.Answer) { got <- ans }),
+	)
+	if _, err := r.Ask(context.Background(), "s1", askuser.Question{Kind: askuser.KindText, Prompt: "p"}); err != nil {
+		t.Fatal(err)
+	}
+	if ans := <-got; ans.Cancelled || ans.Text != "ok" {
+		t.Fatalf("cancel callback got %+v, want the real answer", ans)
+	}
+
+	r2 := askuser.NewRegistry(askuser.WithDefaultTimeout(20*time.Millisecond),
+		askuser.WithCancel(func(q askuser.Question, ans askuser.Answer) { got <- ans }))
+	_, _ = r2.Ask(context.Background(), "s1", askuser.Question{Kind: askuser.KindText, Prompt: "p"})
+	if ans := <-got; !ans.Cancelled {
+		t.Fatalf("timeout must reach the cancel callback as Cancelled, got %+v", ans)
+	}
+}

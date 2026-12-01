@@ -6785,14 +6785,10 @@ function finalizeWizard(wiz) {
 }
 
 // cancelAskUserWidget handles a server-side ask_user_cancel: it marks the owning
-// step resolved/skipped and either re-renders or finalizes the wizard.
-const oauthConnectedAt = new Map();
-function oauthRecentlyConnected(server) {
-  const t = oauthConnectedAt.get(server);
-  return !!t && Date.now() - t < 15000;
-}
-
-function cancelAskUserWidget(questionId) {
+// step resolved/skipped and either re-renders or finalizes the wizard. answered
+// is the server's "answered" flag (true when the question was answered rather
+// than cancelled — e.g. an OAuth sign-in that finished).
+function cancelAskUserWidget(questionId, answered) {
   if (clearSubtleAskByQuestion(questionId)) return;
   const entry = pendingAskWidgets.get(questionId);
   pendingAskWidgets.delete(questionId);
@@ -6824,11 +6820,9 @@ function cancelAskUserWidget(questionId) {
     if (step.resolved) continue;
     if (step.type === "single" && step.q.question_id === questionId) {
       step.resolved = true;
-      // The server answers a finished sign-in through the same ask_user_cancel
-      // event as a Stop, so success is told apart by a recent mcp_auth_changed
-      // "connected" for that server (see oauthRecentlyConnected).
-      const ok = step.q.kind === "oauth" && oauthRecentlyConnected(step.q.item && step.q.item.name);
-      step.answer = ok ? { selected: [], text: "signed in", cancelled: false } : { selected: [], text: "", cancelled: true };
+      // A finished sign-in resolves its card through ask_user_cancel with
+      // answered=true; a Stop or timeout carries answered=false.
+      step.answer = oauthStepAnswer(step.q, answered === true);
       afterServerCancel(wiz);
       return;
     }
@@ -10349,7 +10343,6 @@ async function subscribeGlobalEvents() {
         } else if (event === "mcp_auth_changed") {
           // An MCP server's OAuth state changed for this user — refresh the
           // Connectors card and an open Settings → MCP panel.
-          if (data && data.server && data.state === "connected") oauthConnectedAt.set(data.server, Date.now());
           if (window.EnvPanel) EnvPanel.refresh("connectors");
           if (window.Settings && window.Settings.refreshMcpAuth) window.Settings.refreshMcpAuth();
         } else if (event === "memory_changed") {
@@ -10366,7 +10359,7 @@ async function subscribeGlobalEvents() {
         } else if (event === "ask_user" && data && typeof data === "object" && sid) {
           renderAskUserWidget(sid, data);
         } else if (event === "ask_user_cancel" && data && data.question_id) {
-          cancelAskUserWidget(data.question_id);
+          cancelAskUserWidget(data.question_id, data.answered === true);
         } else if (event === "session_created" && sid) {
           // Another browser (or this one) created a session — refresh its group
           // so the new row appears. We never auto-open it.
@@ -11652,7 +11645,7 @@ async function sendMessage(panel) {
         }
 
         case "ask_user_cancel": {
-          cancelAskUserWidget(data.question_id);
+          cancelAskUserWidget(data.question_id, data.answered === true);
           break;
         }
 
@@ -14425,8 +14418,9 @@ function registerEnvCards() {
       } catch (_) { /* keep empty */ }
       if (ctx.stale()) return;
       ctx.setVisible(servers.length > 0);
-      const up = servers.filter(s => s.state === "connected").length;
-      const bad = servers.filter(s => s.state === "error").length;
+      const views = servers.map(connectorRowView);
+      const up = views.filter(v => v.state === "connected").length;
+      const bad = views.filter(v => v.state === "error").length;
       ctx.setValue(`<span class="env-dot state-connected"></span>${up}` +
         (bad ? ` <span class="env-dot state-error"></span>${bad}` : ""));
       if (!ctx.open) return;
@@ -14436,11 +14430,11 @@ function registerEnvCards() {
         row.className = "env-row";
         if (s.error) row.setAttribute("data-tip", s.error);
         const oauth = s.auth === "oauth";
-        const needsAuth = oauth && s.oauth_state === "needs_auth";
+        const view = connectorRowView(s);
         row.innerHTML =
-          `<span class="env-row-icon"><span class="env-dot state-${escHtml(needsAuth ? "idle" : s.state)}"></span></span>` +
+          `<span class="env-row-icon"><span class="env-dot state-${escHtml(view.state)}"></span></span>` +
           `<span class="env-row-text">${escHtml(s.name)}</span>` +
-          `<span class="env-row-meta">${escHtml(needsAuth ? tr("mcp.oauth.needsSignIn") : tr("env.mcp." + s.state))}</span>`;
+          `<span class="env-row-meta">${escHtml(tr(view.label))}</span>`;
         if (oauth) {
           const btn = document.createElement("button");
           btn.type = "button";

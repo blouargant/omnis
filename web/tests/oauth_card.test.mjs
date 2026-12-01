@@ -35,3 +35,22 @@ test("mcpAuthForSave shapes auth/oauth", () => {
   assert.deepEqual(f({ auth: "oauth", oauth: { client_id: "c", client_secret: "x", scopes: ["a"] } }),
     { auth: "oauth", oauth: { client_id: "c", client_secret: "x", scopes: ["a"] } });
 });
+
+const { oauthStepAnswer, connectorRowView } = require("../oauth-card.js");
+
+test("an answered oauth question reads as connected, a cancelled one as skipped", () => {
+  assert.equal(oauthStepAnswer({ kind: "oauth" }, true).cancelled, false);
+  assert.equal(oauthStepAnswer({ kind: "oauth" }, false).cancelled, true);
+  // A non-oauth question cancelled server-side is always skipped.
+  assert.equal(oauthStepAnswer({ kind: "text" }, true).cancelled, true);
+});
+
+test("connectors card: an oauth server's own state wins", () => {
+  assert.deepEqual(connectorRowView({ state: "idle", auth: "oauth", oauth_state: "connected" }),
+    { state: "connected", label: "env.mcp.connected" });
+  assert.deepEqual(connectorRowView({ state: "idle", auth: "oauth", oauth_state: "needs_auth" }),
+    { state: "idle", label: "mcp.oauth.needsSignIn" });
+  assert.deepEqual(connectorRowView({ state: "error", auth: "oauth", oauth_state: "connected" }),
+    { state: "error", label: "env.mcp.error" });
+  assert.deepEqual(connectorRowView({ state: "idle" }), { state: "idle", label: "env.mcp.idle" });
+});

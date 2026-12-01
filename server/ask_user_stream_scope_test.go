@@ -94,3 +94,20 @@ func TestForeignBusEvent(t *testing.T) {
 		}
 	}
 }
+
+// ask_user_cancel forwards the "answered" flag so the web UI can show a
+// finished OAuth sign-in as connected rather than skipped.
+func TestStreamEventsForwardsAnswered(t *testing.T) {
+	frames := streamBusEvents(t, "sess-a", []agentBusEvent{
+		{Event: events.EventAskUserCancel, Payload: map[string]any{"question_id": "q", "session_id": "sess-a", "answered": true}},
+	})
+	for _, f := range frames {
+		if f.event == "ask_user_cancel" {
+			if f.data["answered"] != true {
+				t.Fatalf("answered not forwarded: %v", f.data)
+			}
+			return
+		}
+	}
+	t.Fatal("no ask_user_cancel frame")
+}

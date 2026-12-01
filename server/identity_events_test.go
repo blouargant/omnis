@@ -196,3 +196,20 @@ func TestEventsStreamScopesAskUserReplay(t *testing.T) {
 	aliceLines := openEvents(t, ctx, srv.URL, "ta")
 	waitFor(t, aliceLines, "alice-pending", "bob-pending", 2*time.Second)
 }
+
+// /api/events forwards the "answered" flag of ask_user_cancel.
+func TestEventsStreamForwardsAnswered(t *testing.T) {
+	_, d, aliceSID, _ := newCookieTestEngine(t)
+	bus := events.NewBus()
+	d.AgentEvents = newAgentEventBroadcaster(bus)
+	srv := httptest.NewServer(newEngine(d))
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	aliceLines := openEvents(t, ctx, srv.URL, "ta")
+	time.Sleep(100 * time.Millisecond)
+	bus.Emit(events.EventAskUserCancel, map[string]any{"session_id": aliceSID, "question_id": "qa", "answered": true})
+	if l := waitFor(t, aliceLines, "ask_user_cancel|", "", 2*time.Second); !strings.Contains(l, `"answered":true`) {
+		t.Fatalf("answered not forwarded: %s", l)
+	}
+}

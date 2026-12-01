@@ -1061,6 +1061,7 @@ func streamEvents(
 			emit("ask_user_cancel", map[string]any{
 				"question_id": p["question_id"],
 				"session_id":  p["session_id"],
+				"answered":    p["answered"] == true,
 			})
 		}
 	}

@@ -225,11 +225,8 @@ func BuildInfrastructure(ctx context.Context, opts Options) (*Infrastructure, er
 	askUserReg.SetNotify(func(q askuser.Question) {
 		bus.Emit(events.EventAskUser, askuser.QuestionToPayload(q))
 	})
-	askUserReg.SetCancel(func(q askuser.Question) {
-		bus.Emit(events.EventAskUserCancel, map[string]any{
-			"question_id": q.ID,
-			"session_id":  q.SessionID,
-		})
+	askUserReg.SetCancel(func(q askuser.Question, ans askuser.Answer) {
+		bus.Emit(events.EventAskUserCancel, askCancelPayload(q, ans))
 	})
 
 	// Install the process-wide skill dependency gate: when a loaded skill
@@ -429,4 +426,16 @@ func (i *Infrastructure) Close() error {
 		return nil
 	}
 	return i.Backend.Close()
+}
+
+// askCancelPayload is the EventAskUserCancel payload. "answered" tells a surface
+// whether the question was answered (e.g. an OAuth sign-in that finished) or
+// cancelled (Stop, timeout). Only the boolean travels: the answer's text may be
+// a secret and never rides the event bus.
+func askCancelPayload(q askuser.Question, ans askuser.Answer) map[string]any {
+	return map[string]any{
+		"question_id": q.ID,
+		"session_id":  q.SessionID,
+		"answered":    !ans.Cancelled,
+	}
 }

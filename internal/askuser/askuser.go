@@ -149,8 +149,9 @@ type Registry struct {
 	// It receives the question and must not block.
 	notifyFn func(q Question)
 	// cancelFn is called when a question is resolved (by Resolve or timeout)
-	// so the surface can dismiss the widget. Receives the resolved Question.
-	cancelFn func(q Question)
+	// so the surface can dismiss the widget. Receives the resolved Question and
+	// the answer that resolved it (Cancelled on a timeout / Stop).
+	cancelFn func(q Question, ans Answer)
 
 	// persister stores durable questions so they survive a restart. Set via
 	// SetPersister; nil by default, in which case durability is a no-op.
@@ -170,7 +171,7 @@ func WithNotify(fn func(q Question)) RegistryOption {
 
 // WithCancel sets a callback invoked (non-blocking) when a question is
 // resolved (answered or cancelled). Used to dismiss the UI widget.
-func WithCancel(fn func(q Question)) RegistryOption {
+func WithCancel(fn func(q Question, ans Answer)) RegistryOption {
 	return func(r *Registry) { r.cancelFn = fn }
 }
 
@@ -312,7 +313,7 @@ func (r *Registry) resolveInternal(sessionID, questionID string, ans Answer, p *
 		onAnswer := p.onAnswer
 		r.mu.Unlock()
 		if cancelFn != nil {
-			cancelFn(p.q)
+			cancelFn(p.q, ans)
 		}
 		switch {
 		case p.orphan:
@@ -354,8 +355,9 @@ func (r *Registry) SetNotify(fn func(q Question)) {
 	r.notifyFn = fn
 }
 
-// SetCancel replaces the cancel callback. Thread-safe.
-func (r *Registry) SetCancel(fn func(q Question)) {
+// SetCancel replaces the cancel callback. Thread-safe. The callback receives
+// the answer that resolved the question (Cancelled on a timeout / Stop).
+func (r *Registry) SetCancel(fn func(q Question, ans Answer)) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.cancelFn = fn

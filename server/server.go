@@ -716,6 +716,7 @@ func newEngine(d serverDeps) *gin.Engine {
 					data, _ := json.Marshal(map[string]any{
 						"question_id": be.Payload["question_id"],
 						"session_id":  be.Payload["session_id"],
+						"answered":    be.Payload["answered"] == true,
 					})
 					_, _ = fmt.Fprintf(c.Writer, "event: ask_user_cancel\ndata: %s\n\n", data)
 					flush()

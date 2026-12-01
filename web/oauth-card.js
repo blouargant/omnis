@@ -38,5 +38,29 @@ function oauthCardModel(payload, basePath) {
   };
 }
 
-if (typeof module !== "undefined" && module.exports) module.exports = { oauthLinkOk, oauthCardModel, mcpAuthForSave };
-else { window.oauthLinkOk = oauthLinkOk; window.oauthCardModel = oauthCardModel; window.mcpAuthForSave = mcpAuthForSave; }
+// oauthStepAnswer is the answer recorded for a wizard step the server resolved
+// through ask_user_cancel. The server resolves a sign-in card the moment the
+// callback succeeds (answered=true) — that reads as connected; a Stop or
+// timeout (answered=false), or any other question kind, reads as skipped.
+function oauthStepAnswer(q, answered) {
+  const ok = !!q && q.kind === "oauth" && answered === true;
+  return ok ? { selected: [], text: "signed in", cancelled: false } : { selected: [], text: "", cancelled: true };
+}
+
+// connectorRowView picks the Connectors card's dot state and label key for one
+// MCP server. An OAuth server reports the user's own state: signed in counts as
+// connected (unless its connection failed), not signed in as "Sign-in needed".
+function connectorRowView(s) {
+  const st = (s && s.state) || "idle";
+  if (s && s.auth === "oauth" && st !== "error") {
+    if (s.oauth_state === "connected") return { state: "connected", label: "env.mcp.connected" };
+    if (s.oauth_state === "needs_auth") return { state: "idle", label: "mcp.oauth.needsSignIn" };
+  }
+  return { state: st, label: "env.mcp." + st };
+}
+
+if (typeof module !== "undefined" && module.exports) module.exports = { oauthLinkOk, oauthCardModel, mcpAuthForSave, oauthStepAnswer, connectorRowView };
+else {
+  window.oauthLinkOk = oauthLinkOk; window.oauthCardModel = oauthCardModel; window.mcpAuthForSave = mcpAuthForSave;
+  window.oauthStepAnswer = oauthStepAnswer; window.connectorRowView = connectorRowView;
+}
