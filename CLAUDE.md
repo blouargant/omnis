@@ -2114,10 +2114,24 @@ the surfaces. No `auth` ⇒ byte-identical to before.
   loopback — so the web callback needs an https public base. **GitHub** has no
   DCR: needs `oauth.client_id` (+ secret) and the callback URL registered in the
   OAuth app.
+- **Card outcome**: `askuser`'s cancel callback receives the resolving answer,
+  and the `ask_user_cancel` event carries a boolean `answered` (never the
+  answer text) on the bus, `/api/events` and the turn stream; the web wizard
+  reads it (`oauthStepAnswer`, [web/oauth-card.js](web/oauth-card.js)) to show
+  a sign-in as connected rather than skipped. **The card is resolved when the
+  callback hands the code over, before the token exchange**: a failed exchange
+  still reads "Connected" on the card, and the tool call returns the error.
+  The Connectors card counts a signed-in OAuth server as connected and labels a
+  not-signed-in one "Sign-in needed" (`connectorRowView`).
 - **Known limits**: `${input:}` headers of an oauth server are per owner but the
   `Authorization` header is not overridable; sign-in cards older than their
-  click window cannot complete; the success summary in the web card is a 15 s
-  heuristic until the resolve event carries an outcome.
+  click window cannot complete. `serverToolset.getSession`
+  ([internal/mcp/toolset.go](internal/mcp/toolset.go)) holds the toolset lock
+  while it connects, so in the narrow case of an owner's first connect that runs
+  a sign-in, that owner's other calls on the same connection wait behind the
+  card. The idle sweep of owner connections (`oauthServer.sweep`,
+  `ownerIdleTimeout`) runs only when the server's tools are listed: with no
+  listing, an idle connection stays open until the next one.
 
 ### MCP client layer (media, annotations)
 
