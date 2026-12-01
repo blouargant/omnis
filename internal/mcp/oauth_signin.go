@@ -38,6 +38,10 @@ var (
 	// verifier, so the waiter cannot use it; its caller retries with the stored
 	// token instead.
 	ErrSignedInElsewhere = errors.New("mcp: sign-in completed by a concurrent call; retry")
+	// ErrSignInSuperseded: a sign-in started from the UI and never opened was
+	// replaced by a tool call's card (so an abandoned UI sign-in does not
+	// block the owner's agent for its 10-minute life).
+	ErrSignInSuperseded = errors.New("mcp: sign-in superseded by a newer one")
 )
 
 // serverError is an error whose message names the server while errors.Is
@@ -158,12 +162,14 @@ func stateFromAuthURL(raw string) (string, error) {
 type pendingSignIn struct {
 	id, state, owner, server, session, authURL string
 	deadline                                   time.Time                      // zero: no deadline yet (a card not clicked)
+	notify                                     bool                           // started from the UI (no card)
 	started                                    bool                           // Start consumed the id
 	startedCh                                  chan struct{}                  // closed by Start
 	completed                                  bool                           // Complete consumed the state
 	questionID                                 string                         // the card, when one was asked
 	result                                     chan *auth.AuthorizationResult // buffer 1
 	declined                                   chan struct{}                  // closed by Decline
+	superseded                                 chan struct{}                  // closed when a tool call replaces it
 	done                                       chan struct{}                  // closed when the fetcher returns
 	err                                        error                          // the fetcher's error, set before done closes
 }
@@ -241,8 +247,9 @@ func (s *SignIns) Fetcher(owner, server, sessionID, description string) auth.Aut
 				return res, err
 			}
 			res, err := s.waitOther(ctx, p)
-			// The first caller was stopped, not this one: sign in ourselves.
-			if errors.Is(err, context.Canceled) && ctx.Err() == nil {
+			// The first caller was stopped (or superseded), not this one:
+			// sign in ourselves.
+			if (errors.Is(err, context.Canceled) || errors.Is(err, ErrSignInSuperseded)) && ctx.Err() == nil {
 				continue
 			}
 			return res, err
@@ -260,6 +267,10 @@ func (s *SignIns) live(p *pendingSignIn) bool {
 //
 // In notify mode the sign-in lives signInTTL from now. In question mode it has
 // no deadline until Start (the click), which gives it signInTTL.
+//
+// A question-mode caller (a tool call) supersedes a notify-mode sign-in the
+// user never opened: the UI sign-in shows no card, so an abandoned one would
+// otherwise block the owner's agent calls for its whole life.
 func (s *SignIns) register(owner, server, session, state, authURL string, notify bool) (*pendingSignIn, bool, error) {
 	id, err := randomToken()
 	if err != nil {
@@ -271,17 +282,22 @@ func (s *SignIns) register(owner, server, session, state, authURL string, notify
 	// A live sign-in for the same (owner, server) is shared; an expired one
 	// (its card can no longer complete) does not block a new one.
 	if cur := s.byKey[key]; cur != nil && s.live(cur) {
-		return cur, false, nil
+		if notify || !cur.notify || cur.started {
+			return cur, false, nil
+		}
+		s.supersedeLocked(cur)
 	}
 	if _, dup := s.byState[state]; dup {
 		return nil, false, errors.New("mcp: duplicate OAuth state")
 	}
 	p := &pendingSignIn{
 		id: id, state: state, owner: owner, server: server, session: session, authURL: authURL,
-		result:    make(chan *auth.AuthorizationResult, 1),
-		declined:  make(chan struct{}),
-		startedCh: make(chan struct{}),
-		done:      make(chan struct{}),
+		result:     make(chan *auth.AuthorizationResult, 1),
+		declined:   make(chan struct{}),
+		superseded: make(chan struct{}),
+		startedCh:  make(chan struct{}),
+		done:       make(chan struct{}),
+		notify:     notify,
 	}
 	if notify {
 		p.deadline = s.now().Add(signInTTL)
@@ -290,6 +306,30 @@ func (s *SignIns) register(owner, server, session, state, authURL string, notify
 	s.byState[state] = p
 	s.byKey[key] = p
 	return p, true, nil
+}
+
+// supersedeLocked retires p (a notify-mode sign-in never opened): its id and
+// state stop working and its fetcher returns ErrSignInSuperseded, which also
+// sends its waiters back to register. s.mu is held.
+func (s *SignIns) supersedeLocked(p *pendingSignIn) {
+	if s.byID[p.id] == p {
+		delete(s.byID, p.id)
+	}
+	if s.byState[p.state] == p {
+		delete(s.byState, p.state)
+	}
+	if key := signInKey(p.owner, p.server); s.byKey[key] == p {
+		delete(s.byKey, key)
+	}
+	close(p.superseded)
+}
+
+// Pending reports whether owner has a live pending sign-in to server.
+func (s *SignIns) Pending(owner, server string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cur := s.byKey[signInKey(owner, server)]
+	return cur != nil && s.live(cur)
 }
 
 // waitOther waits for the sign-in another call started for the same
@@ -320,6 +360,8 @@ func (s *SignIns) wait(ctx context.Context, p *pendingSignIn, notify func(string
 			return res, nil
 		case <-p.declined:
 			return nil, declinedError(p.server)
+		case <-p.superseded:
+			return nil, ErrSignInSuperseded
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-expired:

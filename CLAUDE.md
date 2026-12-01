@@ -2065,7 +2065,12 @@ the surfaces. No `auth` ⇒ byte-identical to before.
   card (`ErrSignedInElsewhere` for waiters ⇒ retry).
 - **Expiry**: question-mode card has no timeout before the click; the state is
   single-use and valid 10 minutes from the click (`Start`); notify mode (ahead
-  of time) 10 minutes from creation.
+  of time) 10 minutes from creation. A tool call **supersedes** a notify-mode sign-in
+  the user never opened (`SignIns.register` → `supersedeLocked`: its id/state
+  die, its fetcher gets `ErrSignInSuperseded`) and raises its own card, so an
+  abandoned UI sign-in never blocks the owner's agent; once opened, the tool
+  call waits for it. `POST …/start` answers 409 at once when
+  `SignIns.Pending(owner, server)`.
 - **Server routes** ([server/mcp_oauth.go](server/mcp_oauth.go)): `GET
   /api/mcp/oauth/start?id=` and `GET /api/mcp/oauth/callback` (both outside the
   token chain, opened in a browser tab), `GET /api/mcp/oauth` (status for the

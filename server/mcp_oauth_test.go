@@ -629,3 +629,26 @@ func TestStartAheadErrorIsFixed(t *testing.T) {
 		t.Fatalf("connect error = %d %s", w.Code, w.Body)
 	}
 }
+
+// A second "sign in ahead" while one is pending answers 409 at once, never
+// after waiting startAheadWait.
+func TestStartAheadConflictIsImmediate(t *testing.T) {
+	r, d := newOAuthTestEngine(t, nil)
+	acquireOAuth(t, d.MCPPool, "gh", "https://gh.example/mcp")
+	prev := oauthConnect
+	oauthConnect = func(*mcpcfg.Pool, context.Context, string, string) error {
+		t.Error("Connect must not run while a sign-in is pending")
+		return nil
+	}
+	t.Cleanup(func() { oauthConnect = prev })
+	startPending(t, d.SignIns, "", "gh", "st-p")
+
+	start := time.Now()
+	w := serve(r, bearer("POST", "/api/mcp/oauth/gh/start", `{}`))
+	if w.Code != http.StatusConflict {
+		t.Fatalf("POST start = %d %s", w.Code, w.Body)
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("conflict took %v", d)
+	}
+}

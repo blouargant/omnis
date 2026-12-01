@@ -595,3 +595,62 @@ func TestWithoutSignInRefuses(t *testing.T) {
 		t.Fatalf("attended tool call refused: %v", err)
 	}
 }
+
+// A sign-in started from the UI (notify mode, no card) and never opened must
+// not block the owner's agent: a tool call supersedes it with a card of its own.
+func TestQuestionCallSupersedesUnstartedNotifySignIn(t *testing.T) {
+	s, reg := newTestSignIns()
+	paths := make(chan string, 1)
+	nctx := WithSignInNotify(inToolCall(context.Background()), func(p string) { paths <- p })
+	old := runFetch(nctx, s.Fetcher("alice", "github", "", ""), "st-ui")
+	oldID := idFromLink(t, <-paths)
+	if !s.Pending("alice", "github") {
+		t.Fatal("Pending must report the UI sign-in")
+	}
+
+	out := runFetch(inToolCall(context.Background()), s.Fetcher("alice", "github", "s1", ""), "st-call")
+	q := waitQuestions(t, reg, "s1", 1)[0]
+	if o := <-old; !errors.Is(o.err, ErrSignInSuperseded) {
+		t.Fatalf("old fetcher: %+v", o)
+	}
+	if _, err := s.Start(oldID, "alice"); err == nil {
+		t.Fatal("the superseded start id must be dead")
+	}
+	if _, err := s.Start(idFromLink(t, q.Link), "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Complete("st-call", "c", "", "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if o := <-out; o.err != nil || o.res.Code != "c" {
+		t.Fatalf("new fetcher: %+v", o)
+	}
+	if s.Pending("alice", "github") {
+		t.Fatal("Pending after completion")
+	}
+}
+
+// Once the user opened the UI sign-in, a tool call waits for it instead.
+func TestQuestionCallWaitsForStartedNotifySignIn(t *testing.T) {
+	s, reg := newTestSignIns()
+	paths := make(chan string, 1)
+	nctx := WithSignInNotify(inToolCall(context.Background()), func(p string) { paths <- p })
+	old := runFetch(nctx, s.Fetcher("alice", "github", "", ""), "st-ui")
+	if _, err := s.Start(idFromLink(t, <-paths), "alice"); err != nil {
+		t.Fatal(err)
+	}
+	out := runFetch(inToolCall(context.Background()), s.Fetcher("alice", "github", "s1", ""), "st-call")
+	time.Sleep(50 * time.Millisecond)
+	if n := len(reg.Pending("s1")); n != 0 {
+		t.Fatalf("%d cards raised while the UI sign-in runs", n)
+	}
+	if _, err := s.Complete("st-ui", "c", "", "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if o := <-old; o.err != nil {
+		t.Fatalf("UI fetcher: %+v", o)
+	}
+	if o := <-out; !errors.Is(o.err, ErrSignedInElsewhere) {
+		t.Fatalf("tool call: %+v", o)
+	}
+}

@@ -350,6 +350,10 @@ func handleOAuthStartAhead(d serverDeps) gin.HandlerFunc {
 				return
 			}
 		}
+		if d.SignIns != nil && d.SignIns.Pending(owner, server) {
+			c.JSON(http.StatusConflict, gin.H{"error": signInPendingMessage(server)})
+			return
+		}
 		root := d.rootCtx
 		if root == nil {
 			root = context.Background()
@@ -390,10 +394,14 @@ func handleOAuthStartAhead(d serverDeps) gin.HandlerFunc {
 			}
 			c.JSON(http.StatusOK, gin.H{"state": mcpcfg.OAuthConnected})
 		case <-time.After(startAheadWait):
-			c.JSON(http.StatusConflict, gin.H{"error": fmt.Sprintf("a sign-in to %s is already waiting: finish it from its card", server)})
+			c.JSON(http.StatusConflict, gin.H{"error": signInPendingMessage(server)})
 		case <-c.Request.Context().Done():
 		}
 	}
+}
+
+func signInPendingMessage(server string) string {
+	return fmt.Sprintf("a sign-in to %s is already waiting: finish it from its card", server)
 }
 
 // signInErrorSummary describes a sign-in failure for the server log without
