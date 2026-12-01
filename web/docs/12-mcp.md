@@ -411,10 +411,15 @@ that naming, so you can scope rules per-server (`mcp__github`), per-tool
 any of the `allow` / `ask` / `deny` tiers. The same name is used when an app (a
 page an MCP tool shows in the chat) calls the tool, so one rule covers the
 agent's and the app's calls. **Allow always** / **Allow in this project** on an
-MCP tool's card saves `mcp__<server>__<tool>`.
+MCP tool's card saves a rule for that tool with exactly those arguments, under
+`mcp__<server>__<tool>`; it then covers the same call from the agent or an app.
 
-Rules written with the bare tool name (`list_repos`) still work; the server log
-says once per rule that it should be written `mcp__github__list_repos`. Hook
+Rules written with the bare tool name (`list_repos`) still work for the
+agent's calls (the server log says once per rule that it should be written
+`mcp__github__list_repos`); a bare-name **deny** or **ask** rule also applies to
+an app's calls, a bare-name **allow** rule does not. An allow written as a
+regular expression must name the qualified tool from its start
+(`^mcp__github__…`) to cover it. Hook
 matchers are regular expressions over the tool name: an unanchored
 `list_repos` still matches `mcp__github__list_repos`, but an anchored
 `^list_repos$` no longer does — write `mcp__github__list_repos`.

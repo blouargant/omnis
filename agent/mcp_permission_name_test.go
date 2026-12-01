@@ -128,3 +128,36 @@ func (p *permNamedRunnable) PermissionName() string {
 	}
 	return p.perm
 }
+
+// placeholderRunnable carries omnis's sign-in placeholder marker, like
+// internal/mcp's connect_<server> tool.
+type placeholderRunnable struct{ permNamedRunnable }
+
+func (placeholderRunnable) OmnisSignInPlaceholder() bool { return true }
+
+func TestDeferredSignInPlaceholderKeepsNameAndMarkerAtTheGate(t *testing.T) {
+	d := &deferredTool{inner: &placeholderRunnable{permNamedRunnable{name: "connect_github"}}}
+	if got := permissions.PermissionName(d); got != "connect_github" {
+		t.Fatalf("placeholder permission name = %q, want connect_github", got)
+	}
+	asks := &countingAsker{}
+	gate, err := permissions.NewGate(permissions.PluginConfig{Source: &permissions.Static{C: &permissions.Config{}}, Asker: asks})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, _ := gate.Callback(wtc("coder"), d, map[string]any{}); out != nil || asks.n.Load() != 0 {
+		t.Fatalf("deferred placeholder must keep its marker at the gate: out=%v asks=%d", out, asks.n.Load())
+	}
+	pp := filepath.Join(t.TempDir(), "permissions.json")
+	if err := os.WriteFile(pp, []byte(`{"permissions":{"deny":["connect_github"]}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	deny, err := permissions.Load(pp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate, _ = permissions.NewGate(permissions.PluginConfig{Source: &permissions.Static{C: deny}, Asker: asks})
+	if out, _ := gate.Callback(wtc("coder"), d, map[string]any{}); out == nil {
+		t.Fatal("a rule naming connect_github must still apply to it")
+	}
+}

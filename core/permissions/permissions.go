@@ -266,10 +266,14 @@ func parseConfig(data []byte) (*Config, error) {
 // matchCtx carries the resolved fields a single Check consults.
 type matchCtx struct {
 	toolName string
-	// bareName is the name an MCP tool is called by ("" otherwise): rules
-	// written for it before MCP tools were evaluated as mcp__<server>__<tool>
-	// still match (see bareFallbackApplies).
+	// bareName is the name an MCP tool is called by ("" otherwise), bare the
+	// call as it was matched before MCP tools were evaluated as
+	// mcp__<server>__<tool> (bare name, bare probe, Grep's path), and noBareAllow
+	// refuses the bare fallback in the allow tier (an app's call, which never
+	// had one). See ruleMatchesTier.
 	bareName    string
+	bare        *matchCtx
+	noBareAllow bool
 	probe       string // "toolName <json args>" (legacy regex probe)
 	command     string // Bash command arg
 	filePath    string // file_path arg
@@ -336,6 +340,12 @@ func (c *Config) CheckArgsVerdictMode(toolName string, args map[string]any, cwd 
 // name (a spec naming it, or a regex over the bare probe) still matches, with a
 // log line once per rule. bareName "" ⇒ CheckArgsVerdictMode.
 func (c *Config) CheckToolVerdictMode(toolName, bareName string, args map[string]any, cwd string, mode Mode) Verdict {
+	return c.checkToolVerdict(toolName, bareName, false, args, cwd, mode)
+}
+
+// checkToolVerdict is CheckToolVerdictMode; noBareAllow (an app's call) keeps
+// the bare-name fallback out of the allow tier.
+func (c *Config) checkToolVerdict(toolName, bareName string, noBareAllow bool, args map[string]any, cwd string, mode Mode) Verdict {
 	if bareName == toolName {
 		bareName = ""
 	}
@@ -344,11 +354,11 @@ func (c *Config) CheckToolVerdictMode(toolName, bareName string, args map[string
 			return c.checkMultiEdit(files, args, cwd, mode)
 		}
 	}
-	return c.checkArgsVerdict(toolName, bareName, args, cwd, mode)
+	return c.checkArgsVerdict(toolName, bareName, noBareAllow, args, cwd, mode)
 }
 
 func (c *Config) checkMultiEdit(files []any, args map[string]any, cwd string, mode Mode) Verdict {
-	whole := c.checkArgsVerdict("MultiEdit", "", args, cwd, mode)
+	whole := c.checkArgsVerdict("MultiEdit", "", false, args, cwd, mode)
 	if whole.Decision == DecisionDeny {
 		return whole
 	}
@@ -363,7 +373,7 @@ func (c *Config) checkMultiEdit(files []any, args map[string]any, cwd string, mo
 			continue
 		}
 		one := map[string]any{"file_path": fm["file_path"], "edits": fm["edits"]}
-		v := c.checkArgsVerdict("MultiEdit", "", one, cwd, mode)
+		v := c.checkArgsVerdict("MultiEdit", "", false, one, cwd, mode)
 		switch v.Decision {
 		case DecisionDeny:
 			return v
@@ -393,7 +403,7 @@ func (c *Config) checkMultiEdit(files []any, args map[string]any, cwd string, mo
 	return whole
 }
 
-func (c *Config) checkArgsVerdict(toolName, bareName string, args map[string]any, cwd string, mode Mode) Verdict {
+func (c *Config) checkArgsVerdict(toolName, bareName string, noBareAllow bool, args map[string]any, cwd string, mode Mode) Verdict {
 	ps := &c.Permissions
 	// bash_background and monitor run shell commands exactly like Bash (same
 	// "command" arg), so they are governed by the same Bash(...) allow/ask/deny
@@ -432,9 +442,18 @@ func (c *Config) checkArgsVerdict(toolName, bareName string, args map[string]any
 	if ctx.filePath == "" && toolName == "Grep" {
 		ctx.filePath = stringArg(args, "path")
 	}
+	if bareName != "" {
+		b := ctx
+		b.toolName, b.bareName = bareName, ""
+		b.probe = bareName + " " + flattenArgs(args)
+		if b.filePath == "" && bareName == "Grep" {
+			b.filePath = stringArg(args, "path")
+		}
+		ctx.bare, ctx.noBareAllow = &b, noBareAllow
+	}
 
 	// 1. Explicit deny always wins.
-	if rl, ok := firstMatch(ps.Deny, ctx); ok {
+	if rl, ok := firstMatch(ps.Deny, ctx, tierDeny); ok {
 		return Verdict{Decision: DecisionDeny, Reason: reasonOr(rl, "denied by rule")}
 	}
 	// 2. bypassPermissions: allow everything else (the hard safety floor in
@@ -455,7 +474,7 @@ func (c *Config) checkArgsVerdict(toolName, bareName string, args map[string]any
 		}
 	}
 	// 4. Explicit ask.
-	if rl, ok := firstMatch(ps.Ask, ctx); ok {
+	if rl, ok := firstMatch(ps.Ask, ctx, tierAsk); ok {
 		return Verdict{Decision: DecisionAsk, Reason: reasonOr(rl, defaultAskReason)}
 	}
 	// 5. Built-in read-only Bash commands run without prompting (overridable
@@ -477,7 +496,7 @@ func (c *Config) checkArgsVerdict(toolName, bareName string, args map[string]any
 		if bashAllowed(ps.Allow, ctx) {
 			return Verdict{Decision: DecisionAllow, Reason: "allowed by rule"}
 		}
-	} else if rl, ok := firstMatch(ps.Allow, ctx); ok {
+	} else if rl, ok := firstMatch(ps.Allow, ctx, tierAllow); ok {
 		return Verdict{Decision: DecisionAllow, Reason: reasonOr(rl, "allowed by rule")}
 	}
 	// 8. Mode-based default.
@@ -499,33 +518,71 @@ func reasonOr(r *Rule, fallback string) string {
 // firstMatch returns the first rule in the tier that matches the call. Bash
 // specs match if ANY subcommand matches (so a deny/ask on a compound command
 // fires when any part triggers it).
-func firstMatch(rules []Rule, ctx matchCtx) (*Rule, bool) {
+func firstMatch(rules []Rule, ctx matchCtx, tier ruleTier) (*Rule, bool) {
 	for i := range rules {
-		if ruleMatches(&rules[i], ctx) {
+		if ruleMatchesTier(&rules[i], ctx, tier) {
 			return &rules[i], true
 		}
 	}
 	return nil, false
 }
 
-// ruleMatches reports whether a single rule matches the call: under the tool's
-// permission name, or — for an MCP tool — a rule written for its bare name.
-func ruleMatches(r *Rule, ctx matchCtx) bool {
-	if ruleMatchesName(r, ctx) {
+// ruleTier is the tier a rule is matched in: the bare-name transition may
+// tighten (deny, ask) but never widen (allow) what an MCP call matched before.
+type ruleTier int
+
+const (
+	tierDeny ruleTier = iota
+	tierAsk
+	tierAllow
+)
+
+// ruleMatches reports whether a rule matches the call in the deny/ask sense
+// (every fallback applies).
+func ruleMatches(r *Rule, ctx matchCtx) bool { return ruleMatchesTier(r, ctx, tierDeny) }
+
+// ruleMatchesTier reports whether a rule matches the call under the tool's
+// permission name or, for an MCP tool, as the call was matched before (bare
+// name and probe):
+//
+//   - deny / ask: either way — a regex over either probe, and the old class
+//     coverage through the bare name (an MCP tool named Grep under Read(.env));
+//   - allow: a regex rule through the bare probe, and through the qualified
+//     one only when it is anchored on an MCP name ("^mcp__…", what "Allow
+//     always" persists) — so an allow regex "github" does not start covering
+//     mcp__github__*;
+//     and the bare fallback only for a rule written for the tool itself (no
+//     class rule) and never for an app's call (noBareAllow).
+func ruleMatchesTier(r *Rule, ctx matchCtx, tier ruleTier) bool {
+	if !(ctx.bare != nil && tier == tierAllow && unanchoredRegex(r)) && ruleMatchesName(r, ctx) {
 		return true
 	}
-	if ctx.bareName == "" || !bareFallbackApplies(r, ctx.bareName) {
+	if ctx.bare == nil {
 		return false
 	}
-	bare := ctx
-	bare.toolName = ctx.bareName
-	bare.bareName = ""
-	bare.probe = ctx.bareName + strings.TrimPrefix(ctx.probe, ctx.toolName)
-	if !ruleMatchesName(r, bare) {
+	specific := bareFallbackApplies(r, ctx.bareName)
+	if tier == tierAllow && (ctx.noBareAllow || !specific) {
 		return false
 	}
-	logBareRule(r, ctx.bareName, ctx.toolName)
+	if !ruleMatchesName(r, *ctx.bare) {
+		return false
+	}
+	if specific {
+		logBareRule(r, ctx.bareName, ctx.toolName)
+	}
 	return true
+}
+
+// unanchoredRegex reports a regex rule not written for a qualified MCP name:
+// its pattern does not start with "^mcp__".
+func unanchoredRegex(r *Rule) bool {
+	switch {
+	case r.re != nil:
+		return !strings.HasPrefix(strings.ToLower(r.Regex), "^mcp__")
+	case r.spec != nil && r.spec.IsRegex:
+		return !strings.HasPrefix(strings.ToLower(r.spec.Arg), "^mcp__")
+	}
+	return false
 }
 
 func ruleMatchesName(r *Rule, ctx matchCtx) bool {

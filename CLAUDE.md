@@ -4231,13 +4231,20 @@ calls fall through to the mode default (ask in `default` mode).
   (`appToolName` = `permissions.MCPToolName`) produces the identical name, so a
   rule or a persisted grant applies to an agent's and an app's call alike;
   **session** grants stay separate (`app:<server>` cache key for apps). "Allow
-  always / in this project" on an MCP tool persists the spec `mcp__<srv>__<tool>`
-  (any arguments, like Claude Code). **Transition:** a rule written for the bare
-  name — a spec naming it, or a regex over the bare probe (`^t {…}$`, what older
-  builds persisted) — still matches the MCP tool on both paths, and logs once per
-  rule string `rule "t" matched MCP tool "t" by its bare name; write it as
-  "mcp__srv__t"`; a class rule (bare `Agent`, `Read`…) never matches through the
-  bare name. An **unanchored** bare hook matcher (`show_counter`) still matches
+  always / in this project" on an MCP tool keeps its breadth — **exact
+  arguments** — under the qualified name (regex `^mcp__<srv>__<tool> <args>$`).
+  **Transition — never widens** (`ruleMatchesTier`): the call is also matched as
+  before (bare name, bare probe, Grep's `path`), but per tier. **Deny/ask**:
+  either way, including the old class coverage through the bare name (an MCP
+  tool named `Grep` under `Read(.env)`) and a regex over either probe.
+  **Allow**: a regex rule matches the qualified probe only when anchored
+  `^mcp__…` (what "Allow always" persists; an allow regex `github` does not start
+  covering `mcp__github__*`), else only the bare probe; the bare fallback applies
+  only to a rule written for the tool itself (spec named after it,
+  `Agent(<tool>)`, a regex) — never a class rule — and **never on the app path**
+  (`CheckExternal` passes `noBareAllow`: an app's call had no bare-name allow
+  before). A tool-specific bare match logs once per (rule, cwd, tools):
+  `rule "t" matched MCP tool "t" by its bare name; write it as "mcp__srv__t"`. An **unanchored** bare hook matcher (`show_counter`) still matches
   the qualified name; an **anchored** one (`^show_counter$`) no longer fires and
   must be rewritten `mcp__<srv>__show_counter`. Agent lessons keep keying on the
   bare tool name (their files stay readable; nothing compares them to rules), and
@@ -4465,8 +4472,9 @@ broaden to a bare class spec (`Edit`, `Read`, `Write`) so approving the first of
 N file writes covers the rest — the `cwd` field still scopes "Allow in this
 project". `Bash` keeps an **exact-command** match via the regex escape hatch (a
 blanket persisted shell allow is a footgun; use the ephemeral "Allow all Bash
-this session" grant for command bursts instead). An MCP tool persists the spec
-`mcp__<server>__<tool>` (any arguments). The web UI Permissions form
+this session" grant for command bursts instead). Any other tool, MCP tools included,
+persists an exact-probe regex — for an MCP tool under its qualified name
+(`^mcp__<server>__<tool> <args>$`). The web UI Permissions form
 ([web/settings.js](web/settings.js) `renderPermissionsForm`/`renderPermRule`)
 edits the `deny`/`ask`/`allow` tiers + `defaultMode`, preserving `cwd`/`tools`
 on edited rules.

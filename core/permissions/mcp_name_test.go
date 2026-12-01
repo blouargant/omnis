@@ -103,13 +103,28 @@ func TestAllowAlwaysFromAgentCardCoversAppCall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(saved.Permissions.Allow) != 1 || saved.Permissions.Allow[0].Rule != "mcp__srv__t" {
-		t.Fatalf("persisted rule = %+v, want mcp__srv__t", saved.Permissions.Allow)
+	// R23: exact arguments, under the qualified name.
+	if len(saved.Permissions.Allow) != 1 || saved.Permissions.Allow[0].Regex == "" ||
+		!strings.HasPrefix(saved.Permissions.Allow[0].Regex, "^mcp__srv__t ") {
+		t.Fatalf("persisted rule = %+v, want an exact-probe regex on mcp__srv__t", saved.Permissions.Allow)
 	}
-	g2, _ := NewGate(PluginConfig{Source: &Static{C: saved}, Asker: extDenyAsker{}})
+	ca := &countAsker{}
+	g2, _ := NewGate(PluginConfig{Source: &Static{C: saved}, Asker: ca})
+	// Same arguments: covered for the agent (new session, no cache) and the app.
+	if out, _ := g2.Callback(gateCtx{Context: context.Background(), session: "s2", callID: "c", inv: "i"}, mcpTool("srv", "t"), map[string]any{"n": 1}); out != nil || ca.n != 0 {
+		t.Fatalf("agent call with the same args must be covered: out=%v asks=%d", out, ca.n)
+	}
 	n := 0
-	if ok, why := g2.CheckExternal(context.Background(), "s2", "app:srv", "mcp__srv__t", "t", map[string]any{"n": 2}, "", false, asking(OutcomeDeny, &n)); !ok || n != 0 {
-		t.Fatalf("app call must be covered by the persisted rule: ok=%v n=%d why=%s", ok, n, why)
+	if ok, why := g2.CheckExternal(context.Background(), "s3", "app:srv", "mcp__srv__t", "t", map[string]any{"n": 1}, "", false, asking(OutcomeDeny, &n)); !ok || n != 0 {
+		t.Fatalf("app call with the same args must be covered: ok=%v n=%d why=%s", ok, n, why)
+	}
+	// Other arguments: still asks on both paths.
+	g2.Callback(gateCtx{Context: context.Background(), session: "s4", callID: "c", inv: "i"}, mcpTool("srv", "t"), map[string]any{"n": 2})
+	if ca.n != 1 {
+		t.Fatalf("agent call with other args must ask, asks=%d", ca.n)
+	}
+	if ok, _ := g2.CheckExternal(context.Background(), "s5", "app:srv", "mcp__srv__t", "t", map[string]any{"n": 2}, "", false, asking(OutcomeDeny, &n)); ok || n != 1 {
+		t.Fatalf("app call with other args must ask: ok=%v n=%d", ok, n)
 	}
 }
 
@@ -134,10 +149,10 @@ func TestBareNameRuleStillMatchesMCPToolAndLogsOnce(t *testing.T) {
 	if !strings.Contains(buf.String(), "mcp__srv__legacy_tool") {
 		t.Errorf("log should name the qualified form: %q", buf.String())
 	}
-	// The app path honours it too.
+	// R25a: never on the app path, which had no bare-name allow before.
 	n := 0
-	if ok, _ := g.CheckExternal(context.Background(), "s", "app:srv", "mcp__srv__legacy_tool", "legacy_tool", nil, "", false, asking(OutcomeDeny, &n)); !ok || n != 0 {
-		t.Fatal("bare-name rule must cover the app call too")
+	if ok, _ := g.CheckExternal(context.Background(), "s", "app:srv", "mcp__srv__legacy_tool", "legacy_tool", nil, "", false, asking(OutcomeDeny, &n)); ok || n != 1 {
+		t.Fatalf("a bare allow must not let an app call through: ok=%v asks=%d", ok, n)
 	}
 }
 
@@ -180,5 +195,85 @@ func TestNonMCPToolsUnchanged(t *testing.T) {
 		if out, _ := g.Callback(mcpCtx("c"), gateTool{name: c.name}, c.args); out != nil || a.n != 0 {
 			t.Errorf("%s: out=%v asks=%d", c.name, out, a.n)
 		}
+	}
+}
+
+func TestAppPathBareFallbackDenyAndAskOnly(t *testing.T) {
+	ctx := context.Background()
+	// An old persisted exact-probe regex on the bare name does not allow an app call.
+	g := externalGate(t, PermSet{Allow: []Rule{{Regex: `^t \{"x":1\}$`}}}, NewModeStore())
+	n := 0
+	if ok, _ := g.CheckExternal(ctx, "s", "app:srv", "mcp__srv__t", "t", map[string]any{"x": 1}, "", false, asking(OutcomeDeny, &n)); ok || n != 1 {
+		t.Fatalf("old bare regex allow must not cover an app call: ok=%v asks=%d", ok, n)
+	}
+	// A bare deny still denies the app.
+	g = externalGate(t, PermSet{Deny: []Rule{{Rule: "t"}}}, NewModeStore())
+	if ok, _ := g.CheckExternal(ctx, "s", "app:srv", "mcp__srv__t", "t", nil, "", false, asking(OutcomeAllowOnce, &n)); ok {
+		t.Fatal("bare deny must deny the app call")
+	}
+	// A bare ask asks the app even under an allow rule.
+	g = externalGate(t, PermSet{Ask: []Rule{{Rule: "t"}}, Allow: []Rule{{Rule: "mcp__srv__t"}}}, NewModeStore())
+	n = 0
+	if ok, _ := g.CheckExternal(ctx, "s", "app:srv", "mcp__srv__t", "t", nil, "", false, asking(OutcomeDeny, &n)); ok || n != 1 {
+		t.Fatalf("bare ask must ask the app call: ok=%v asks=%d", ok, n)
+	}
+}
+
+func TestAllowRegexMatchesMCPOnlyThroughBareProbe(t *testing.T) {
+	for _, allow := range []string{`{"regex":"github"}`, `"/github/"`} {
+		cfg := cfgFromJSON(t, `{"permissions":{"allow":[`+allow+`],"defaultMode":"default"}}`)
+		if v := cfg.CheckToolVerdictMode("mcp__github__t", "t", nil, "", ModeDefault); v.Decision != DecisionAsk {
+			t.Errorf("%s: allow regex must not match the qualified probe: %+v", allow, v)
+		}
+		// A regex written for the qualified name (what "Allow always" persists)
+		// still matches it.
+		cfg = cfgFromJSON(t, `{"permissions":{"allow":[{"regex":"^mcp__github__t "}],"defaultMode":"default"}}`)
+		if v := cfg.CheckToolVerdictMode("mcp__github__t", "t", nil, "", ModeDefault); v.Decision != DecisionAllow {
+			t.Errorf("anchored qualified allow regex: %+v", v)
+		}
+		cfg = cfgFromJSON(t, `{"permissions":{"allow":[`+allow+`],"defaultMode":"default"}}`)
+		// Through the bare probe it still matches, as before.
+		if v := cfg.CheckToolVerdictMode("mcp__srv__github_list", "github_list", nil, "", ModeDefault); v.Decision != DecisionAllow {
+			t.Errorf("%s: allow regex must still match the bare probe: %+v", allow, v)
+		}
+	}
+	for _, deny := range []string{`{"regex":"github"}`, `"/github/"`} {
+		cfg := cfgFromJSON(t, `{"permissions":{"deny":[`+deny+`],"defaultMode":"default"}}`)
+		if v := cfg.CheckToolVerdictMode("mcp__github__t", "t", nil, "", ModeDefault); v.Decision != DecisionDeny {
+			t.Errorf("%s: deny regex must match the qualified probe: %+v", deny, v)
+		}
+	}
+}
+
+func TestDenyAskKeepClassCoverageThroughBareName(t *testing.T) {
+	// An MCP tool named Grep was covered by Read-class rules by its bare name.
+	args := map[string]any{"path": ".env"}
+	dir := t.TempDir()
+	cfg := cfgFromJSON(t, `{"permissions":{"deny":["Read(.env)"],"defaultMode":"default"}}`)
+	if v := cfg.CheckToolVerdictMode("mcp__srv__Grep", "Grep", args, dir, ModeDefault); v.Decision != DecisionDeny {
+		t.Errorf("deny class coverage lost: %+v", v)
+	}
+	cfg = cfgFromJSON(t, `{"permissions":{"ask":["Read"],"allow":["mcp__srv__Grep"],"defaultMode":"default"}}`)
+	if v := cfg.CheckToolVerdictMode("mcp__srv__Grep", "Grep", args, "", ModeDefault); v.Decision != DecisionAsk || v.DefaultAsk {
+		t.Errorf("ask class coverage lost: %+v", v)
+	}
+	// Allow tier: no class fallback.
+	cfg = cfgFromJSON(t, `{"permissions":{"allow":["Read"],"defaultMode":"default"}}`)
+	if v := cfg.CheckToolVerdictMode("mcp__srv__Grep", "Grep", args, "", ModeDefault); v.Decision != DecisionAsk {
+		t.Errorf("allow class rule must not cover an MCP tool: %+v", v)
+	}
+}
+
+func TestBareRuleLogKeyIncludesCwd(t *testing.T) {
+	var buf bytes.Buffer
+	prev := log.Writer()
+	log.SetOutput(&buf)
+	defer log.SetOutput(prev)
+	bareRuleLogged.Clear()
+	logBareRule(&Rule{Rule: "t", CWD: "/a"}, "t", "mcp__srv__t")
+	logBareRule(&Rule{Rule: "t", CWD: "/b"}, "t", "mcp__srv__t")
+	logBareRule(&Rule{Rule: "t", CWD: "/b"}, "t", "mcp__srv__t")
+	if got := strings.Count(buf.String(), "matched MCP tool"); got != 2 {
+		t.Fatalf("want one line per (rule, cwd), got %d: %q", got, buf.String())
 	}
 }

@@ -34,7 +34,7 @@ func PermissionName(t tool.Tool) string {
 // MCPToolName is the permission name of tool on an MCP server.
 func MCPToolName(server, tool string) string { return "mcp__" + server + "__" + tool }
 
-// bareRuleLogged records the rule strings already reported as bare-name rules
+// bareRuleLogged records the rules (string, cwd, tools) already reported as bare-name rules
 // matching an MCP tool, so each is logged once per process.
 var bareRuleLogged sync.Map
 
@@ -43,7 +43,8 @@ func logBareRule(r *Rule, bare, qualified string) {
 	if r.Regex != "" {
 		key = "regex:" + r.Regex
 	}
-	if _, loaded := bareRuleLogged.LoadOrStore(key, true); loaded {
+	id := key + "\x00" + r.CWD + "\x00" + strings.Join(r.Tools, ",")
+	if _, loaded := bareRuleLogged.LoadOrStore(id, true); loaded {
 		return
 	}
 	log.Printf("permissions: rule %q matched MCP tool %q by its bare name; write it as %q", key, bare, qualified)

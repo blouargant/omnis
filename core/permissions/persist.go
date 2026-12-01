@@ -73,11 +73,6 @@ func buildApprovalRule(toolName, input, cwd string) Rule {
 	case "Edit", "revert", "MultiEdit":
 		return Rule{Rule: "Edit", Reason: "User-approved Edit on any file " + scope, CWD: cwd}
 	}
-	// An MCP tool (mcp__<server>__<tool>) is approved by name, as Claude Code
-	// does: the rule covers an agent's and an app's calls of that tool.
-	if strings.HasPrefix(toolName, "mcp__") {
-		return Rule{Rule: toolName, Reason: "User-approved MCP tool " + scope, CWD: cwd}
-	}
 	// Fallback: exact-probe regex match.
 	probe := toolName + " " + input
 	return Rule{

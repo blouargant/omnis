@@ -35,8 +35,9 @@ func defaultAskCleared(ctx context.Context) bool {
 // and bypassPermissions; in dontAsk, where no card is ever shown, it is denied.
 //
 // toolName is the tool's permission name (mcp__<server>__<tool>); bareName,
-// when not empty, the bare MCP tool name, so a rule written for it still
-// matches exactly as for an agent's call (CheckToolVerdictMode).
+// when not empty, the bare MCP tool name: a deny or ask rule written for it
+// still applies, an allow rule written for it never does (an app's call had no
+// bare-name allow before).
 //
 // Session grants made here are kept under cacheKey only: they never cover an
 // agent's call, and an agent's grants never cover these. Persisted grants
@@ -54,7 +55,7 @@ func (g *Gate) CheckExternal(ctx context.Context, sessionID, cacheKey, toolName,
 	input := flattenArgs(args)
 	snap := g.cfg.Source.Snapshot()
 	mode := g.modeFor(snap, sessionID)
-	v := snap.CheckToolVerdictMode(toolName, bareName, args, cwd, mode)
+	v := snap.checkToolVerdict(toolName, bareName, true, args, cwd, mode)
 	if v.Decision == DecisionDeny {
 		return false, v.Reason
 	}
