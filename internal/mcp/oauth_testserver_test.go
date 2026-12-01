@@ -40,6 +40,8 @@ type fakeOAuth struct {
 	// every token, then pings the client (a server-initiated request the
 	// client answers with a POST).
 	pingErr error
+	// tokenDelay holds every /token answer back this long (a hung AS).
+	tokenDelay time.Duration
 
 	mu         sync.Mutex
 	registers  int
@@ -246,6 +248,16 @@ func (f *fakeOAuth) handleToken(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
+	}
+	f.mu.Lock()
+	delay := f.tokenDelay
+	f.mu.Unlock()
+	if delay > 0 {
+		select {
+		case <-time.After(delay):
+		case <-r.Context().Done():
+			return
+		}
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()

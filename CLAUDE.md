@@ -2024,7 +2024,10 @@ the surfaces. No `auth` ⇒ byte-identical to before.
   ([internal/mcp/oauth_conn.go](internal/mcp/oauth_conn.go)); owner `""` outside
   cookie mode. Listing cache per owner. Surfaces install an `OAuthEnv`
   (`Fetcher`, `RedirectURI`, `ClientMetadataURL`, `HTTPClient`) through
-  `Pool.SetOAuth`: the server installs `SignIns.Fetcher` (web cards), the CLI/TUI
+  `Pool.SetOAuth`. Every OAuth request (discovery, registration, exchange, the
+  stored token's refresh on a background context) goes through
+  `OAuthEnv.httpClient`, which always has a timeout (`oauthHTTPTimeout`, 30 s,
+  added to a surface client that has none): the server installs `SignIns.Fetcher` (web cards), the CLI/TUI
   the loopback's (`cli.InstallOAuth` in [internal/cli/oauth.go](internal/cli/oauth.go),
   `mcp.LoopbackEnv`).
 - **Stores** ([internal/mcp/oauth_store.go](internal/mcp/oauth_store.go)):

@@ -68,15 +68,27 @@ type OAuthEnv struct {
 	// ("" = none, register dynamically instead). May be nil.
 	ClientMetadataURL func(owner string) string
 	// HTTPClient makes the discovery, registration and token requests
-	// (nil = http.DefaultClient).
+	// (nil = a client with oauthHTTPTimeout; one without a timeout gets it).
 	HTTPClient *http.Client
 }
 
+// oauthHTTPTimeout bounds every OAuth request (discovery, registration, token
+// exchange and refresh). A variable so tests can shorten it.
+var oauthHTTPTimeout = 30 * time.Second
+
+// httpClient is the client of every OAuth request. It always has a timeout:
+// a hung authorization server must not hold a tool call (or a background
+// token refresh) forever.
 func (e *OAuthEnv) httpClient() *http.Client {
 	if e != nil && e.HTTPClient != nil {
-		return e.HTTPClient
+		if e.HTTPClient.Timeout > 0 {
+			return e.HTTPClient
+		}
+		c := *e.HTTPClient
+		c.Timeout = oauthHTTPTimeout
+		return &c
 	}
-	return http.DefaultClient
+	return &http.Client{Timeout: oauthHTTPTimeout}
 }
 
 // SetOAuth installs the surface's OAuth environment. nil makes every OAuth
@@ -930,7 +942,7 @@ func (a *ownerAuth) handler(ctx context.Context, challenges []oauthex.Challenge)
 			return env.Fetcher(a.owner, name, sessionIDFromContext(ctx), a.o.srv.URL)(ctx, args)
 		},
 		RequestRefreshToken: true,
-		Client:              env.HTTPClient,
+		Client:              env.httpClient(),
 		DynamicClientRegistrationConfig: &auth.DynamicClientRegistrationConfig{
 			Metadata: &oauthex.ClientRegistrationMetadata{
 				ClientName:              "Omnis",
