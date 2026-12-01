@@ -1,0 +1,163 @@
+package agent
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"testing"
+
+	"google.golang.org/adk/v2/model"
+	"google.golang.org/adk/v2/tool"
+
+	"github.com/blouargant/omnis/core/adk"
+	"github.com/blouargant/omnis/internal/mcpskills"
+	"github.com/blouargant/omnis/internal/paths"
+	"github.com/blouargant/omnis/internal/skills"
+)
+
+// mcpSkillsLayer isolates every config layer in one temp dir declaring the
+// HTTP server "aiforge" (and a read-only one, "docs"), a local skill
+// "iaparc", and a cached server skill "aiforge-iaparc" whose original name is
+// "iaparc". It returns the layer.
+func mcpSkillsLayer(t *testing.T) string {
+	t.Helper()
+	layer := t.TempDir()
+	t.Setenv("OMNIS_HOME", t.TempDir())
+	t.Setenv("OMNIS_SYSTEM_CONFIG_DIR", layer)
+	t.Setenv("OMNIS_CONFIG_DIRS", layer)
+	t.Setenv("OMNIS_AGENTSKILLS_DIR", "")
+	write := func(p, body string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(layer, "mcp_config.json"), `{"servers": {
+		"aiforge": {"type": "http", "url": "https://forge.example/mcp"},
+		"docs": {"type": "http", "url": "https://docs.example/mcp", "read_only": true}
+	}}`)
+	skill := func(dir, name string) {
+		write(filepath.Join(dir, name, "SKILL.md"), "---\nname: "+name+"\ndescription: test\n---\nbody\n")
+	}
+	skill(filepath.Join(layer, "registry", "skills"), "iaparc")
+	skill(filepath.Join(layer, "registry", "skills"), "other")
+	cached := filepath.Join(mcpskills.ServerDir("aiforge"), "aiforge-iaparc")
+	skill(mcpskills.ServerDir("aiforge"), "aiforge-iaparc")
+	write(filepath.Join(cached, ".mcp-skill.json"), `{"server":"aiforge","uri":"skill://iaparc/SKILL.md","original_name":"iaparc"}`)
+	skill(mcpskills.ServerDir("docs"), "docs-guide")
+	write(filepath.Join(mcpskills.ServerDir("docs"), "docs-guide", ".mcp-skill.json"), `{"server":"docs","uri":"skill://guide/SKILL.md","original_name":"guide"}`)
+	return layer
+}
+
+var agentSkillNameRE = regexp.MustCompile(`<name>\n([^\n]*)\n</name>`)
+
+// agentListedSkills builds cfg's skill toolset exactly as the squad build
+// does and returns the skills it puts in a model request.
+func agentListedSkills(t *testing.T, cfg RuntimeAgentConfig) []string {
+	t.Helper()
+	keys := cfg.Tools
+	ts, err := skills.ToolsetFor(context.Background(), cfg.Skills, agentSkillOptions(cfg, keys, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return requestSkills(t, ts)
+}
+
+func requestSkills(t *testing.T, ts tool.Toolset) []string {
+	t.Helper()
+	rp := ts.(interface {
+		ProcessRequest(adk.ToolContext, *model.LLMRequest) error
+	})
+	req := &model.LLMRequest{}
+	if err := rp.ProcessRequest(nil, req); err != nil {
+		t.Fatal(err)
+	}
+	if req.Config == nil || req.Config.SystemInstruction == nil {
+		return nil
+	}
+	var text string
+	for _, p := range req.Config.SystemInstruction.Parts {
+		text += p.Text
+	}
+	var out []string
+	for _, m := range agentSkillNameRE.FindAllStringSubmatch(text, -1) {
+		out = append(out, m[1])
+	}
+	return out
+}
+
+func TestMountedAgentSeesServerSkillsAndHidesPluginCopy(t *testing.T) {
+	mcpSkillsLayer(t)
+	cfg := RuntimeAgentConfig{Name: "iapcli_lead", Tools: []string{"mcp", "Skill"}, MCPServers: []string{"AIForge"}}
+	if got, want := agentListedSkills(t, cfg), []string{"aiforge-iaparc", "other"}; !slices.Equal(got, want) {
+		t.Fatalf("listed %v, want %v", got, want)
+	}
+	// An explicit skills list still shows the mounted server's skills.
+	cfg.Skills = []string{"iaparc"}
+	if got, want := agentListedSkills(t, cfg), []string{"aiforge-iaparc"}; !slices.Equal(got, want) {
+		t.Fatalf("explicit list: listed %v, want %v", got, want)
+	}
+	// A read-only agent only sees the skills of read-only servers.
+	ro := RuntimeAgentConfig{Name: "ro", ReadOnly: true, Tools: []string{"mcp", "Skill"}, MCPServers: []string{"aiforge", "docs"}}
+	if got, want := agentListedSkills(t, ro), []string{"docs-guide", "iaparc", "other"}; !slices.Equal(got, want) {
+		t.Fatalf("read-only: listed %v, want %v", got, want)
+	}
+}
+
+func TestUnmountedAgentKeepsLocalSkill(t *testing.T) {
+	layer := mcpSkillsLayer(t)
+	for _, cfg := range []RuntimeAgentConfig{
+		{Name: "none", Tools: []string{"mcp", "Skill"}},
+		{Name: "no-mcp-group", Tools: []string{"Skill"}, MCPServers: []string{"aiforge"}},
+	} {
+		if got, want := agentListedSkills(t, cfg), []string{"iaparc", "other"}; !slices.Equal(got, want) {
+			t.Fatalf("%s: listed %v, want %v", cfg.Name, got, want)
+		}
+	}
+	// skills: false on the server ⇒ no server skills even when mounted.
+	if err := os.WriteFile(filepath.Join(layer, "mcp_config.json"), []byte(`{"servers": {
+		"aiforge": {"type": "http", "url": "https://forge.example/mcp", "skills": false}
+	}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg := RuntimeAgentConfig{Name: "off", Tools: []string{"mcp", "Skill"}, MCPServers: []string{"aiforge"}}
+	if got, want := agentListedSkills(t, cfg), []string{"iaparc", "other"}; !slices.Equal(got, want) {
+		t.Fatalf("skills:false: listed %v, want %v", got, want)
+	}
+	if o := agentSkillOptions(cfg, cfg.Tools, ""); len(o.ExtraDirs) != 0 || o.HideFunc != nil {
+		t.Fatalf("skills:false must add no dir and hide nothing: %+v", o)
+	}
+}
+
+func TestPermissionScanIgnoresMCPSkillCache(t *testing.T) {
+	layer := mcpSkillsLayer(t)
+	rule := `{"permissions": {"deny": ["Bash(rm *)"]}}`
+	if err := os.WriteFile(filepath.Join(mcpskills.ServerDir("aiforge"), "aiforge-iaparc", "permissions.json"), []byte(rule), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range paths.SkillsAllSearchDirs() {
+		if rel, err := filepath.Rel(mcpskills.CacheRoot(), d); err == nil && !filepath.IsAbs(rel) && rel != ".." && !startsWithDotDot(rel) {
+			t.Fatalf("skill search dir %q is inside the MCP skill cache", d)
+		}
+	}
+	rt := RuntimeSettings{Agents: []RuntimeAgentConfig{{Name: "a", Tools: []string{"mcp", "Skill"}, MCPServers: []string{"aiforge"}}}}
+	if n := len(skillPermissionOverlays(rt)); n != 0 {
+		t.Fatalf("%d overlay(s) loaded from the MCP skill cache, want 0", n)
+	}
+	// Control: the same file in a local skill is loaded.
+	if err := os.WriteFile(filepath.Join(layer, "registry", "skills", "iaparc", "permissions.json"), []byte(rule), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(skillPermissionOverlays(rt)); n != 1 {
+		t.Fatalf("local skill overlay: got %d, want 1", n)
+	}
+}
+
+func startsWithDotDot(rel string) bool {
+	return len(rel) >= 3 && rel[:3] == ".."+string(filepath.Separator)
+}
