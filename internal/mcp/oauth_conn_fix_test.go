@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
+	"golang.org/x/oauth2"
 
 	"github.com/blouargant/omnis/internal/askuser"
 	"github.com/blouargant/omnis/internal/paths"
@@ -348,5 +349,39 @@ func TestOAuthServersNewestFirst(t *testing.T) {
 	}
 	if got := p.oauthServers("srv"); len(got) != 5 || got[0] != handles[4].oauth {
 		t.Fatal("newest configuration not first")
+	}
+}
+
+func TestPoolOAuthServersAndState(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("OMNIS_HOME", home)
+	pool := NewPool(nil)
+	if got := pool.OAuthState("gh", ""); got != "" {
+		t.Fatalf("unknown server state = %q", got)
+	}
+	gh := Server{Name: "gh", Type: "http", URL: "https://gh.example/mcp", Auth: "oauth"}
+	plain := Server{Name: "plain", Type: "http", URL: "https://p.example/mcp"}
+	for _, s := range []Server{plain, gh} {
+		h, err := pool.Acquire(s, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { pool.Release(h) })
+	}
+	got := pool.OAuthServers()
+	if len(got) != 1 || got[0].Name != "gh" || got[0].URL != gh.URL {
+		t.Fatalf("OAuthServers = %+v", got)
+	}
+	if st := pool.OAuthState("gh", ""); st != OAuthNeedsAuth {
+		t.Fatalf("state = %q", st)
+	}
+	if err := OAuthTokensIn(home).Save("gh", gh.URL, &oauth2.Token{AccessToken: "a"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if st := pool.OAuthState("gh", ""); st != OAuthConnected {
+		t.Fatalf("state after token = %q", st)
+	}
+	if st := pool.OAuthState("plain", ""); st != "" {
+		t.Fatalf("plain server state = %q", st)
 	}
 }

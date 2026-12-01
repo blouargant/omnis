@@ -126,6 +126,11 @@ type Infrastructure struct {
 	// hot-reload that only changes one server doesn't restart the others.
 	MCPPool *mcpcfg.Pool
 
+	// SignIns holds the pending per-user MCP OAuth sign-ins (asked on
+	// AskUserRegistry). The server's start/callback routes resolve them; a
+	// surface installs it in MCPPool's OAuth environment (Pool.SetOAuth).
+	SignIns *mcpcfg.SignIns
+
 	// embed memoises the process-wide semantic embedder (see Embedder). Built
 	// lazily from the first generation's runtime settings and reused across
 	// reloads — the client is expensive and the indexes it feeds live on disk.
@@ -292,6 +297,7 @@ func BuildInfrastructure(ctx context.Context, opts Options) (*Infrastructure, er
 		Attest:          attest.New(),
 		Lessons:         newLessonService(nil),
 		MCPPool:         mcpcfg.NewPool(mcpcfg.NewInputResolver(askUserReg)),
+		SignIns:         mcpcfg.NewSignIns(askUserReg),
 		RouteDirectives: NewRouteRegistry(),
 		SpawnDirectives: NewSpawnRegistry(),
 	}

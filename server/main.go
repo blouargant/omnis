@@ -50,6 +50,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -509,6 +510,21 @@ func run() error {
 		Version:             version,
 		SessionIndex:        sessionIndex,
 		Suggest:             newSuggestStore(),
+		Origins:             newOriginStore(),
+		SignIns:             infra.SignIns,
+		MCPPool:             infra.MCPPool,
+	}
+	// Per-user MCP OAuth: the sign-in card links to the start route under the
+	// base path; redirects go to <public base>/api/mcp/oauth/callback. Tokens
+	// live under each owner's root in cookie mode ($OMNIS_HOME otherwise).
+	infra.SignIns.SetStartPath(func(id string) string {
+		return basePath + "/api/mcp/oauth/start?id=" + url.QueryEscape(id)
+	})
+	infra.MCPPool.SetOAuth(deps.oauthEnv())
+	defer infra.MCPPool.SetOAuth(nil)
+	if cookie != nil {
+		mcp.SetOAuthRootResolver(userRoot)
+		defer mcp.SetOAuthRootResolver(nil)
 	}
 	// Tell the web UI when an agent tool writes a collection memory.
 	defer installMemoryChangeHook(deps)()

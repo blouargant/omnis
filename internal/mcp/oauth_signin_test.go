@@ -498,3 +498,47 @@ func TestExpiredSignInDoesNotBlockNew(t *testing.T) {
 		t.Fatalf("got %+v", o)
 	}
 }
+
+// A callback carrying error= (the user refused at the provider) ends the
+// pending sign-in as declined, once, and only for its owner.
+func TestDeclineEndsSignIn(t *testing.T) {
+	for _, mode := range []string{"question", "notify"} {
+		t.Run(mode, func(t *testing.T) {
+			s, reg := newTestSignIns()
+			ctx := WithToolCallSignIn(context.Background())
+			notified := make(chan string, 1)
+			if mode == "notify" {
+				ctx = WithSignInNotify(ctx, func(p string) { notified <- p })
+			}
+			out := runFetch(ctx, s.Fetcher("alice", "github", "s1", ""), "st")
+			if mode == "notify" {
+				<-notified
+			} else {
+				waitQuestions(t, reg, "s1", 1)
+			}
+			if _, err := s.Decline("st", "bob"); !errors.Is(err, ErrWrongOwner) {
+				t.Fatalf("wrong owner: %v", err)
+			}
+			select {
+			case o := <-out:
+				t.Fatalf("fetcher returned on a wrong-owner decline: %+v", o)
+			case <-time.After(50 * time.Millisecond):
+			}
+			server, err := s.Decline("st", "alice")
+			if err != nil || server != "github" {
+				t.Fatalf("Decline = %q, %v", server, err)
+			}
+			o := <-out
+			if !errors.Is(o.err, ErrSignInDeclined) || o.err.Error() != "The user declined to sign in to github" {
+				t.Fatalf("fetcher err = %v", o.err)
+			}
+			if _, err := s.Decline("st", "alice"); !errors.Is(err, ErrUnknownSignIn) {
+				t.Fatalf("second decline: %v", err)
+			}
+			if _, err := s.Complete("st", "c", "", "alice"); !errors.Is(err, ErrUnknownSignIn) {
+				t.Fatalf("complete after decline: %v", err)
+			}
+			waitQuestions(t, reg, "s1", 0)
+		})
+	}
+}

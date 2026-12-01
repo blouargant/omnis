@@ -142,6 +142,42 @@ func (p *Pool) Connect(ctx context.Context, server, owner string) error {
 	return list[0].connect(withSignInAttemptIfNone(ctx), owner) // the newest configuration
 }
 
+// OAuthServers returns the pooled OAuth servers, one per name (its newest
+// configuration), sorted by name.
+func (p *Pool) OAuthServers() []Server {
+	p.mu.Lock()
+	newest := map[string]*poolEntry{}
+	for _, e := range p.entries {
+		o := e.handle.oauth
+		if o == nil {
+			continue
+		}
+		if cur := newest[o.srv.Name]; cur == nil || e.seq > cur.seq {
+			newest[o.srv.Name] = e
+		}
+	}
+	p.mu.Unlock()
+	out := make([]Server, 0, len(newest))
+	for _, e := range newest {
+		out = append(out, e.handle.oauth.srv)
+	}
+	slices.SortFunc(out, func(a, b Server) int { return cmp.Compare(a.Name, b.Name) })
+	return out
+}
+
+// OAuthState reports owner's state for the OAuth server named server
+// (OAuthConnected / OAuthNeedsAuth), "" when the pool has no such server.
+func (p *Pool) OAuthState(server, owner string) string {
+	list := p.oauthServers(server)
+	if len(list) == 0 {
+		return ""
+	}
+	if list[0].hasToken(owner) {
+		return OAuthConnected
+	}
+	return OAuthNeedsAuth
+}
+
 // OAuthStatus reports, for an OAuth server, whether owner has a token
 // ("connected") or must sign in ("needs_auth"); "" for any other server.
 func (h *Handle) OAuthStatus(owner string) string {

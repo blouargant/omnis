@@ -23,6 +23,7 @@ import (
 	"github.com/blouargant/omnis/internal/compress"
 	goalpkg "github.com/blouargant/omnis/internal/goal"
 	"github.com/blouargant/omnis/internal/hooks"
+	mcpcfg "github.com/blouargant/omnis/internal/mcp"
 	"github.com/blouargant/omnis/internal/scheduler"
 	"github.com/blouargant/omnis/internal/sessindex"
 	"github.com/blouargant/omnis/internal/sessions"
@@ -38,6 +39,16 @@ type serverDeps struct {
 	// PublicURL is the normalised public base URL (no trailing slash; empty
 	// when unset). Used to build OAuth redirect URIs.
 	PublicURL string
+	// Origins records, per owner, the origin of their latest authenticated
+	// browser request: the public base of OAuth redirects when PublicURL is
+	// unset. Nil-safe.
+	Origins *originStore
+	// SignIns holds the pending MCP OAuth sign-ins (start and callback
+	// routes). Nil ⇒ every start/callback answers the invalid-link page.
+	SignIns *mcpcfg.SignIns
+	// MCPPool is the process-wide MCP pool (per-owner OAuth state, sign-in,
+	// sign-out). Nil ⇒ no OAuth server is known.
+	MCPPool *mcpcfg.Pool
 	// IdentityHeader names the request header the SSO gateway fills with the
 	// authenticated login. Non-empty ⇒ identityMiddleware enforces it on every
 	// /api/* route against sessions.UserID(), after the token check. Empty in a
@@ -299,8 +310,24 @@ func newEngine(d serverDeps) *gin.Engine {
 		wsChain = []gin.HandlerFunc{identityMiddleware(d.IdentityHeader, sessions.UserID())}
 	}
 	api.GET("/terminal/ws", append(wsChain, handleTerminal(d))...)
-	// ownerGuard is last: it needs the identity the chain above established.
-	auth := api.Group("", append(authChain, ownerGuard(d))...)
+	// MCP OAuth sign-in tab: the start link and the provider's callback are
+	// followed by a browser tab, which cannot send the bearer header. The
+	// single-use pending id / OAuth state is their credential; in cookie mode
+	// the cookie identity must also be the sign-in's owner (checked inside).
+	var oauthTabChain []gin.HandlerFunc
+	if d.Cookie != nil {
+		oauthTabChain = []gin.HandlerFunc{cookieIdentityMiddleware(d.Cookie)}
+	} else {
+		oauthTabChain = []gin.HandlerFunc{identityMiddleware(d.IdentityHeader, sessions.UserID())}
+	}
+	api.GET("/mcp/oauth/start", append(oauthTabChain, handleOAuthStart(d))...)
+	api.GET("/mcp/oauth/callback", append(oauthTabChain, handleOAuthCallback(d))...)
+	// Client ID Metadata Document (no auth: the authorization server fetches it).
+	base.GET(clientMetadataPath, handleClientMetadata(d))
+	// ownerGuard is last but one: it needs the identity the chain above
+	// established; recordBrowserOrigin then notes where the caller's browser
+	// reaches omnis (the OAuth redirect base when public_url is unset).
+	auth := api.Group("", append(authChain, ownerGuard(d), recordBrowserOrigin(d))...)
 	// GET /api/whoami — the user this instance serves + whether the identity
 	// header is enforced. Shown in the web UI sidebar footer.
 	auth.GET("/whoami", handleWhoami(d))
@@ -1040,6 +1067,10 @@ func newEngine(d serverDeps) *gin.Engine {
 	registerSkillsRoutes(auth.Group("/skills"), d.SkillsDeps)
 	registerAgentsRoutes(auth.Group("/agents"))
 	registerMCPRoutes(auth.Group("/mcp"))
+	// Per-user MCP OAuth: list, sign in ahead of time, sign out.
+	auth.GET("/mcp/oauth", handleOAuthList(d))
+	auth.POST("/mcp/oauth/:server/start", handleOAuthStartAhead(d))
+	auth.DELETE("/mcp/oauth/:server", handleOAuthSignOut(d))
 	registerA2ARoutes(auth.Group("/a2a"))
 	registerSquadsRegistryRoutes(auth.Group("/squads-registry"))
 	registerPermissionsRoutes(auth.Group("/permissions-registry"))

@@ -147,6 +147,7 @@ type pendingSignIn struct {
 	completed                                  bool                           // Complete consumed the state
 	questionID                                 string                         // the card, when one was asked
 	result                                     chan *auth.AuthorizationResult // buffer 1
+	declined                                   chan struct{}                  // closed by Decline
 	done                                       chan struct{}                  // closed when the fetcher returns
 	err                                        error                          // the fetcher's error, set before done closes
 }
@@ -262,6 +263,7 @@ func (s *SignIns) register(owner, server, session, state, authURL string, notify
 	p := &pendingSignIn{
 		id: id, state: state, owner: owner, server: server, session: session, authURL: authURL,
 		result:    make(chan *auth.AuthorizationResult, 1),
+		declined:  make(chan struct{}),
 		startedCh: make(chan struct{}),
 		done:      make(chan struct{}),
 	}
@@ -300,6 +302,8 @@ func (s *SignIns) wait(ctx context.Context, p *pendingSignIn, notify func(string
 		select {
 		case res := <-p.result:
 			return res, nil
+		case <-p.declined:
+			return nil, declinedError(p.server)
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-expired:
@@ -338,6 +342,8 @@ func (s *SignIns) wait(ctx context.Context, p *pendingSignIn, notify func(string
 		select {
 		case res := <-p.result:
 			return res, nil
+		case <-p.declined:
+			return nil, declinedError(p.server)
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-started:
@@ -433,5 +439,33 @@ func (s *SignIns) Complete(state, code, iss, owner string) (string, error) {
 	if qid != "" && s.reg != nil {
 		_ = s.reg.Resolve(session, qid, askuser.Answer{Text: "signed in"})
 	}
+	return p.server, nil
+}
+
+// Decline ends the pending sign-in of state as declined (the provider
+// redirected back with an error, e.g. access_denied) and returns the server
+// name. Single use, owner-checked like Complete; the waiting fetcher returns
+// ErrSignInDeclined.
+func (s *SignIns) Decline(state, owner string) (string, error) {
+	s.mu.Lock()
+	p := s.byState[state]
+	if p == nil || p.completed {
+		s.mu.Unlock()
+		return "", ErrUnknownSignIn
+	}
+	if !s.live(p) {
+		delete(s.byState, state)
+		s.mu.Unlock()
+		return "", ErrSignInExpired
+	}
+	if p.owner != owner {
+		s.mu.Unlock()
+		return "", ErrWrongOwner
+	}
+	p.completed = true
+	delete(s.byState, state)
+	s.mu.Unlock()
+	// The fetcher's deferred cancel dismisses the card.
+	close(p.declined)
 	return p.server, nil
 }
