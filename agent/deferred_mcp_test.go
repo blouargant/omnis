@@ -666,3 +666,33 @@ func TestDeferredActivationKeyedOnUserFacingSession(t *testing.T) {
 		t.Fatal("a load in session S leaked into session T")
 	}
 }
+
+// An oauth server nobody has signed in to lists only its connect_<server>
+// placeholder: the deferral sizes it as that one small tool.
+func TestDeferralSizesOAuthServerFromPlaceholder(t *testing.T) {
+	t.Setenv("OMNIS_HOME", t.TempDir())
+	pool := mcpcfg.NewPool(nil)
+	h, err := pool.Acquire(mcpcfg.Server{Name: "gh", Type: "http", URL: "http://127.0.0.1:1/mcp", Auth: "oauth"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := newMCPDeferral(10000)
+	big := &fakeListing{name: "big", tools: []tool.Tool{echoTool(t, "big_x", "")}, tokens: 20000}
+	tg, _ := g.add("gh", nil, h.Cached), g.add("big", nil, big)
+	got, err := tg.Tools(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Name() != "connect_gh" {
+		t.Fatalf("tools = %v", got)
+	}
+	if !h.Cached.Listed() {
+		t.Fatal("placeholder listing not counted as listed")
+	}
+	if n := h.Cached.EstimatedTokens(); n <= 0 || n > 200 {
+		t.Fatalf("EstimatedTokens = %d, want one small tool", n)
+	}
+	if g.isDeferred("gh") || !g.isDeferred("big") {
+		t.Fatalf("deferred = %v", g.deferred)
+	}
+}

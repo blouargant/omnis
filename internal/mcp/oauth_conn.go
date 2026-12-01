@@ -1,0 +1,953 @@
+// oauth_conn.go — per-owner connections to MCP servers declared
+// `auth: oauth`.
+//
+// A header-authenticated server has one session for the whole process. An
+// OAuth server has one per (owner, server): each owner signs in with their own
+// account, and their token never reaches another owner's request. Before an
+// owner has a token, the server lists one placeholder tool, connect_<server>;
+// calling it (or any real tool whose call meets a 401) runs the sign-in. A
+// sign-in is only ever asked from a tool call: a 401 met while listing tools
+// or opening a session under a model request drops the owner's token and
+// falls back to the placeholder.
+package mcp
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/url"
+	"os"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/auth"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/modelcontextprotocol/go-sdk/oauthex"
+	"golang.org/x/oauth2"
+	"google.golang.org/adk/v2/model"
+	"google.golang.org/adk/v2/tool"
+	"google.golang.org/adk/v2/tool/toolutils"
+	"google.golang.org/genai"
+
+	"github.com/blouargant/omnis/core/adk"
+	"github.com/blouargant/omnis/internal/paths"
+)
+
+const (
+	// connectToolPrefix names the placeholder tool of an OAuth server.
+	connectToolPrefix = "connect_"
+	// ownerIdleTimeout closes an owner's connection unused that long.
+	ownerIdleTimeout = 30 * time.Minute
+	// maxOwnerConns bounds the owner connections of one server; the least
+	// recently used idle one is closed past it.
+	maxOwnerConns = 256
+
+	// OAuthConnected / OAuthNeedsAuth are Handle.OAuthStatus values.
+	OAuthConnected = "connected"
+	OAuthNeedsAuth = "needs_auth"
+)
+
+// errOAuthUnavailable: the surface installed no OAuth environment.
+var errOAuthUnavailable = errors.New("OAuth is not available on this surface")
+
+// OAuthEnv is what a surface provides for OAuth sign-ins: the server (web
+// cards and a callback route) or the CLI/TUI (a loopback listener).
+type OAuthEnv struct {
+	// Fetcher returns the authorization-code fetcher of one sign-in.
+	Fetcher func(owner, server, sessionID, description string) auth.AuthorizationCodeFetcher
+	// RedirectURI is the callback URL of owner's sign-ins.
+	RedirectURI func(owner string) (string, error)
+	// ClientMetadataURL is the Client ID Metadata Document URL to offer
+	// ("" = none, register dynamically instead). May be nil.
+	ClientMetadataURL func(owner string) string
+	// HTTPClient makes the discovery, registration and token requests
+	// (nil = http.DefaultClient).
+	HTTPClient *http.Client
+}
+
+func (e *OAuthEnv) httpClient() *http.Client {
+	if e != nil && e.HTTPClient != nil {
+		return e.HTTPClient
+	}
+	return http.DefaultClient
+}
+
+// SetOAuth installs the surface's OAuth environment. nil makes every OAuth
+// server's tools answer "OAuth is not available on this surface".
+func (p *Pool) SetOAuth(env *OAuthEnv) {
+	p.oauthMu.Lock()
+	p.oauthEnvPtr = env
+	p.oauthMu.Unlock()
+}
+
+func (p *Pool) oauthEnv() *OAuthEnv {
+	p.oauthMu.RLock()
+	defer p.oauthMu.RUnlock()
+	return p.oauthEnvPtr
+}
+
+// oauthServers returns the pooled OAuth toolsets of a server name (several
+// when two generations mount different configurations of it).
+func (p *Pool) oauthServers(server string) []*oauthServer {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var out []*oauthServer
+	for _, e := range p.entries {
+		if o := e.handle.oauth; o != nil && o.srv.Name == server {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+// SignOut forgets owner's token for server and closes owner's connection.
+func (p *Pool) SignOut(server, owner string) error {
+	err := OAuthTokensIn(oauthRoot(owner)).Delete(server)
+	for _, o := range p.oauthServers(server) {
+		o.dropOwner(owner)
+	}
+	return err
+}
+
+// InvalidateOwner makes the next listing of server for owner re-list (after a
+// sign-in completes elsewhere).
+func (p *Pool) InvalidateOwner(server, owner string) {
+	for _, o := range p.oauthServers(server) {
+		o.invalidate(owner)
+	}
+}
+
+// Connect opens owner's session to the OAuth server named server, running the
+// sign-in when owner has no usable token. ctx may carry WithSignInNotify (a
+// sign-in started ahead of time from the UI).
+func (p *Pool) Connect(ctx context.Context, server, owner string) error {
+	list := p.oauthServers(server)
+	if len(list) == 0 {
+		return fmt.Errorf("mcp: no OAuth server named %q", server)
+	}
+	return list[0].connect(WithToolCallSignIn(ctx), owner)
+}
+
+// OAuthStatus reports, for an OAuth server, whether owner has a token
+// ("connected") or must sign in ("needs_auth"); "" for any other server.
+func (h *Handle) OAuthStatus(owner string) string {
+	if h == nil || h.oauth == nil {
+		return ""
+	}
+	if h.oauth.hasToken(owner) {
+		return OAuthConnected
+	}
+	return OAuthNeedsAuth
+}
+
+// ownerOf returns the owner of ctx's turn: the owner resolver's answer for the
+// user-facing session, "" with no resolver (one user per process).
+func ownerOf(ctx context.Context) string {
+	ownerMu.RLock()
+	fn := ownerResolver
+	ownerMu.RUnlock()
+	if fn == nil || ctx == nil {
+		return ""
+	}
+	return fn(sessionIDFromContext(ctx))
+}
+
+// envVarNameRE is the shape of an environment-variable reference.
+var envVarNameRE = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
+
+// resolveSecretRef resolves a configured secret like the agent config does:
+// an env-var-shaped value is read from the environment (unset ⇒ ""), any other
+// value is the secret itself.
+func resolveSecretRef(v string) string {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return ""
+	}
+	if envVarNameRE.MatchString(v) {
+		if s := strings.TrimSpace(os.Getenv(v)); s != "" {
+			return s
+		}
+		log.Printf("mcp oauth: client_secret names environment variable %s, which is not set; no secret is sent", v)
+		return ""
+	}
+	return v
+}
+
+// ---- the per-server toolset ----
+
+// oauthServer is the toolset of one OAuth server: one connection per owner.
+type oauthServer struct {
+	srv    Server
+	pool   *Pool
+	cached *CachedToolset
+	now    func() time.Time
+
+	mu     sync.Mutex
+	owners map[string]*ownerConn
+	closed bool
+
+	issuerMu sync.Mutex
+	issuer   string // discovered authorization server (cached)
+
+	placeholder *connectTool
+}
+
+// ownerConn is one owner's session to the server.
+type ownerConn struct {
+	owner    string
+	set      *serverToolset
+	auth     *ownerAuth
+	lastUse  time.Time
+	inflight int
+}
+
+func newOAuthServer(s Server, p *Pool) *oauthServer {
+	o := &oauthServer{srv: s, pool: p, now: time.Now, owners: map[string]*ownerConn{}}
+	o.placeholder = &connectTool{o: o}
+	return o
+}
+
+// Name implements tool.Toolset.
+func (o *oauthServer) Name() string { return o.srv.Name }
+
+func (o *oauthServer) tokens(owner string) *OAuthTokenStore { return OAuthTokensIn(oauthRoot(owner)) }
+
+func (o *oauthServer) hasToken(owner string) bool {
+	_, _, ok := o.tokens(owner).Load(o.srv.Name, o.srv.URL)
+	return ok
+}
+
+func (o *oauthServer) invalidate(owner string) {
+	if o.cached != nil {
+		o.cached.InvalidateKey(owner)
+	}
+}
+
+// Tools lists owner's tools: the server's real tools once owner has a token,
+// else the connect_<server> placeholder. Never asks anyone to sign in.
+func (o *oauthServer) Tools(rctx adk.ReadonlyContext) ([]tool.Tool, error) {
+	ctx := context.Background()
+	if rctx != nil {
+		ctx = rctx
+	}
+	owner := ownerOf(ctx)
+	o.sweep()
+	if o.pool.oauthEnv() == nil || !o.hasToken(owner) {
+		return []tool.Tool{o.placeholder}, nil
+	}
+	oc, release, err := o.acquire(owner)
+	if err != nil {
+		return nil, err
+	}
+	list, err := oc.set.listTools(ctx)
+	release()
+	if err != nil {
+		if !o.hasToken(owner) { // refused: the token was dropped
+			o.dropConn(owner, oc)
+			return []tool.Tool{o.placeholder}, nil
+		}
+		return nil, err
+	}
+	out := make([]tool.Tool, 0, len(list))
+	for _, t := range list {
+		if t != nil {
+			out = append(out, newMCPTool(t, o))
+		}
+	}
+	return out, nil
+}
+
+// callTool runs a call on the session of the calling owner (resolved from ctx
+// at call time, so a tool object listed for one owner can never carry
+// another's token).
+func (o *oauthServer) callTool(ctx context.Context, params *mcp.CallToolParams) (*mcp.CallToolResult, error) {
+	owner := ownerOf(ctx)
+	if o.pool.oauthEnv() == nil {
+		return nil, errOAuthUnavailable
+	}
+	oc, release, err := o.acquire(owner)
+	if err != nil {
+		return nil, err
+	}
+	res, err := oc.set.callTool(withSignInAttempt(ctx), params)
+	release()
+	if err != nil {
+		if e := oc.auth.takeErr(); e != nil {
+			err = e
+		}
+		if !o.hasToken(owner) {
+			o.dropConn(owner, oc)
+		}
+	}
+	return res, err
+}
+
+// connect opens owner's session, signing in when needed. ctx must allow a
+// sign-in (WithToolCallSignIn).
+func (o *oauthServer) connect(ctx context.Context, owner string) error {
+	if o.pool.oauthEnv() == nil {
+		return errOAuthUnavailable
+	}
+	oc, release, err := o.acquire(owner)
+	if err != nil {
+		return err
+	}
+	_, err = oc.set.getSession(withSignInAttempt(ctx))
+	release()
+	if err != nil {
+		if e := oc.auth.takeErr(); e != nil {
+			return e
+		}
+		return err
+	}
+	o.invalidate(owner)
+	return nil
+}
+
+// acquire returns owner's connection (creating it) marked in use; release
+// must be called once the use ends.
+func (o *oauthServer) acquire(owner string) (*ownerConn, func(), error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.closed {
+		return nil, nil, mcp.ErrConnectionClosed
+	}
+	oc := o.owners[owner]
+	if oc == nil {
+		oc = o.newOwnerConnLocked(owner)
+	}
+	oc.inflight++
+	oc.lastUse = o.now()
+	release := func() {
+		o.mu.Lock()
+		oc.inflight--
+		oc.lastUse = o.now()
+		o.mu.Unlock()
+	}
+	return oc, release, nil
+}
+
+// newOwnerConnLocked builds owner's connection; o.mu must be held.
+func (o *oauthServer) newOwnerConnLocked(owner string) *ownerConn {
+	if len(o.owners) >= maxOwnerConns {
+		o.evictLocked()
+	}
+	a := &ownerAuth{o: o, owner: owner, sem: make(chan struct{}, 1)}
+	a.ts = a.savedSource()
+	client := mcp.NewClient(&mcp.Implementation{Name: "omnis", Version: "dev"}, &mcp.ClientOptions{
+		ToolListChangedHandler: func(context.Context, *mcp.ToolListChangedRequest) { o.invalidate(owner) },
+	})
+	headers := map[string]string{}
+	for k, v := range o.srv.Headers {
+		if !strings.EqualFold(k, "Authorization") { // owned by the OAuth handler
+			headers[k] = v
+		}
+	}
+	transport := &mcp.StreamableClientTransport{
+		Endpoint:     o.srv.URL,
+		HTTPClient:   httpClientWithHeaders(headers),
+		OAuthHandler: a,
+	}
+	oc := &ownerConn{owner: owner, set: newServerToolset(o.srv.Name, client, transport), auth: a}
+	o.owners[owner] = oc
+	return oc
+}
+
+// evictLocked closes the least recently used idle connection.
+func (o *oauthServer) evictLocked() {
+	var victim *ownerConn
+	for _, oc := range o.owners {
+		if oc.inflight == 0 && (victim == nil || oc.lastUse.Before(victim.lastUse)) {
+			victim = oc
+		}
+	}
+	if victim != nil {
+		delete(o.owners, victim.owner)
+		go o.closeConn(victim)
+	}
+}
+
+// sweep closes the connections unused for ownerIdleTimeout (tokens stay).
+func (o *oauthServer) sweep() {
+	o.mu.Lock()
+	now := o.now()
+	var idle []*ownerConn
+	for owner, oc := range o.owners {
+		if oc.inflight == 0 && now.Sub(oc.lastUse) >= ownerIdleTimeout {
+			delete(o.owners, owner)
+			idle = append(idle, oc)
+		}
+	}
+	o.mu.Unlock()
+	for _, oc := range idle {
+		o.closeConn(oc)
+	}
+}
+
+func (o *oauthServer) closeConn(oc *ownerConn) {
+	if err := oc.set.Close(); err != nil {
+		log.Printf("mcp %s: closing an owner connection: %v", o.srv.Name, err)
+	}
+	if o.cached != nil {
+		o.cached.forgetKey(oc.owner)
+	}
+}
+
+// dropConn closes owner's connection if it is still oc.
+func (o *oauthServer) dropConn(owner string, oc *ownerConn) {
+	o.mu.Lock()
+	if o.owners[owner] != oc {
+		o.mu.Unlock()
+		return
+	}
+	delete(o.owners, owner)
+	o.mu.Unlock()
+	o.closeConn(oc)
+	o.invalidate(owner)
+}
+
+// dropOwner closes owner's connection, whatever it is.
+func (o *oauthServer) dropOwner(owner string) {
+	o.mu.Lock()
+	oc := o.owners[owner]
+	delete(o.owners, owner)
+	o.mu.Unlock()
+	if oc != nil {
+		o.closeConn(oc)
+	}
+	o.invalidate(owner)
+}
+
+// hasConn reports whether owner has an open connection entry (tests).
+func (o *oauthServer) hasConn(owner string) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	_, ok := o.owners[owner]
+	return ok
+}
+
+// Close closes every owner connection.
+func (o *oauthServer) Close() error {
+	o.mu.Lock()
+	o.closed = true
+	conns := make([]*ownerConn, 0, len(o.owners))
+	for _, oc := range o.owners {
+		conns = append(conns, oc)
+	}
+	o.owners = map[string]*ownerConn{}
+	o.mu.Unlock()
+	var first error
+	for _, oc := range conns {
+		if err := oc.set.Close(); err != nil && first == nil {
+			first = err
+		}
+	}
+	return first
+}
+
+// signedIn is called once owner's sign-in succeeded.
+func (o *oauthServer) signedIn(owner string) {
+	o.invalidate(owner)
+	o.pool.InvalidateOwner(o.srv.Name, owner)
+}
+
+// discoverIssuer finds the authorization server of the protected resource the
+// way go-sdk does (RFC 9728 metadata from the challenge, then at the
+// endpoint's path, then at the root; else the server's origin), so a client
+// registration can be looked up before go-sdk runs the flow.
+func (o *oauthServer) discoverIssuer(ctx context.Context, challenges []oauthex.Challenge, hc *http.Client) (string, error) {
+	o.issuerMu.Lock()
+	defer o.issuerMu.Unlock()
+	if o.issuer != "" {
+		return o.issuer, nil
+	}
+	ru, err := url.Parse(o.srv.URL)
+	if err != nil {
+		return "", fmt.Errorf("mcp %s: invalid url: %w", o.srv.Name, err)
+	}
+	type candidate struct{ metaURL, resource string }
+	var cands []candidate
+	for _, c := range challenges {
+		if strings.EqualFold(c.Scheme, "bearer") && c.Params["resource_metadata"] != "" {
+			cands = append(cands, candidate{c.Params["resource_metadata"], o.srv.URL})
+			break
+		}
+	}
+	mu := *ru
+	mu.RawQuery, mu.Fragment = "", ""
+	mu.Path = "/.well-known/oauth-protected-resource/" + strings.TrimLeft(ru.Path, "/")
+	cands = append(cands, candidate{mu.String(), o.srv.URL})
+	root := *ru
+	root.Path, root.RawQuery, root.Fragment = "", "", ""
+	mu.Path = "/.well-known/oauth-protected-resource"
+	cands = append(cands, candidate{mu.String(), root.String()})
+	for _, c := range cands {
+		prm, err := oauthex.GetProtectedResourceMetadata(ctx, c.metaURL, c.resource, hc)
+		if err != nil || prm == nil {
+			continue
+		}
+		if len(prm.AuthorizationServers) == 0 {
+			return "", fmt.Errorf("mcp %s: protected resource metadata names no authorization server", o.srv.Name)
+		}
+		o.issuer = prm.AuthorizationServers[0]
+		return o.issuer, nil
+	}
+	o.issuer = root.String()
+	return o.issuer, nil
+}
+
+// ---- the per-owner OAuth handler ----
+
+// ownerAuth is owner's auth.OAuthHandler for one server. It serves the stored
+// token (refreshed and written back) and, on a 401 inside a tool call, runs
+// go-sdk's authorization-code flow.
+type ownerAuth struct {
+	o     *oauthServer
+	owner string
+	sem   chan struct{} // one authorization at a time
+
+	mu       sync.Mutex
+	ts       oauth2.TokenSource
+	inner    *auth.AuthorizationCodeHandler
+	innerKey string // issuer + "\n" + redirect URI of inner
+	stored   bool   // inner uses a client from the shared client store
+	issuer   string
+	redirect string
+	lastErr  error
+}
+
+// TokenSource implements auth.OAuthHandler.
+func (a *ownerAuth) TokenSource(context.Context) (oauth2.TokenSource, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.ts == nil {
+		return nil, nil
+	}
+	return a.ts, nil
+}
+
+func (a *ownerAuth) setErr(err error) {
+	a.mu.Lock()
+	a.lastErr = err
+	a.mu.Unlock()
+}
+
+// fail records a sign-in failure for the call (and for takeErr).
+func (a *ownerAuth) fail(ctx context.Context, err error) {
+	attemptFrom(ctx).set(err)
+	a.setErr(err)
+}
+
+// signInAttempt remembers, for one tool call or connect, that a sign-in
+// already failed.
+type signInAttempt struct {
+	mu  sync.Mutex
+	err error
+}
+
+type signInAttemptKey struct{}
+
+// withSignInAttempt gives ctx its own attempt record.
+func withSignInAttempt(ctx context.Context) context.Context {
+	return context.WithValue(ctx, signInAttemptKey{}, &signInAttempt{})
+}
+
+func attemptFrom(ctx context.Context) *signInAttempt {
+	at, _ := ctx.Value(signInAttemptKey{}).(*signInAttempt)
+	return at
+}
+
+func (at *signInAttempt) set(err error) {
+	if at == nil {
+		return
+	}
+	at.mu.Lock()
+	if at.err == nil {
+		at.err = err
+	}
+	at.mu.Unlock()
+}
+
+func (at *signInAttempt) failure() error {
+	if at == nil {
+		return nil
+	}
+	at.mu.Lock()
+	defer at.mu.Unlock()
+	return at.err
+}
+
+// takeErr returns and clears the last sign-in failure.
+func (a *ownerAuth) takeErr() error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	err := a.lastErr
+	a.lastErr = nil
+	return err
+}
+
+func (a *ownerAuth) currentAccessToken() string {
+	a.mu.Lock()
+	ts := a.ts
+	a.mu.Unlock()
+	if ts == nil {
+		return ""
+	}
+	tok, err := ts.Token()
+	if err != nil || tok == nil {
+		return ""
+	}
+	return tok.AccessToken
+}
+
+func drainClose(resp *http.Response) {
+	if resp != nil && resp.Body != nil {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+	}
+}
+
+// bearerError is the error of the Bearer challenge.
+func bearerError(cs []oauthex.Challenge) string {
+	for _, c := range cs {
+		if strings.EqualFold(c.Scheme, "bearer") && c.Params["error"] != "" {
+			return c.Params["error"]
+		}
+	}
+	return ""
+}
+
+// Authorize implements auth.OAuthHandler.
+func (a *ownerAuth) Authorize(ctx context.Context, req *http.Request, resp *http.Response) error {
+	challenges, _ := oauthex.ParseWWWAuthenticate(resp.Header.Values("WWW-Authenticate"))
+	if resp.StatusCode == http.StatusForbidden && bearerError(challenges) != "insufficient_scope" {
+		// As go-sdk: only insufficient_scope steps up; retry and let the
+		// response surface.
+		drainClose(resp)
+		return nil
+	}
+	select {
+	case a.sem <- struct{}{}:
+	case <-ctx.Done():
+		drainClose(resp)
+		return ctx.Err()
+	}
+	defer func() { <-a.sem }()
+
+	// Another call signed in or refreshed since this request went out.
+	sent := strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer ")
+	if cur := a.currentAccessToken(); cur != "" && cur != sent {
+		drainClose(resp)
+		return nil
+	}
+	if err := checkSignIn(ctx, a.o.srv.Name); err != nil {
+		drainClose(resp)
+		if resp.StatusCode == http.StatusUnauthorized {
+			a.dropToken(sent)
+		}
+		a.fail(ctx, err)
+		return err
+	}
+	// One call asks at most once: go-sdk may send several requests while
+	// connecting (a discovery, then a legacy initialize), each meeting the
+	// same 401 once the user declined.
+	if err := attemptFrom(ctx).failure(); err != nil {
+		drainClose(resp)
+		a.setErr(err)
+		return err
+	}
+	h, err := a.handler(ctx, challenges)
+	if err != nil {
+		drainClose(resp)
+		a.fail(ctx, err)
+		return err
+	}
+	err = h.Authorize(ctx, req, resp) // closes resp
+	switch {
+	case err == nil:
+		a.o.signedIn(a.owner)
+		return nil
+	case errors.Is(err, ErrSignedInElsewhere):
+		// A concurrent call stored a token: use it.
+		ts := a.savedSource()
+		a.mu.Lock()
+		a.ts = ts
+		a.mu.Unlock()
+		if ts != nil {
+			a.o.signedIn(a.owner)
+			return nil
+		}
+	case isInvalidClient(err):
+		a.forgetStoredClient()
+	}
+	a.fail(ctx, err)
+	return err
+}
+
+// dropToken forgets owner's refused token (sent; "" when none was sent
+// because its refresh failed).
+func (a *ownerAuth) dropToken(sent string) {
+	store := a.o.tokens(a.owner)
+	var err error
+	if sent == "" {
+		err = store.Delete(a.o.srv.Name)
+	} else {
+		err = store.deleteIf(a.o.srv.Name, a.o.srv.URL, sent)
+	}
+	if err != nil {
+		log.Printf("mcp %s: dropping a refused token: %v", a.o.srv.Name, err)
+	}
+	a.mu.Lock()
+	a.ts = nil
+	a.mu.Unlock()
+	a.o.invalidate(a.owner)
+}
+
+// forgetStoredClient drops a stored client the provider rejected, so the next
+// sign-in registers again.
+func (a *ownerAuth) forgetStoredClient() {
+	a.mu.Lock()
+	stored, issuer, redirect := a.stored, a.issuer, a.redirect
+	if stored {
+		a.inner = nil
+	}
+	a.mu.Unlock()
+	if !stored {
+		return
+	}
+	if err := OAuthClientsIn(paths.ConfigWriteDir()).Delete(issuer, redirect); err != nil {
+		log.Printf("mcp %s: forgetting a rejected client: %v", a.o.srv.Name, err)
+	}
+}
+
+// isInvalidClient reports an OAuth error response "invalid_client" (RFC 6749
+// §5.2): the client was deleted or never existed at the provider.
+func isInvalidClient(err error) bool {
+	var re *oauth2.RetrieveError
+	return errors.As(err, &re) && re.ErrorCode == "invalid_client"
+}
+
+// handler returns the authorization-code handler for the current issuer and
+// redirect URI, building it when either changed.
+func (a *ownerAuth) handler(ctx context.Context, challenges []oauthex.Challenge) (*auth.AuthorizationCodeHandler, error) {
+	env := a.o.pool.oauthEnv()
+	if env == nil || env.Fetcher == nil || env.RedirectURI == nil {
+		return nil, errOAuthUnavailable
+	}
+	redirect, err := env.RedirectURI(a.owner)
+	if err != nil {
+		return nil, err
+	}
+	issuer, err := a.o.discoverIssuer(ctx, challenges, env.httpClient())
+	if err != nil {
+		return nil, err
+	}
+	key := issuer + "\n" + redirect
+	a.mu.Lock()
+	if a.inner != nil && a.innerKey == key {
+		h := a.inner
+		a.mu.Unlock()
+		return h, nil
+	}
+	a.mu.Unlock()
+
+	name, conf := a.o.srv.Name, a.o.srv.OAuth
+	cimd := ""
+	if env.ClientMetadataURL != nil {
+		cimd = env.ClientMetadataURL(a.owner)
+	}
+	cfg := &auth.AuthorizationCodeHandlerConfig{
+		RedirectURL: redirect,
+		AuthorizationCodeFetcher: func(ctx context.Context, args *auth.AuthorizationArgs) (*auth.AuthorizationResult, error) {
+			return env.Fetcher(a.owner, name, sessionIDFromContext(ctx), a.o.srv.URL)(ctx, args)
+		},
+		RequestRefreshToken: true,
+		Client:              env.HTTPClient,
+		DynamicClientRegistrationConfig: &auth.DynamicClientRegistrationConfig{
+			Metadata: &oauthex.ClientRegistrationMetadata{
+				ClientName:              "Omnis",
+				RedirectURIs:            []string{redirect},
+				TokenEndpointAuthMethod: "none",
+				GrantTypes:              []string{"authorization_code", "refresh_token"},
+				ResponseTypes:           []string{"code"},
+			},
+		},
+	}
+	if cimd != "" {
+		cfg.ClientIDMetadataDocumentConfig = &auth.ClientIDMetadataDocumentConfig{URL: cimd}
+	}
+	stored := false
+	configuredID := ""
+	if conf != nil && strings.TrimSpace(conf.ClientID) != "" {
+		configuredID = strings.TrimSpace(conf.ClientID)
+		creds := &oauthex.ClientCredentials{ClientID: configuredID}
+		if secret := resolveSecretRef(conf.ClientSecret); secret != "" {
+			creds.ClientSecretAuth = &oauthex.ClientSecretAuth{ClientSecret: secret}
+		}
+		cfg.PreregisteredClient = creds
+	} else if c, ok := OAuthClientsIn(paths.ConfigWriteDir()).Load(issuer, redirect); ok {
+		cfg.PreregisteredClient = c
+		stored = true
+	}
+	if conf != nil && len(conf.Scopes) > 0 {
+		scopes := append([]string(nil), conf.Scopes...)
+		cfg.ScopeFilter = func([]string) []string { return append([]string(nil), scopes...) }
+	}
+	cfg.NewTokenSource = func(ctx context.Context, c *oauth2.Config, tok *oauth2.Token) (oauth2.TokenSource, error) {
+		var base oauth2.TokenSource = oauth2.StaticTokenSource(tok)
+		if tok.RefreshToken != "" {
+			base = c.TokenSource(ctx, tok)
+		}
+		// A client go-sdk registered is shared with every owner.
+		if !stored && c.ClientID != configuredID && c.ClientID != cimd {
+			creds := &oauthex.ClientCredentials{ClientID: c.ClientID}
+			if c.ClientSecret != "" {
+				creds.ClientSecretAuth = &oauthex.ClientSecretAuth{ClientSecret: c.ClientSecret}
+			}
+			if err := OAuthClientsIn(paths.ConfigWriteDir()).Save(issuer, redirect, creds); err != nil {
+				log.Printf("mcp %s: saving the registered client: %v", name, err)
+			}
+		}
+		gc := &grantClient{TokenURL: c.Endpoint.TokenURL, ClientID: c.ClientID, AuthStyle: c.Endpoint.AuthStyle, Issuer: issuer}
+		ts := a.persisting(base, gc, append([]string(nil), c.Scopes...))
+		a.mu.Lock()
+		a.ts = ts
+		a.mu.Unlock()
+		return ts, nil
+	}
+	h, err := auth.NewAuthorizationCodeHandler(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("mcp %s: %w", name, err)
+	}
+	a.mu.Lock()
+	a.inner, a.innerKey, a.stored, a.issuer, a.redirect = h, key, stored, issuer, redirect
+	a.mu.Unlock()
+	return h, nil
+}
+
+// persisting wraps a token source so each new token is written to owner's
+// store with how to refresh it.
+func (a *ownerAuth) persisting(base oauth2.TokenSource, gc *grantClient, scopes []string) oauth2.TokenSource {
+	store, name, resource := a.o.tokens(a.owner), a.o.srv.Name, a.o.srv.URL
+	return persistingTokenSource(base, func(t *oauth2.Token) error {
+		err := store.saveEntry(name, resource, tokenEntry{Token: t, Scopes: scopes, Client: gc})
+		if err != nil {
+			log.Printf("mcp %s: saving a token: %v", name, err)
+		}
+		return err
+	})
+}
+
+// savedSource returns the source of owner's stored token, refreshing it with
+// the client it was issued to; nil when owner has none.
+func (a *ownerAuth) savedSource() oauth2.TokenSource {
+	e, ok := a.o.tokens(a.owner).loadEntry(a.o.srv.Name, a.o.srv.URL)
+	if !ok {
+		return nil
+	}
+	var base oauth2.TokenSource = oauth2.StaticTokenSource(e.Token)
+	if e.Token.RefreshToken != "" && e.Client != nil && e.Client.TokenURL != "" {
+		cfg := &oauth2.Config{
+			ClientID:     e.Client.ClientID,
+			ClientSecret: a.secretFor(e.Client),
+			Endpoint:     oauth2.Endpoint{TokenURL: e.Client.TokenURL, AuthStyle: e.Client.AuthStyle},
+		}
+		ctx := context.WithValue(context.Background(), oauth2.HTTPClient, a.o.pool.oauthEnv().httpClient())
+		base = &rejectedClientSource{src: cfg.TokenSource(ctx, e.Token), a: a, gc: e.Client}
+	}
+	return a.persisting(base, e.Client, e.Scopes)
+}
+
+// secretFor returns the secret of the client a stored token was issued to: the
+// configured one, or the one registered in the shared client store.
+func (a *ownerAuth) secretFor(gc *grantClient) string {
+	if conf := a.o.srv.OAuth; conf != nil && strings.TrimSpace(conf.ClientID) == gc.ClientID {
+		return resolveSecretRef(conf.ClientSecret)
+	}
+	env := a.o.pool.oauthEnv()
+	if gc.Issuer == "" || env == nil || env.RedirectURI == nil {
+		return ""
+	}
+	redirect, err := env.RedirectURI(a.owner)
+	if err != nil {
+		return ""
+	}
+	c, ok := OAuthClientsIn(paths.ConfigWriteDir()).Load(gc.Issuer, redirect)
+	if !ok || c.ClientID != gc.ClientID || c.ClientSecretAuth == nil {
+		return ""
+	}
+	return c.ClientSecretAuth.ClientSecret
+}
+
+// rejectedClientSource turns a refresh refused with invalid_client into
+// invalid_grant (so go-sdk sends no header and the 401 leads to a new
+// sign-in) and drops that client from the shared store.
+type rejectedClientSource struct {
+	src oauth2.TokenSource
+	a   *ownerAuth
+	gc  *grantClient
+}
+
+func (r *rejectedClientSource) Token() (*oauth2.Token, error) {
+	tok, err := r.src.Token()
+	var re *oauth2.RetrieveError
+	if err == nil || !errors.As(err, &re) || re.ErrorCode != "invalid_client" {
+		return tok, err
+	}
+	if env := r.a.o.pool.oauthEnv(); r.gc.Issuer != "" && env != nil && env.RedirectURI != nil {
+		if redirect, rerr := env.RedirectURI(r.a.owner); rerr == nil {
+			store := OAuthClientsIn(paths.ConfigWriteDir())
+			if c, ok := store.Load(r.gc.Issuer, redirect); ok && c.ClientID == r.gc.ClientID {
+				_ = store.Delete(r.gc.Issuer, redirect)
+			}
+		}
+	}
+	return nil, &oauth2.RetrieveError{Response: re.Response, Body: re.Body, ErrorCode: "invalid_grant", ErrorDescription: re.ErrorDescription}
+}
+
+// ---- the placeholder tool ----
+
+// connectTool is connect_<server>: the one tool of an OAuth server before its
+// caller signed in. Calling it runs the sign-in.
+type connectTool struct{ o *oauthServer }
+
+func (c *connectTool) Name() string { return connectToolPrefix + c.o.srv.Name }
+func (c *connectTool) Description() string {
+	return fmt.Sprintf("Sign in to %s to use its tools: %s", c.o.srv.Name, c.o.srv.URL)
+}
+func (c *connectTool) IsLongRunning() bool { return false }
+func (c *connectTool) Declaration() *genai.FunctionDeclaration {
+	return &genai.FunctionDeclaration{
+		Name:                 c.Name(),
+		Description:          c.Description(),
+		ParametersJsonSchema: map[string]any{"type": "object", "properties": map[string]any{}},
+	}
+}
+func (c *connectTool) MCPAnnotations() *mcp.ToolAnnotations {
+	return &mcp.ToolAnnotations{ReadOnlyHint: true}
+}
+func (c *connectTool) ProcessRequest(_ adk.ToolContext, req *model.LLMRequest) error {
+	return toolutils.PackTool(req, c)
+}
+
+// Run signs the caller in.
+func (c *connectTool) Run(ctx adk.ToolContext, _ any) (map[string]any, error) {
+	cctx := toolCallContext(ctx)
+	if err := c.o.connect(cctx, ownerOf(cctx)); err != nil {
+		return nil, err
+	}
+	return map[string]any{"output": fmt.Sprintf("Connected to %s; its tools are available from your next step", c.o.srv.Name)}, nil
+}
+
+var (
+	_ tool.Toolset      = (*oauthServer)(nil)
+	_ io.Closer         = (*oauthServer)(nil)
+	_ auth.OAuthHandler = (*ownerAuth)(nil)
+	_ AnnotatedTool     = (*connectTool)(nil)
+	_ toolCaller        = (*oauthServer)(nil)
+)

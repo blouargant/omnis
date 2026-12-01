@@ -247,16 +247,22 @@ func (s *serverToolset) callTool(ctx context.Context, params *mcp.CallToolParams
 	return res, err
 }
 
+// toolCaller runs a tools/call: the server's shared session, or — for an
+// OAuth server — the session of the calling owner.
+type toolCaller interface {
+	callTool(ctx context.Context, params *mcp.CallToolParams) (*mcp.CallToolResult, error)
+}
+
 // mcpTool is one MCP server tool exposed to the model.
 type mcpTool struct {
 	name        string
 	description string
 	decl        *genai.FunctionDeclaration
 	annotations *mcp.ToolAnnotations
-	set         *serverToolset
+	set         toolCaller
 }
 
-func newMCPTool(t *mcp.Tool, set *serverToolset) *mcpTool {
+func newMCPTool(t *mcp.Tool, set toolCaller) *mcpTool {
 	decl := &genai.FunctionDeclaration{Name: t.Name, Description: t.Description}
 	if t.InputSchema != nil {
 		decl.ParametersJsonSchema = t.InputSchema
@@ -276,9 +282,10 @@ func (t *mcpTool) ProcessRequest(_ adk.ToolContext, req *model.LLMRequest) error
 	return toolutils.PackTool(req, t)
 }
 
-// Run calls the tool and renders its result.
+// Run calls the tool and renders its result. A tool call is where an OAuth
+// sign-in may be asked (never a listing), so the context is marked first.
 func (t *mcpTool) Run(ctx adk.ToolContext, args any) (map[string]any, error) {
-	res, err := t.set.callTool(ctx, &mcp.CallToolParams{Name: t.name, Arguments: args})
+	res, err := t.set.callTool(toolCallContext(ctx), &mcp.CallToolParams{Name: t.name, Arguments: args})
 	if err != nil {
 		return nil, fmt.Errorf("failed to call MCP tool %q with err: %w", t.name, err)
 	}
@@ -299,6 +306,13 @@ func (t *mcpTool) Run(ctx adk.ToolContext, args any) (map[string]any, error) {
 		out[toolmedia.Key] = store.refs
 	}
 	return out, nil
+}
+
+// toolCallContext marks ctx as a tool call (where an OAuth sign-in may be
+// asked) and keeps its user-facing session reachable through the context
+// values, which outlive the wrapping.
+func toolCallContext(ctx adk.ToolContext) context.Context {
+	return WithToolCallSignIn(events.WithRootSession(ctx, mediaSessionID(ctx)))
 }
 
 // mediaSessionID is the user-facing session of the call: the root session

@@ -32,6 +32,8 @@ type Handle struct {
 	// Cached is the caching wrapper around the server's toolset (== Toolset).
 	Cached *CachedToolset
 	key    string
+	// oauth is the per-owner toolset of an `auth: oauth` server (nil otherwise).
+	oauth *oauthServer
 }
 
 // Pool deduplicates MCP toolset construction by configuration key. Two
@@ -44,6 +46,9 @@ type Pool struct {
 
 	statusMu sync.Mutex
 	status   map[string]ServerStatus // server name → last connect outcome (pool_status.go)
+
+	oauthMu     sync.RWMutex
+	oauthEnvPtr *OAuthEnv // oauth_conn.go
 }
 
 type poolEntry struct {
@@ -75,6 +80,16 @@ func (p *Pool) Acquire(s Server, inputs []Input) (*Handle, error) {
 	if e, ok := p.entries[key]; ok {
 		e.refcount++
 		return e.handle, nil
+	}
+	if s.UsesOAuth() {
+		// One session per (owner, server); see oauth_conn.go.
+		o := newOAuthServer(s, p)
+		cached := newCachedToolset(s.Name, o)
+		cached.keyOf = ownerOf
+		o.cached = cached
+		h := &Handle{Name: s.Name, Toolset: cached, Cached: cached, ReadOnly: s.ReadOnly, Deferred: s.Deferred, key: key, oauth: o}
+		p.entries[key] = &poolEntry{handle: h, refcount: 1}
+		return h, nil
 	}
 	transport, err := p.buildPooledTransport(s, inputs)
 	if err != nil {

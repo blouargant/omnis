@@ -98,6 +98,18 @@ func writeJSONAtomic(path string, v any) error {
 type tokenEntry struct {
 	Token  *oauth2.Token `json:"token"`
 	Scopes []string      `json:"scopes,omitempty"`
+	// Client is how the token is refreshed after a restart (no secret: a
+	// configured one is resolved again, a registered one is in the shared
+	// client store).
+	Client *grantClient `json:"client,omitempty"`
+}
+
+// grantClient is the token endpoint and client a token was issued to.
+type grantClient struct {
+	TokenURL  string           `json:"token_url"`
+	ClientID  string           `json:"client_id"`
+	AuthStyle oauth2.AuthStyle `json:"auth_style,omitempty"`
+	Issuer    string           `json:"issuer,omitempty"`
 }
 
 type tokenFile struct {
@@ -150,7 +162,11 @@ func (s *OAuthTokenStore) Load(server, resource string) (*oauth2.Token, []string
 // Save stores tok for (server, resource), replacing any token the server had
 // for another resource URL.
 func (s *OAuthTokenStore) Save(server, resource string, tok *oauth2.Token, scopes []string) error {
-	if tok == nil {
+	return s.saveEntry(server, resource, tokenEntry{Token: tok, Scopes: scopes})
+}
+
+func (s *OAuthTokenStore) saveEntry(server, resource string, e tokenEntry) error {
+	if e.Token == nil {
 		return errors.New("mcp oauth: nil token")
 	}
 	mu := lockFor(s.path)
@@ -160,7 +176,41 @@ func (s *OAuthTokenStore) Save(server, resource string, tok *oauth2.Token, scope
 	if err != nil {
 		return err
 	}
-	f.Servers[server] = map[string]tokenEntry{resource: {Token: tok, Scopes: scopes}}
+	f.Servers[server] = map[string]tokenEntry{resource: e}
+	return writeJSONAtomic(s.path, f)
+}
+
+// loadEntry returns the whole entry stored for (server, resource).
+func (s *OAuthTokenStore) loadEntry(server, resource string) (tokenEntry, bool) {
+	mu := lockFor(s.path)
+	mu.Lock()
+	defer mu.Unlock()
+	f, err := s.read()
+	if err != nil {
+		return tokenEntry{}, false
+	}
+	e, ok := f.Servers[server][resource]
+	if !ok || e.Token == nil {
+		return tokenEntry{}, false
+	}
+	return e, true
+}
+
+// deleteIf removes the server's entry only while it still holds the token
+// whose access token is accessToken (a newer sign-in is kept).
+func (s *OAuthTokenStore) deleteIf(server, resource, accessToken string) error {
+	mu := lockFor(s.path)
+	mu.Lock()
+	defer mu.Unlock()
+	f, err := s.read()
+	if err != nil {
+		return err
+	}
+	e, ok := f.Servers[server][resource]
+	if !ok || e.Token == nil || e.Token.AccessToken != accessToken {
+		return nil
+	}
+	delete(f.Servers, server)
 	return writeJSONAtomic(s.path, f)
 }
 
