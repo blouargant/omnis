@@ -5466,13 +5466,31 @@ const BASE_PATH = window.BASE_PATH || "";
       </section>
       <section class="form-section">
         <h3>${escHtml(tr("settings.title.mcp"))}</h3>
+        <p class="settings-hint" id="mcp-apps-mode" hidden></p>
         <div id="mcp-list"></div>
       </section>
     `;
     host.querySelector("#mcp-import-btn").addEventListener("click", () => importMCPJSON(d));
     renderMCPInputs(d);
     renderMCPList(d);
+    paintMCPAppsMode(host.querySelector("#mcp-apps-mode"));
     updateFooter();
+  }
+
+  // paintMCPAppsMode shows which MCP Apps mode the server runs in
+  // (GET /api/mcp/apps): sealed frame, or the isolated apps origin.
+  async function paintMCPAppsMode(el) {
+    if (!el) return;
+    let info = null;
+    try {
+      const res = await apiFetch("/api/mcp/apps");
+      if (res.ok) info = await res.json();
+    } catch (_) { /* keep hidden */ }
+    if (!el.isConnected || !info) return;
+    el.textContent = info.mode === "proxy"
+      ? tr("set.mcp.appsModeProxy", { origin: info.apps_origin || "" })
+      : tr("set.mcp.appsModeSealed");
+    el.hidden = false;
   }
 
   // importMCPJSON opens a paste dialog, parses a VS Code mcp.json snippet,
@@ -6178,6 +6196,25 @@ const BASE_PATH = window.BASE_PATH || "";
         markFormDirty("mcp");
       });
       generalGrid.appendChild(deferredField);
+      // Apps: Auto removes the key (the server's MCP apps render as cards in
+      // the chat), Off writes `apps: false`. Any transport.
+      const appsField = document.createElement("div");
+      appsField.className = "model-field";
+      appsField.innerHTML = `
+        <label class="model-field-label model-field-label--title">${escHtml(tr("set.mcp.apps"))}</label>
+        <select class="model-field-input">
+          <option value="auto">${escHtml(tr("set.mcp.appsAuto"))}</option>
+          <option value="off">${escHtml(tr("set.mcp.appsOff"))}</option>
+        </select>
+      `;
+      appsField.setAttribute("data-tip", tr("set.mcp.appsHint"));
+      const appsSel = appsField.querySelector("select");
+      appsSel.value = s.apps === false ? "off" : "auto";
+      appsSel.addEventListener("change", () => {
+        if (appsSel.value === "off") s.apps = false; else delete s.apps;
+        markFormDirty("mcp");
+      });
+      generalGrid.appendChild(appsField);
       general.appendChild(generalGrid);
       body.appendChild(general);
 
