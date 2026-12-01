@@ -183,6 +183,11 @@ func buildPlugins(
 			plugins = append(plugins, tr)
 		}
 	}
+	// MCP Apps' model context, the last part of the newest user message —
+	// after the memory and turn reminders (answering roots only).
+	if ap, aerr := appContextPlugin("app_context", infra.AppContext, isRouterSquad); aerr == nil && ap != nil {
+		plugins = append(plugins, ap)
+	}
 	// An agent's promoted lessons, appended to the root's system instruction
 	// (answering roots only; no prompt lesson ⇒ the request is untouched).
 	if !isRouterSquad && lessonsActive(runtime, rootCfg) {

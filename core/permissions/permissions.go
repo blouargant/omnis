@@ -939,6 +939,11 @@ type Gate struct {
 	Cleaner  SessionCleaner
 	// Source is the gate's live rule source (cfg.Source).
 	Source Source
+
+	// cfg and cache back CheckExternal: the same rules, mode store and
+	// approval cache as the callback, for a call made with no tool context.
+	cfg   PluginConfig
+	cache *sessionApprovalCache
 }
 
 // NewPluginFromConfig wires the permissions plugin with live-reloadable rules,
@@ -1120,7 +1125,7 @@ func NewGate(cfg PluginConfig) (*Gate, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Gate{Plugin: p, Callback: callback, Cleaner: cache, Source: cfg.Source}, nil
+	return &Gate{Plugin: p, Callback: callback, Cleaner: cache, Source: cfg.Source, cfg: cfg, cache: cache}, nil
 }
 
 // ReadBypassDisabled reports whether the permissions file at path sets

@@ -118,6 +118,11 @@ type Infrastructure struct {
 	// re-review — the correct fail-closed direction.
 	Attest *attest.Store
 
+	// AppContext holds the model context the session's MCP Apps set; it is
+	// added to the answering root's requests (see mcp_apps.go). Process-wide
+	// so it survives a hot-reload.
+	AppContext *AppContextStore
+
 	// Lessons adds lessons learned from earlier tool errors to failing tool
 	// results and queues failure→success episodes (see lessons_callbacks.go).
 	// Process-wide so it survives a hot-reload.
@@ -306,6 +311,7 @@ func BuildInfrastructure(ctx context.Context, opts Options) (*Infrastructure, er
 		HookClearances:  permissions.NewClearances(),
 		PermModes:       permModes,
 		Attest:          attest.New(),
+		AppContext:      NewAppContextStore(),
 		Lessons:         newLessonService(nil),
 		MCPPool:         mcpcfg.NewPool(mcpcfg.NewInputResolver(askUserReg)),
 		SignIns:         mcpcfg.NewSignIns(askUserReg),

@@ -72,6 +72,10 @@ type SquadInstance struct {
 	// squad's becomes the ModeStore's config source when the generation is
 	// installed (Infrastructure.installPluginHooks), never during a build.
 	PermSource permissions.Source
+	// PermGate is this squad's permission gate (rules, session modes, approval
+	// cache), kept so a call made outside an agent turn — an MCP App's tool
+	// call — is decided by the same gate (Manager.CheckAppToolCall).
+	PermGate *permissions.Gate
 }
 
 // squadBuildResult bundles the artefacts returned by buildSquadInstance so
@@ -507,6 +511,7 @@ func buildSquadInstance(
 		LeaderCfg:                  rootCfg,
 		LeaderAllowFileAttachments: rootCfg.AllowFileAttachments,
 		PermSource:                 permGate.Source,
+		PermGate:                   permGate,
 	}
 	// Every agent that can be INVOKED as a sub-agent, not just the squad's direct
 	// members: a nested gatherer (reachable only through another agent's

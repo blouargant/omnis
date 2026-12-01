@@ -338,6 +338,16 @@ func run() error {
 		return ok && m.Hidden
 	})
 	defer agent.SetHiddenSessionResolver(nil)
+	// An MCP App's tool call is checked by the gate of the session's current
+	// squad (Manager.CheckAppToolCall).
+	agent.SetSessionSquadResolver(func(sessionID string) string {
+		m, ok := registry.Snapshot(sessionID)
+		if !ok {
+			return ""
+		}
+		return m.Squad
+	})
+	defer agent.SetSessionSquadResolver(nil)
 	// Cookie mode: collections are per user, so the injected context is read
 	// from the session owner's directory rather than the shared root.
 	if cookie != nil {
