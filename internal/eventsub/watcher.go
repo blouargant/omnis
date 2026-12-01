@@ -24,6 +24,10 @@ const (
 	// inputRetry is how often a needs_input subscription tries again: the
 	// missing answer only gets cached during a turn of its owner.
 	inputRetry = 5 * time.Minute
+	// signInRetry is the fallback re-poll of a needs_sign_in subscription: a
+	// sign-in wakes it at once (Resume), but the owner key of the callback may
+	// not match, and -32024 can also mean an access right granted out of band.
+	signInRetry = 15 * time.Minute
 	// maxSeen is how many event ids a subscription remembers for dedup.
 	maxSeen = 256
 )
@@ -257,7 +261,8 @@ func (w *Watcher) Remove(owner, id string) error {
 	return nil
 }
 
-// SetPaused pauses (stops polling) or resumes a subscription.
+// SetPaused pauses (stops polling) or resumes a subscription. Resuming one in
+// needs_sign_in, needs_input or error retries it at once.
 func (w *Watcher) SetPaused(owner, id string, paused bool) error {
 	w.mu.Lock()
 	removed, err := w.setPausedLocked(owner, id, paused)
@@ -293,7 +298,17 @@ func (w *Watcher) setPausedLocked(owner, id string, paused bool) (removed bool, 
 		s.Status = StatusPaused
 		return false, st.Put(s)
 	}
-	if s.Status != StatusPaused {
+	switch s.Status {
+	case StatusPaused:
+	case StatusNeedsSignIn, StatusNeedsInput, StatusError:
+		// Leaving a stuck state by hand: retry now. The stored status stays
+		// until that poll answers.
+		w.stopLoopLocked(owner, id)
+		retry := s
+		retry.Status = StatusActive
+		w.startLoopLocked(retry, 0)
+		return false, nil
+	default:
 		return false, nil
 	}
 	s.Status = StatusActive
@@ -351,7 +366,8 @@ func (w *Watcher) RemoveForSession(owner, sessionID string) {
 }
 
 // Resume wakes owner's subscriptions on server waiting for a sign-in or an
-// input answer, so they poll again now.
+// input answer, so they poll again now (they also retry on their own: every
+// 15 minutes for a sign-in, every 5 for an input).
 func (w *Watcher) Resume(owner, server string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -452,14 +468,14 @@ func (w *Watcher) expired(s Subscription) bool {
 	return s.Kind == KindChat && !s.ExpiresAt.IsZero() && !w.now().Before(s.ExpiresAt)
 }
 
-// sleep waits d (negative: until resumed), capped by a chat subscription's
+// sleep waits d, capped by a chat subscription's
 // expiry; a Resume ends it early. False when ctx ended.
 func (w *Watcher) sleep(ctx context.Context, l *loop, s Subscription, d time.Duration) bool {
 	if s.Kind == KindChat && !s.ExpiresAt.IsZero() {
 		until := s.ExpiresAt.Sub(w.now())
 		if until <= 0 {
 			d = 0
-		} else if d < 0 || until < d {
+		} else if until < d {
 			d = until
 		}
 	}
@@ -475,14 +491,10 @@ func (w *Watcher) sleep(ctx context.Context, l *loop, s Subscription, d time.Dur
 	if d == 0 {
 		return ctx.Err() == nil
 	}
-	var timer <-chan time.Time
-	if d > 0 {
-		timer = w.after(d)
-	}
 	select {
 	case <-ctx.Done():
 		return false
-	case <-timer:
+	case <-w.after(d):
 	case <-resume:
 	}
 	return true
@@ -495,7 +507,7 @@ func (w *Watcher) run(ctx context.Context, l *loop, s Subscription, delay time.D
 		d := delay
 		switch s.Status {
 		case StatusNeedsSignIn:
-			d = -1
+			d = signInRetry
 		case StatusNeedsInput:
 			d = inputRetry
 		}

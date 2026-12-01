@@ -464,7 +464,8 @@ func TestStatusTransitions(t *testing.T) {
 		sub, _ := r.w.Add(s)
 		r.p.next(t)
 		waitFor(t, func() bool { st, _ := r.stored(t, sub.ID); return st.Status == StatusNeedsSignIn })
-		r.clk.Advance(24 * time.Hour)
+		r.clk.waitTimers(t, 1)
+		r.clk.Advance(10 * time.Minute) // below the 15-minute fallback
 		time.Sleep(20 * time.Millisecond)
 		if r.p.count() != 1 {
 			t.Fatal("polled while parked for sign-in")
@@ -878,5 +879,79 @@ func TestEditRestartsLoopWithNewFields(t *testing.T) {
 	}
 	if _, err := r.w.Edit("alice", "nope", func(*Subscription) {}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unknown id: %v", err)
+	}
+}
+
+// needs_sign_in also re-polls on a fallback timer, in case no sign-in callback
+// ever reaches Resume (another owner key, a restart, an access right granted
+// out of band).
+func TestNeedsSignInFallbackRepoll(t *testing.T) {
+	var mu sync.Mutex
+	fail := true
+	r := newRig(t, func(i int, req mcp.PollRequest) (mcp.PollResult, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if fail {
+			return mcp.PollResult{}, mcp.ErrNeedsSignIn
+		}
+		return mcp.PollResult{Cursor: strp("c1")}, nil
+	}, nil)
+	s := baseSub(KindStanding)
+	s.Cursor = strp("c0")
+	sub, _ := r.w.Add(s)
+	r.p.next(t)
+	waitFor(t, func() bool { st, _ := r.stored(t, sub.ID); return st.Status == StatusNeedsSignIn })
+	r.clk.waitTimers(t, 1)
+	if d := r.clk.lastDur(); d != 15*time.Minute {
+		t.Fatalf("needs_sign_in fallback %v, want 15m", d)
+	}
+	mu.Lock()
+	fail = false
+	mu.Unlock()
+	r.clk.Advance(15 * time.Minute)
+	r.p.next(t)
+	waitFor(t, func() bool { st, _ := r.stored(t, sub.ID); return st.Status == StatusActive })
+}
+
+// Unpausing a subscription stuck in needs_sign_in, needs_input or error
+// retries it at once, without waiting for its timer.
+func TestUnpauseRetriesStuckSubscription(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		err    error
+		status Status
+	}{
+		{"needs_sign_in", mcp.ErrNeedsSignIn, StatusNeedsSignIn},
+		{"needs_input", mcp.ErrNeedsInput, StatusNeedsInput},
+		{"error", errors.New("boom"), StatusError},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var mu sync.Mutex
+			fail := true
+			r := newRig(t, func(i int, req mcp.PollRequest) (mcp.PollResult, error) {
+				mu.Lock()
+				defer mu.Unlock()
+				if fail {
+					return mcp.PollResult{}, c.err
+				}
+				return mcp.PollResult{Cursor: strp("c1"), NextPollMs: 60000}, nil
+			}, nil)
+			s := baseSub(KindStanding)
+			s.Cursor = strp("c0")
+			sub, _ := r.w.Add(s)
+			r.p.next(t)
+			waitFor(t, func() bool { st, _ := r.stored(t, sub.ID); return st.Status == c.status })
+			mu.Lock()
+			fail = false
+			mu.Unlock()
+			if err := r.w.SetPaused("alice", sub.ID, false); err != nil {
+				t.Fatal(err)
+			}
+			r.p.next(t) // no clock advance
+			waitFor(t, func() bool { st, _ := r.stored(t, sub.ID); return st.Status == StatusActive })
+			if r.p.count() != 2 {
+				t.Fatalf("polls %d", r.p.count())
+			}
+		})
 	}
 }

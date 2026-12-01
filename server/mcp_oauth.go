@@ -21,6 +21,7 @@ import (
 	"github.com/blouargant/omnis/core/events"
 	"github.com/blouargant/omnis/internal/identity"
 	mcpcfg "github.com/blouargant/omnis/internal/mcp"
+	"github.com/blouargant/omnis/internal/sessions"
 )
 
 const (
@@ -298,9 +299,15 @@ func (d serverDeps) afterSignIn(server, owner string) {
 
 // notifyAuthChanged sends mcp_auth_changed to owner's browsers.
 func (d serverDeps) notifyAuthChanged(server, owner, state string) {
-	// A sign-in wakes the owner's event subscriptions waiting for it.
+	// A sign-in wakes the owner's event subscriptions waiting for it. Outside
+	// cookie mode the callback has no login (""), while the subscriptions
+	// belong to the configured user.
 	if state == mcpcfg.OAuthConnected && d.Events != nil {
-		d.Events.Resume(owner, server)
+		subOwner := owner
+		if d.Cookie == nil {
+			subOwner = sessions.UserID()
+		}
+		d.Events.Resume(subOwner, server)
 	}
 	if d.PushEvents == nil {
 		return

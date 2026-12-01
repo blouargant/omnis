@@ -357,6 +357,46 @@ func TestSignInResumesSubscriptions(t *testing.T) {
 	waitUntil(t, func() bool { return status() == eventsub.StatusActive })
 }
 
+// Outside cookie mode the OAuth callback has no login (owner ""), while the
+// subscriptions belong to the configured user: a sign-in must still wake them.
+func TestSingleUserSignInResumesSubscriptions(t *testing.T) {
+	src := &fakeEventSource{servers: []string{"iaparc"}}
+	var signedIn sync.Mutex
+	ok := false
+	src.poll = func(i int, req mcpcfg.PollRequest) (mcpcfg.PollResult, error) {
+		signedIn.Lock()
+		defer signedIn.Unlock()
+		if !ok {
+			return mcpcfg.PollResult{}, fmt.Errorf("mcp iaparc: %w", mcpcfg.ErrNeedsSignIn)
+		}
+		return mcpcfg.PollResult{Cursor: strPtr("c1"), NextPollMs: 60000}, nil
+	}
+	_, d, _ := newEventTestEngine(t, src)
+	if d.Cookie != nil {
+		t.Fatal("test needs single-user mode")
+	}
+	owner := sessions.UserID()
+	sub, err := d.Events.Add(eventsub.Subscription{Owner: owner, Server: "iaparc", Event: "workload.status",
+		Kind: eventsub.KindStanding, Cursor: strPtr("c0")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	status := func() eventsub.Status {
+		for _, s := range d.Events.List(owner) {
+			if s.ID == sub.ID {
+				return s.Status
+			}
+		}
+		return ""
+	}
+	waitUntil(t, func() bool { return status() == eventsub.StatusNeedsSignIn })
+	signedIn.Lock()
+	ok = true
+	signedIn.Unlock()
+	d.notifyAuthChanged("iaparc", "", mcpcfg.OAuthConnected)
+	waitUntil(t, func() bool { return status() == eventsub.StatusActive })
+}
+
 func TestEventSubscriptionRoutes(t *testing.T) {
 	src := &fakeEventSource{servers: []string{"iaparc", "legacy"}, unsupported: map[string]bool{"legacy": true}}
 	r, d, _ := newEventTestEngine(t, src)
