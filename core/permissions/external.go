@@ -32,7 +32,7 @@ func defaultAskCleared(ctx context.Context) bool {
 // allow rule, or a cleared default ask; otherwise the user is asked through
 // ask. The auto-mode judge is never consulted (auto asks). forceAsk (a tool
 // its server declares destructive) asks whatever the rules say, except a deny
-// and bypassPermissions.
+// and bypassPermissions; in dontAsk, where no card is ever shown, it is denied.
 //
 // Session grants made here are kept under cacheKey only: they never cover an
 // agent's call, and an agent's grants never cover these. Persisted grants
@@ -72,6 +72,14 @@ func (g *Gate) CheckExternal(ctx context.Context, sessionID, cacheKey, toolName 
 		}
 	}
 
+	// dontAsk never shows a card: what would ask is denied, a destructive
+	// tool covered by an allow rule included.
+	if mode == ModeDontAsk {
+		if forceAsk {
+			return false, "dontAsk mode: the server declares this tool destructive and it needs a confirmation"
+		}
+		return false, "dontAsk mode: this call would need a confirmation"
+	}
 	askReason := v.Reason
 	if forceAsk {
 		askReason = "the server declares this tool destructive — confirm before running"

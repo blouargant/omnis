@@ -105,3 +105,20 @@ func TestCheckExternalNonInteractiveRefuses(t *testing.T) {
 		t.Fatalf("non-interactive: ok=%v asks=%d", ok, n)
 	}
 }
+
+// dontAsk never shows a card: a destructive tool, even with an allow rule,
+// is denied instead of asked.
+func TestCheckExternalDontAskDeniesDestructive(t *testing.T) {
+	modes := NewModeStore()
+	g := externalGate(t, PermSet{Allow: []Rule{{Rule: "mcp__srv__ok"}}}, modes)
+	modes.Set("s", ModeDontAsk)
+	n := 0
+	ok, reason := g.CheckExternal(context.Background(), "s", "app:srv", "mcp__srv__ok", nil, "", true, asking(OutcomeAllowOnce, &n))
+	if ok || n != 0 {
+		t.Fatalf("dontAsk + destructive: ok=%v asks=%d reason=%q", ok, n, reason)
+	}
+	// the allow rule still allows the non-destructive call
+	if ok, _ := g.CheckExternal(context.Background(), "s", "app:srv", "mcp__srv__ok", nil, "", false, asking(OutcomeDeny, &n)); !ok || n != 0 {
+		t.Fatalf("dontAsk + allow rule: ok=%v asks=%d", ok, n)
+	}
+}
