@@ -215,7 +215,11 @@ skill synced after startup shows up without a reload.
 copy for everyone (under `~/.omnis/cache/mcp-skills/`). It syncs with any user
 who has a credential for the server. When nobody has one yet, Settings shows
 "No user has a credential for this server yet". The **Sync** button uses your
-own credential; if you have none, the shared status does not change.
+own credential; if you have none, the shared status does not change and the
+button says "Sign in to <server> first" (or "<server> needs an input value
+first" when the server's headers ask for a value you have not given yet).
+Right after startup a server may show "The server is not loaded yet": it is
+synced as soon as the agents are built.
 
 **Settings → MCP → a server.** For an HTTP server, the **Skills** block shows
 how many skills the server has, when they were last synced, the last error, and
@@ -235,8 +239,14 @@ default. `plugin_mcp_servers` in `agents.json` gives them some:
 
 Every agent of the `iapcli` plugin then mounts `aiforge` (its tools and its
 skills) and is told to prefer those tools to the command line. A server name
-that is not in `mcp_config.json` is ignored (logged). If you edit one of these
-agents in Settings and set its tools without `mcp`, it loses the servers.
+that is not in `mcp_config.json` is ignored (logged), and so is a plugin name
+that is not installed (a typo). If you edit one of these agents in Settings and
+set its tools without `mcp`, your list replaces the plugin's, so the agent no
+longer mounts the servers and loses their tools and skills.
+
+**Same folder.** Two servers whose names differ only by case or punctuation
+(`AI_forge` and `ai-forge`) would share one skills folder: only the first in
+alphabetical order gets skills (the other is logged).
 
 **Limits.** Skills whose files the server builds on request ("dynamic") are not
 supported. Skills over MCP have not been tested against IA Parc yet.

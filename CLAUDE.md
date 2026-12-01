@@ -2320,6 +2320,10 @@ skills). Design:
   original name, manifest}. **Never in `paths.SkillsAllSearchDirs`**, so the
   permission-overlay scan, the registry views and agents not mounting the server
   never see it.
+- **Cache dir collisions.** Two configured names that `ServerDir` maps to the
+  same dir would share one cache: `mcpskills.DistinctServers` keeps the first in
+  sorted order (logged once per name), applied by the scheduler (every use of
+  its server list) and by `mountedSkillServers`.
 - **Naming.** `<server>-<name>` lowercased, other chars ⇒ `-`, runs collapsed,
   ends trimmed; over 64 chars cut to 57 + `-` + 6 hex of the SHA-256 of the full
   name. A nested skill path uses its last segment. Within one listing a second
@@ -2337,7 +2341,11 @@ skills). Design:
   `metadata`; the body is byte-for-byte; it must parse with ADK or the skill is
   skipped. Unchanged manifest ⇒ nothing downloaded. A skill no longer listed is
   removed after a complete listing.
-- **Schedule** (`Scheduler.Start` on every surface: server, CLI, TUI): a sync of
+- **Schedule** (`Scheduler.Start` on every surface: server, CLI, TUI — **after
+  the first instance is built**, since `Pool.ListSkills` only reaches pooled
+  servers and the pool is filled by `AcquireAll` inside `BuildInstance`; the
+  CLI/TUI used to start it first, so the startup sync failed "no HTTP server
+  named" and a one-shot never got server skills): a sync of
   every configured HTTP server at start, then a 1-minute tick syncs those whose
   last attempt is ≥ 1 h old; `Trigger` on `mcp_auth_changed` connected
   (`notifyAuthChanged`); `SyncNow` from the route. -32601 is remembered as "no
@@ -2350,6 +2358,9 @@ skills). Design:
   cookie mode the configured user; in cookie mode the logins holding a stored
   MCP OAuth token, then the other owners of visible sessions
   (`skillOwnerCandidates`, [server/mcp_skills.go](server/mcp_skills.go)).
+  `mcp.ErrServerNotPooled` (the server not in the pool yet) is, like no
+  owner, recorded **without advancing the last attempt** (retried at the next
+  tick), status "The server is not loaded yet".
   `ErrNeedsSignIn` / `ErrNeedsInput` ⇒ next candidate. No candidate ⇒ status
   "No user has a credential for this server yet", retried at the next tick.
 - **Visibility** (`mountedSkillServers`): an agent sees a server's skills only
@@ -2361,7 +2372,9 @@ skills). Design:
   a local skill whose name equals a server skill's ORIGINAL name is hidden**
   (`HideFunc`, re-read at most every ~2 s, `hideCacheTTL`), so the plugin's Bash
   `iaparc` disappears for an agent that gets `aiforge-iaparc`; other agents keep
-  it. The `requires` gate never applies to a server skill (keyed on the source
+  it. Each hidden local skill is logged once per (agent, name) per process
+  (`ToolsetOptions.OnHidden`). Dot-files (the `.mcp-skill.json` sidecar) are
+  never listed nor loadable through `load_skill_resource` (`resilientSource`). The `requires` gate never applies to a server skill (keyed on the source
   dir, not the name). Skill descriptions do not count against
   `mcp_deferred_budget`.
 - **`plugin_mcp_servers`** (`agents.json`, map plugin → MCP server names, merged
@@ -2371,10 +2384,12 @@ skills). Design:
   **and** the `mcp` tool group (without it it would see no server skills), and
   its translation note gains "When MCP tools for this service are available,
   prefer them to running its command line in a shell." An unknown server name is
-  dropped with a log line, never a failed config. Settings → Agents → Plugins
+  dropped with a log line, never a failed config; so is a key naming a plugin
+  that was not discovered (a typo — logged, ignored). Settings → Agents → Plugins
   shows the servers read-only (`PluginInfo.MCPServers`). **GOTCHA:** a Settings
   overlay that sets a plugin agent's `tools` without `mcp` replaces the array
-  and so unmounts the servers (and their skills) for that agent. **Known limit:**
+  and so **unmounts the mapped servers** (their tools and their skills) for that
+  agent — the conversion's `mcp` is not re-added over a user overlay. **Known limit:**
   the names are checked against `mcp_config_path` from `agents.json` or the
   merged chain; a server declared only in the CLI MCP config override is not
   recognised (dropped).
@@ -2384,13 +2399,16 @@ skills). Design:
   identical for all users; authenticated only). `skills` is read from disk, so it
   is right after a restart or a failed sync. `POST /api/mcp/:server/skills/sync`
   → `{skills}`: syncs now **with the caller's credential** (cookie mode: the
-  login; else the configured user); 404 unknown server, 409 not supported, 502
-  "Skills sync failed for <server>" (cause logged). **A caller without a
+  login; else the configured user); 404 unknown server, 409 not supported, 409
+  "Sign in to <server> first" (`ErrNeedsSignIn`) / "<server> needs an input
+  value first" (`ErrNeedsInput`) — fixed texts, the Sync button shows them —, 502
+  "Skills sync failed for <server>" for anything else (cause logged). **A caller without a
   credential does not change the shared status** nor push back the hourly sync.
 - **Status texts** (`statusError`, fixed so nothing a server sent reaches the
   page; the cause is logged): "No user has a credential for this server yet",
   "Sign in to the server to sync its skills", "Answer the server's inputs to sync
-  its skills", "Skills sync failed (see the server log)"; unsupported is a flag,
+  its skills", "The server is not loaded yet", "Skills sync failed (see the
+  server log)"; unsupported is a flag,
   not an error.
 - **`skills` per server** (`mcp_config.json`, `*bool`): absent = auto, `false`
   = never synced and no cache dir. Settings → MCP → an HTTP server → **Skills**
