@@ -16,7 +16,7 @@ const labels = (q, limit) => searchEntries(entries, q, limit).map((e) => e.label
 test("diacritics and keywords match, label first", () => {
   assert.deepEqual(labels("theme"), ["Thème", "Mode de permission par défaut"]);
 });
-test("case-insensitive prefix", () => assert.deepEqual(labels("THÈ"), ["Thème"]));
+test("case-insensitive prefix", () => assert.deepEqual(labels("THÈ"), ["Thème", "Mode de permission par défaut"]));
 test("no match", () => assert.deepEqual(labels("z"), []));
 test("empty query yields nothing", () => assert.deepEqual(labels("  "), []));
 test("ranks prefix > word start > substring > path/keyword; ties keep order", () => {
