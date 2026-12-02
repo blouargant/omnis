@@ -5,24 +5,56 @@ Open Settings from the **account button** at the bottom of the sidebar
 chat**, which stays as it was behind it. Close the dialog with **✕** or
 **Escape**; edits you haven't saved are kept until you save or discard them.
 The account menu's **Appearance**, **Language** and **Documentation** entries
-open the dialog directly on those sections.
+open the dialog directly on those sections. **Escape** closes the dialog (after
+closing an open assistant drawer or clearing the search).
 
 ## Sections
 
-The dialog's left column lists the sections, grouped by theme (Preferences,
-Agents, Connections, Security, Help), with a search box that filters them by
-name. Each maps either to a JSON config file on disk or to a client-only view:
+The dialog opens on **Overview**. The left column lists the sections, grouped
+(Overview; Preferences; Connectors, Agents & squads, Skills & commands,
+Automations; Models, Permissions, Hooks, Registries; Documentation), with a
+**search box** at the top.
+
+### Search
+
+Type in the search box and the menu is replaced by ranked results: section names
+and the individual settings they contain (a theme, the language,
+notifications…). Matching ignores case and accents. Pick a result to jump to it;
+the setting is briefly highlighted. **Escape** clears the search.
+
+### Overview
+
+The landing page shows what needs your attention — an MCP server you must sign
+in to, a model provider that is unreachable, an available update, a pending
+restart, a failing event subscription, a skills sync error or a configuration
+warning — each with a button to fix it or go to the right section. Below, one
+tile per area (Connectors, Agents, Models, Security…) summarises its state in a
+line and opens it.
+
+### Preferences
+
+Personal settings: **Theme** (see [Appearance & Themes](05-themes.md)),
+**Language**, **Prompt suggestions** and **Desktop notifications**. They apply
+immediately — there is no Save button. The account menu's **Appearance** and
+**Language** entries open this section.
+
+### Other sections
+
+The remaining sections still use their original editors, shown inside the new
+dialog; more will move to the new layout in upcoming releases. **Connectors**
+switches between **MCP** and **A2A**, and **Skills & commands** between
+**Skills** and **Commands**. Each maps either to a JSON config file on disk or to
+a client-only view:
 
 | Section        | Backing file                  | Purpose |
 |---|---|---|
 | **Skills**     | `registry/skills/`             | Manage authored playbooks the agent can load on demand. |
-| **Agents**     | `agents.json` + `registry/agents/` | Roles, model profiles, tool wiring, global env. Per-agent details live in `registry/agents/<name>/`. |
+| **Agents & squads** | `agents.json` + `registry/agents/` | Roles, model profiles, tool wiring, global env. Per-agent details live in `registry/agents/<name>/`. |
 | **Permissions**| `permissions.json`     | What the agent may run without asking. |
 | **Hooks**      | `hooks.json`           | Shell commands fired at lifecycle moments (before/after a tool, on prompt/session/compaction). |
 | **MCP**        | `mcp_config.json`      | External tool servers (Model Context Protocol). |
 | **A2A**        | `a2a_config.json`      | Remote A2A agent endpoints; each entry becomes an `a2a_<name>` tool on the leader. |
 | **Commands**   | (client only)                 | Custom slash command templates that expand to a prompt. |
-| **Appearance** | (client only)                 | Theme picker. |
 | **Documentation** | (client only)              | This page. |
 
 A JSON section shows a **Form / Raw JSON** toggle above its content; Raw JSON

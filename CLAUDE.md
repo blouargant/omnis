@@ -154,8 +154,8 @@ so `tr()`/`I18N` exist before app/settings render. `app.js` also installs an
   `key.one`/`key.other`). The function is named **`tr`, not `t`** (`t` is a loop
   variable throughout settings.js). Date/number formatting passes `I18N.locale`
   to `toLocale*` where localised output matters.
-- **Language picker** — Settings → Appearance has a Language section
-  (`renderAppearance`); selecting a locale calls `I18N.setLocale(id)`, which
+- **Language picker** — Settings → Preferences has a Language section
+  ([web/settings/preferences.js](web/settings/preferences.js)); selecting a locale calls `I18N.setLocale(id)`, which
   persists (localStorage + `PUT /api/preferences {locale}`) and **reloads** so
   every string re-renders. `syncThemeFromServer` reconciles a different
   server-side locale once per tab (guarded), so a second browser/device converges.
@@ -9041,46 +9041,85 @@ heavy parser produces the authoritative final HTML at block flush / finalize.
 ### Settings dialog (modal over the chat)
 
 Settings open in a **modal dialog** over the chat, like Claude Desktop's — the chat
-panes stay mounted behind it ([web/settings.js](web/settings.js) `ensurePanel`,
-[web/css/settings/modal.css](web/css/settings/modal.css)). They used to replace the
-chat area (`#chat.chat--settings`) with their category list in the middle column;
-both are gone.
+panes stay mounted behind it. The dialog is being **rewritten section by section**
+(design: [docs/superpowers/specs/2026-12-02-settings-redesign-design.md](docs/superpowers/specs/2026-12-02-settings-redesign-design.md));
+this is the state after the **foundation plan**: a new shell, an Overview and a
+Preferences section are rewritten, every other section is still the old editor,
+bridged. The full redesign continues in later plans.
+
+**Modules** (all `defer` scripts in [web/index.html](web/index.html), under
+[web/settings/](web/settings/), styles in [web/css/settings/](web/css/settings/)
+— `shell.css`, `modal.css`, `core.css`, …; bump each `?v=` when its file changes):
+
+| File | Role |
+|---|---|
+| [nav.js](web/settings/nav.js) | Menu model: `NAV_GROUPS` (Overview · Preferences · Connectors/Agents & squads/Skills & commands/Automations · Models/Permissions/Hooks/Registries · Documentation), `resolveSection(id)` mapping every **old flat-menu id** (`mcp`, `a2a`, `agent`, `user-commands`, `automation`…) and the extra alias `appearance` → `preferences` onto `{section, legacy}`. Pure; node-tested. |
+| [ui.js](web/settings/ui.js) | Shared widgets: list/row/detail helpers and `toast`. |
+| [shell.js](web/settings/shell.js) | Owns `#settings-modal` and **`window.Settings`**; routes; hosts registered sections; bridges the others (below). |
+| [search.js](web/settings/search.js) | Pure, case- and diacritic-insensitive ranked search over section/entry labels, paths and keywords. |
+| [overview.js](web/settings/overview.js) | The Overview page. |
+| [prefs.js](web/settings/prefs.js) | Preference core moved out of the old settings.js: theme catalogue + `applyTheme`, `saveNotifications`, `savePromptSuggestions`, the `prefsReady` promise (server `preferences.json` ⇄ localStorage cache). |
+| [preferences.js](web/settings/preferences.js) | The **Preferences** section (theme, language, prompt suggestions, desktop notifications); contributes its own search entries. |
+| [assistant.js](web/settings/assistant.js) | The Helper chat (see "Settings Assistant"). |
+| [web/settings.js](web/settings.js) | The **legacy editors**, now a module exporting **`window.SettingsLegacy`** `{mount, hasUnsaved(id?), invalidate, onDialogToggle, restart, refreshSchedules, refreshMcpAuth, refreshEventSubs}` — it no longer owns the dialog or `window.Settings`. |
 
 - **DOM**: `#settings-modal` (backdrop, `z-index: 150` — below `.app-dialog-overlay`
-  200, context menus 1000 and `.ui-modal-overlay` 1100, so dialogs opened from a
-  section still sit on top) > `.settings-modal-dialog` (`min(1560px, 96vw) ×
-  min(960px, 92vh)`; full-screen below 820px, with the nav as a horizontal
-  scroller) > `.settings-modal-head` (title + ✕) + `.settings-modal-main` >
-  `nav.settings-modal-nav` + the existing `#settings-panel`.
-- **Nav**: `MENU_GROUPS` orders the sections into Preferences (Appearance), Agents
-  (Agents & squads, Skills, Commands, Automation), Connections (Models, MCP, A2A,
-  Registries), Security (Permissions, Hooks) and Help (Documentation);
-  `MENU_ITEMS` stays the label/kind source. `#settings-nav-search` filters items by
-  label or id (`filterNav`), hiding empty groups. The former "Raw JSON" nav entry
-  is replaced by the **Form / Raw JSON toggle** in the section toolbar (shown for
-  JSON sections, hidden for client-only ones by `.settings-panel--client-only`);
-  `syncActiveHighlight` keeps it in step with `state.activeView`.
+  200, context menus 1000 and `.ui-modal-overlay` 1100) > `.settings-modal-dialog`
+  (`min(1560px, 96vw) × min(960px, 92vh)`; full-screen below 820px, nav as a
+  horizontal scroller) > `.settings-modal-head` (title + ✕) + `.settings-modal-main` >
+  `nav.settings-modal-nav` (search input, `.settings-nav-list` menu,
+  `.settings-nav-results`, empty note) + `section.settings-modal-page` >
+  `.settings-page-head` (title + `.settings-page-switch`) + `.settings-page-frame`
+  (positioned, non-scrolling; also hosts the assistant FAB/drawer) >
+  `.settings-page-body` (emptied and refilled on every route; the scroller).
+- **Routing, rewritten vs bridged sections**: a section calls
+  `shell.registerSection(id, {render, search?, title})` and renders itself into
+  the page body; **any other section is bridged**: the shell calls
+  `SettingsLegacy.mount(legacyId, container)`, which mounts the old editor panel
+  (its own Save/Discard, banner and Form/Raw toggle) inside the page. Merged
+  sections show a **segmented switch** in the page head — **Connectors: MCP | A2A**
+  and **Skills & commands: Skills | Commands** — remembering the last pick per
+  section. A **seq guard** drops a stale async render when the user navigates
+  again mid-render. Registered (rewritten) sections today: Overview, Preferences.
+- **Search**: typing in `#settings-nav-search` replaces the menu with ranked
+  results (`.settings-nav-results`, from `search.js` over section titles plus the
+  entries sections contribute via `search`); picking one routes to it and
+  **flashes the anchor**; no match shows the empty note.
+- **Overview** ([overview.js](web/settings/overview.js)): the landing page. It
+  fetches its **sources in parallel**, a failed one just dropping out —
+  `GET /api/mcp/oauth`, `/api/providers/health`, `/api/update/status`,
+  `/api/event-subscriptions`, `/api/mcp/skills`, the parsed `agent` (config
+  `warnings`), `mcp`, `a2a`, `models`, `permissions` and `hooks` sections, plus the
+  sticky `agent_toolkit_restart_required` flag. `collectAttention` (pure) turns
+  them into **attention items** (signed-out OAuth servers, unreachable providers,
+  a pending update or restart, failing event subscriptions, MCP-skills sync
+  errors, config warnings), each with an **action** (sign in, update, restart,
+  retry, or open the section); `tiles` builds one tile per domain with a one-line
+  summary (counts, permission mode…) linking to it.
 - **Public API**: `window.Settings = { open, close, isOpen, openSection,
-  prefsReady, saveNotifications, refreshSchedules }`. `open()` reopens the last
-  **config** section visited (`state.lastMenuFile`, default Skills —
-  `SHORTCUT_SECTIONS` Appearance/Documentation don't count);
-  `openSection(id, anchor?)` opens a given section (never toggles closed) and
-  scrolls `#anchor` into view (the account menu's Language uses
-  `openSection("appearance", "appearance-language")`). **`Ctrl+,` / `Cmd+,`**
-  opens Settings from anywhere.
-- **Closing**: ✕ or **Escape**; a backdrop click does nothing (heavy forms). The
-  capture-phase `onSettingsKeydown` leaves Escape to whatever sits on top — a
-  nested dialog (`NESTED_DIALOGS`), the Monaco editor, an open dropdown
-  (`[aria-expanded="true"]`) — closes the assistant drawer first, and clears a
-  non-empty nav search first. **Unsaved edits are kept with no prompt**: `close()`
-  leaves `state.parsed`/`state.raw` untouched, so reopening shows them and Save
-  still saves them; `beforeunload` guards a reload. This also keeps code-driven
-  closes (`selectSession`, `newChat`) synchronous.
-- **Reload/restart banner**: `placeBanner()` moves `#restart-banner` to the top of
-  `#settings-panel` while the dialog is open and back to the top of `#chat-area`
-  when it closes, so a pending reload stays visible either way.
-- The **Settings assistant** FAB + drawer live inside the panel, hence inside the
-  dialog (see "Settings Assistant").
+  prefsReady, saveNotifications, refreshSchedules }`, defined by the shell.
+  `open()` reopens the last visited section (default Overview);
+  `openSection(id, anchor?)` accepts a **new or old id** through `resolveSection`
+  (so `openSection("appearance", "appearance-language")` lands on Preferences ›
+  Language) and scrolls `#anchor` into view. **`Ctrl+,` / `Cmd+,`** opens Settings
+  from anywhere and is a **no-op while it is already open**.
+- **Closing / Escape**: ✕ or **Escape**; a backdrop click does nothing. Escape is
+  resolved by the pure `nextEscapeAction`, first match wins: a **nested dialog**
+  (`NESTED_DIALOGS`, Monaco…) and an **open dropdown** (`[aria-expanded="true"]`)
+  keep the key; then the **assistant drawer** closes; a **non-empty search**
+  clears; a **detail page** goes back to its list; only then the dialog closes.
+  **Unsaved edits are kept with no prompt**: closing leaves the legacy editor
+  state untouched (`SettingsLegacy.hasUnsaved`), so reopening shows it and Save
+  still saves it; `beforeunload` guards a reload. Code-driven closes
+  (`selectSession`, `newChat`) stay synchronous.
+- **Reload/restart banner**: the legacy editor places `#restart-banner` at the top
+  of its panel while the dialog is open (back in `#chat-area` when it closes); the
+  Overview's restart action calls `SettingsLegacy.restart`.
+- The **Settings assistant** FAB + drawer are attached to `.settings-page-frame`
+  and show on every section (see "Settings Assistant").
+- **Not done yet (later plans)**: Connectors, Agents & squads, Skills & commands,
+  Automations, Models, Permissions, Hooks and Registries are still the old editors
+  behind the bridge; each gets rewritten (and contributes search entries) in turn.
 
 ### Account menu (sidebar footer)
 
@@ -9095,8 +9134,10 @@ when that is unknown. The collapsed rail shows the avatar only. `openAccountMenu
 (reusing the `.folder-ctx-item` / `.folder-ctx-sep` look), anchored above the
 button: the login (when shown), **Archived sessions** (with the archived count;
 opens the Archived sessions dialog — it replaced the sidebar's Archived panel),
-**Settings** (`Ctrl+,` / `⌘,` hint), **Appearance**,
-**Language**, **Documentation**, then the running version (`account.version`, from
+**Settings** (`Ctrl+,` / `⌘,` hint), **Appearance** and **Language**
+(both open **Preferences** — `openSection("appearance"[, "appearance-language"])`
+resolves through the shell's alias, Language scrolling to its block),
+**Documentation**, then the running version (`account.version`, from
 the cached `updateStatus`; fetched on demand if the menu opens before the boot
 check landed; omitted for `dev`) and, when an update is available, **Update to
 vX** → `openUpdateDialog()` (the header Update button stays). It closes on outside

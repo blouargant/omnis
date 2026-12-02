@@ -5,7 +5,7 @@ both client-side (`localStorage`) and server-side (`preferences.json`).
 
 ## Picking a theme
 
-Open **Settings → Appearance**, click a swatch. The theme is applied to the
+Open **Settings → Preferences**, click a swatch. The theme is applied to the
 running tab immediately and synced to the server so it survives reloads and
 follows you across browsers signed in with the same token.
 

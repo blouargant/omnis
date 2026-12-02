@@ -28,7 +28,7 @@ own. Start typing and it disappears; clear the field and it comes back.
 
 Suggestions are written by the small evaluator model (the `/goal` evaluator,
 `eval_model_ref` in Settings → Models), so each one costs one cheap call, made
-only for a chat that is on screen. Turn them off in **Settings → Appearance →
+only for a chat that is on screen. Turn them off in **Settings → Preferences →
 Reply suggestions**.
 
 ## Unsent drafts are kept per session
