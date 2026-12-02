@@ -61,6 +61,6 @@ for (const theme of ["terracotta", "terracotta-dark"]) {
 }
 
 test("terracotta-dark is registered and linked", () => {
-  assert.match(read("settings.js"), /id:\s*"terracotta-dark"/);
+  assert.match(read("settings/prefs.js"), /id:\s*"terracotta-dark"/);
   assert.match(read("index.html"), /themes\/terracotta-dark\.css/);
 });

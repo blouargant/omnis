@@ -42,7 +42,7 @@
   // may prefer to keep the English UI, so instead we default to English and let
   // app.js (maybePromptLocale) ASK, bilingually, whether to switch to the
   // detected language. The server-side preference is reconciled later by
-  // settings.js (syncThemeFromServer), which reloads once on a mismatch.
+  // settings/prefs.js (syncThemeFromServer), which reloads once on a mismatch.
   function resolveLocale() {
     let v = null;
     try { v = localStorage.getItem(STORAGE_KEY); } catch (_) { /* ignore */ }

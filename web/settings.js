@@ -23,7 +23,6 @@ const BASE_PATH = window.BASE_PATH || "";
 
   // Sidebar menu entries (JSON configs + client-only views like Appearance).
   // `title` is the human-readable section name shown in the breadcrumb header.
-  const APPEARANCE_ID = "appearance";
   const DOCUMENTATION_ID = "documentation";
   const USER_COMMANDS_ID = "user-commands";
   const REGISTRIES_ID = "registries";
@@ -44,7 +43,6 @@ const BASE_PATH = window.BASE_PATH || "";
     { id: USER_COMMANDS_ID,label: "Commands",    title: "Slash Commands",            kind: "client" },
     { id: AUTOMATION_ID,   label: "Automation",  title: "Automation",                kind: "client" },
     { id: REGISTRIES_ID,   label: "Registries",  title: "Remote Registries",         kind: "client" },
-    { id: APPEARANCE_ID,   label: "Appearance",  title: "Appearance",                kind: "client" },
     { id: DOCUMENTATION_ID,label: "Documentation", title: "Documentation",           kind: "client" },
   ];
 
@@ -72,155 +70,6 @@ const BASE_PATH = window.BASE_PATH || "";
     { id: "providers",       file: "15-providers.md",       label: "Providers & Models", group: "Core Concepts" },
     { id: "env-vars",        file: "16-env-vars.md",        label: "Environment Variables", group: "Core Concepts" },
   ];
-
-  // Theme catalogue — id must match a [data-theme] selector in styles.css
-  // (empty id = the default :root palette, no attribute set).
-  // `tier` splits Principal (curated, default-quality) from Secondary
-  // (well-known community themes shipped as alternatives).
-  // `tone` groups Dark/Light within a tier in the picker.
-  const THEME_STORAGE_KEY = "agent_toolkit_theme";
-  // Default skin applied when the user has never picked a theme (no localStorage
-  // entry and no server-side preference) or has an empty "" value. VS Code Dark
-  // remains selectable via its explicit "vscode-dark" id; this governs the
-  // unset/empty fallback only.
-  const DEFAULT_THEME = "terracotta";
-  // Theme ids renamed after release keep a legacy alias so a choice already
-  // persisted (localStorage / server preferences) still resolves — otherwise a
-  // now-unknown id would paint the base dark palette. ("claude-light" → "ivory".)
-  const LEGACY_THEME_ALIASES = { "claude-light": "ivory" };
-  function normalizeThemeId(id) { return LEGACY_THEME_ALIASES[id] || id; }
-  // localStorage cache for the unified desktop-notification preference. The
-  // durable source of truth is the server preferences.json (user home); this
-  // cache is what the synchronous fire path in app.js reads.
-  const NOTIFY_STORAGE_KEY = "agent_toolkit_os_notify";
-  const SUGGEST_STORAGE_KEY = "agent_toolkit_prompt_suggestions"; // shared with app.js
-  const THEMES = [
-    // Principal
-    { id: "vscode-dark",     label: "VS Code Dark",    tier: "principal", tone: "Dark",  swatch: ["#1e1e1e", "#252526", "#0e639c", "#cccccc"] },
-    { id: "github-dark",     label: "GitHub Dark",     tier: "principal", tone: "Dark",  swatch: ["#0d1117", "#161b22", "#388bfd", "#e6edf3"] },
-    { id: "one-dark",        label: "One Dark",        tier: "principal", tone: "Dark",  swatch: ["#282c34", "#21252b", "#61afef", "#abb2bf"] },
-    { id: "vscode-light",    label: "VS Code Light",   tier: "principal", tone: "Light", swatch: ["#ffffff", "#f3f3f3", "#0e639c", "#1e1e1e"] },
-    { id: "github-light",    label: "GitHub Light",    tier: "principal", tone: "Light", swatch: ["#ffffff", "#f6f8fa", "#0969da", "#24292f"] },
-    { id: "ivory",           label: "Ivory",           tier: "principal", tone: "Light", swatch: ["#ffffff", "#f5f4ee", "#c15f3c", "#2b2a25"] },
-    { id: "terracotta",      label: "Terracotta",      tier: "principal", tone: "Light", swatch: ["#faf9f5", "#f5f4ed", "#d97757", "#3d3d3a"] },
-    { id: "terracotta-dark", label: "Terracotta Dark", tier: "principal", tone: "Dark",  swatch: ["#262624", "#1f1e1d", "#d97757", "#e5e3dc"] },
-    // Secondary
-    { id: "dracula",         label: "Dracula",         tier: "secondary", tone: "Dark",  swatch: ["#282a36", "#21222c", "#bd93f9", "#f8f8f2"] },
-    { id: "nord",            label: "Nord",            tier: "secondary", tone: "Dark",  swatch: ["#2e3440", "#3b4252", "#5e81ac", "#d8dee9"] },
-    { id: "tokyo-night",     label: "Tokyo Night",     tier: "secondary", tone: "Dark",  swatch: ["#1a1b26", "#1f2335", "#7aa2f7", "#c0caf5"] },
-    { id: "solarized-dark",  label: "Solarized Dark",  tier: "secondary", tone: "Dark",  swatch: ["#002b36", "#073642", "#268bd2", "#93a1a1"] },
-    { id: "monokai",         label: "Monokai",         tier: "secondary", tone: "Dark",  swatch: ["#272822", "#1e1f1c", "#66d9ef", "#f8f8f2"] },
-    { id: "gruvbox-dark",    label: "Gruvbox Dark",    tier: "secondary", tone: "Dark",  swatch: ["#282828", "#1d2021", "#fe8019", "#ebdbb2"] },
-    { id: "solarized-light",     label: "Solarized Light", tier: "secondary", tone: "Light", swatch: ["#fdf6e3", "#eee8d5", "#268bd2", "#586e75"] },
-    { id: "subtle-grey", label: "subtle Grey",      tier: "secondary", tone: "Light", swatch: ["#f8f9fa", "#ffffff", "#4a5d5e", "#212529"] },
-  ];
-  const TIERS = [
-    { id: "principal", label: "Principal themes" },
-    { id: "secondary", label: "Secondary themes" },
-  ];
-
-  function getActiveTheme() {
-    // null (never chosen) OR "" (legacy empty value) → the default light skin.
-    // VS Code Dark is now an explicit id ("vscode-dark"), so an empty theme no
-    // longer means dark — it resolves to DEFAULT_THEME like an unset value.
-    const v = localStorage.getItem(THEME_STORAGE_KEY);
-    return v ? normalizeThemeId(v) : DEFAULT_THEME;
-  }
-  function applyTheme(id, opts) {
-    const root = document.documentElement;
-    // Normalise empty/null to the default skin so an empty theme renders as the
-    // default light skin (not the historical base dark palette), map any legacy
-    // alias to its current id, and persist the concrete result (self-healing a
-    // stale persisted id).
-    const eff = normalizeThemeId(id) || DEFAULT_THEME;
-    root.setAttribute("data-theme", eff);
-    localStorage.setItem(THEME_STORAGE_KEY, eff);
-    // Persist to the server so the choice survives restarts. Skipped when
-    // applying a value that just came from the server.
-    if (!opts || opts.persist !== false) {
-      fetch(BASE_PATH + "/api/preferences", {
-        method: "PUT",
-        headers: authHeaders({ "Content-Type": "application/json" }),
-        body: JSON.stringify({ theme: eff }),
-      }).catch(() => { /* offline / unauthenticated — local cache wins */ });
-    }
-  }
-
-  // prefsReady resolves once the boot sync below has loaded the server-side
-  // preferences (or to null on failure, so awaiters never hang). The first-run
-  // notification opt-in in app.js awaits this to decide whether to prompt.
-  let _resolvePrefs;
-  const prefsReady = new Promise((resolve) => { _resolvePrefs = resolve; });
-
-  // saveNotifications records the unified desktop-notification choice: the
-  // localStorage cache the fire path reads, plus the durable server file
-  // (merged server-side, so it doesn't clobber the theme). Returns the PUT
-  // promise so callers can await persistence.
-  function saveNotifications(enabled) {
-    localStorage.setItem(NOTIFY_STORAGE_KEY, enabled ? "1" : "0");
-    return fetch(BASE_PATH + "/api/preferences", {
-      method: "PUT",
-      headers: authHeaders({ "Content-Type": "application/json" }),
-      body: JSON.stringify({ notifications: !!enabled }),
-    }).catch(() => { /* offline / unauthenticated — local cache wins */ });
-  }
-
-  // savePromptSuggestions records the composer-suggestion choice: the localStorage
-  // cache app.js reads, plus the server preference (which also stops the server
-  // from generating). Applies to open panes immediately.
-  function savePromptSuggestions(enabled) {
-    localStorage.setItem(SUGGEST_STORAGE_KEY, enabled ? "1" : "0");
-    if (typeof window.setPromptSuggestionsEnabled === "function") window.setPromptSuggestionsEnabled(!!enabled);
-    return fetch(BASE_PATH + "/api/preferences", {
-      method: "PUT",
-      headers: authHeaders({ "Content-Type": "application/json" }),
-      body: JSON.stringify({ prompt_suggestions: !!enabled }),
-    }).catch(() => { /* offline — local cache wins */ });
-  }
-
-  // notifyBlockedHelp explains how to unblock notifications in the browser when
-  // the site-level permission is blocking them (a website can't grant it itself).
-  // Reuses app.js's themed modal when available, falling back to a plain alert.
-  function notifyBlockedHelp() {
-    if (typeof window.showNotificationBlockedHelp === "function") { window.showNotificationBlockedHelp(); return; }
-    alert(tr("set.appearance.notifyBlockedFallback"));
-  }
-
-  // Pull the server-side preferences once on boot and reconcile with the local
-  // caches (which the inline <head> script applied synchronously for the theme).
-  async function syncThemeFromServer() {
-    let prefs = null;
-    try {
-      const r = await fetch(BASE_PATH + "/api/preferences", { headers: authHeaders() });
-      if (r.ok) {
-        prefs = await r.json();
-        // An explicit non-empty server choice wins. An empty "" (or absent)
-        // value is "no real choice" → the default light skin; applyTheme
-        // normalises "" to DEFAULT_THEME, so a legacy theme:"" no longer paints
-        // the base dark palette. Absence (first run) leaves whatever the inline
-        // <head> script applied — the user's local choice, or the default skin.
-        if (prefs && typeof prefs.theme === "string" && (prefs.theme || DEFAULT_THEME) !== getActiveTheme()) {
-          applyTheme(prefs.theme, { persist: false });
-        }
-        // Seed the notification cache from the server when a choice exists; an
-        // absent value (first run) is left untouched so the opt-in can fire.
-        if (prefs && typeof prefs.notifications === "boolean") {
-          localStorage.setItem(NOTIFY_STORAGE_KEY, prefs.notifications ? "1" : "0");
-        }
-        if (prefs && typeof prefs.prompt_suggestions === "boolean") {
-          localStorage.setItem(SUGGEST_STORAGE_KEY, prefs.prompt_suggestions ? "1" : "0");
-        }
-        // Reconcile the UI language: an explicit server choice that differs from
-        // what this browser resolved adopts it and reloads once (guarded), so a
-        // second device/browser converges to the saved locale. First run (no
-        // server locale) leaves whatever i18n.js already resolved.
-        if (prefs && typeof prefs.locale === "string" && window.I18N) {
-          I18N.reconcileServerLocale(prefs.locale); // may reload — returns early below
-        }
-      }
-    } catch (_) { /* ignore */ }
-    finally { _resolvePrefs(prefs); }
-  }
 
   const RESTART_FLAG = "agent_toolkit_needs_restart";
   // Sticky flag: a pending config change touches the embedder, which is built
@@ -746,7 +595,6 @@ const BASE_PATH = window.BASE_PATH || "";
   }
 
   function hasUnsavedActive() {
-    if (state.activeFile === APPEARANCE_ID) return false;
     if (state.activeFile === DOCUMENTATION_ID) return false;
     if (state.activeView === "raw") {
       const r = state.raw[state.activeFile];
@@ -765,7 +613,7 @@ const BASE_PATH = window.BASE_PATH || "";
   // True for menu entries with no server-side JSON — these hide the
   // Form/Raw toggle and the Save/Discard footer.
   function isClientOnly(id) {
-    return id === APPEARANCE_ID || id === "skills" || id === DOCUMENTATION_ID || id === USER_COMMANDS_ID || id === REGISTRIES_ID || id === AUTOMATION_ID;
+    return id === "skills" || id === DOCUMENTATION_ID || id === USER_COMMANDS_ID || id === REGISTRIES_ID || id === AUTOMATION_ID;
   }
 
   function applyClientOnlyChrome() {
@@ -917,8 +765,7 @@ const BASE_PATH = window.BASE_PATH || "";
     applyClientOnlyChrome();
     const id = state.activeFile;
     if (isClientOnly(id)) {
-      if (id === APPEARANCE_ID) renderAppearance();
-      else if (id === "skills") renderSkills();
+      if (id === "skills") renderSkills();
       else if (id === DOCUMENTATION_ID) renderDocumentation();
       else if (id === USER_COMMANDS_ID) renderUserCommands();
       else if (id === REGISTRIES_ID) renderRegistriesHub();
@@ -1075,141 +922,6 @@ const BASE_PATH = window.BASE_PATH || "";
     refreshRemotesRightFn = refreshRegistriesRight;
     renderKindNav();
     await refreshRegistriesRight();
-  }
-
-  // ─── Appearance / theme picker ─────────────────────────────────────────
-  function renderAppearance() {
-    const active = getActiveTheme();
-
-    const cardHTML = t => `
-      <button type="button" class="theme-card ${active === t.id ? "active" : ""}" data-theme-id="${escHtml(t.id)}">
-        <span class="theme-card-preview">
-          ${t.swatch.map(c => `<span class="theme-swatch" style="background:${c}"></span>`).join("")}
-        </span>
-        <span class="theme-card-label">${escHtml(t.label)}</span>
-        <span class="theme-card-check" aria-hidden="true">✓</span>
-      </button>
-    `;
-
-    // Render: tier section header → per-tone subheader → grid of cards.
-    const sections = TIERS.map(tier => {
-      const inTier = THEMES.filter(t => t.tier === tier.id);
-      if (!inTier.length) return "";
-      const byTone = {};
-      for (const t of inTier) (byTone[t.tone] = byTone[t.tone] || []).push(t);
-      return `
-        <section class="form-section">
-          <h3>${escHtml(tr("theme.tier." + tier.id))}</h3>
-          ${Object.entries(byTone).map(([tone, list]) => `
-            <div class="theme-group-label">${escHtml(tr("theme.tone." + tone))}</div>
-            <div class="theme-grid">${list.map(cardHTML).join("")}</div>
-          `).join("")}
-        </section>
-      `;
-    }).join("");
-
-    // Language picker — reuses the theme-card grid (no swatch, just a label).
-    const activeLocale = (window.I18N && I18N.locale) || "en";
-    const langCards = (window.I18N ? I18N.LOCALES : [])
-      .map(l => `
-        <button type="button" class="theme-card lang-card ${activeLocale === l.id ? "active" : ""}" data-locale-id="${escHtml(l.id)}">
-          <span class="theme-card-label">${escHtml(l.label)}</span>
-          <span class="theme-card-check" aria-hidden="true">✓</span>
-        </button>
-      `).join("");
-    const languageSection = `
-      <section class="form-section" id="appearance-language">
-        <h3>${escHtml(tr("appearance.language"))}</h3>
-        <p class="settings-hint" style="margin:0 0 0.5rem;">${escHtml(tr("appearance.languageHint"))}</p>
-        <div class="theme-grid">${langCards}</div>
-      </section>
-    `;
-
-    const osNotify = localStorage.getItem(NOTIFY_STORAGE_KEY) === "1";
-    const suggestOn = localStorage.getItem(SUGGEST_STORAGE_KEY) !== "0";
-    bodyEl.innerHTML = `
-      <div class="settings-form">
-        ${languageSection}
-        <section class="form-section">
-          <h3>${escHtml(tr("appearance.notifications"))}</h3>
-          <label class="settings-checkrow">
-            <input type="checkbox" id="os-notify-toggle" ${osNotify ? "checked" : ""} />
-            <span>${escHtml(tr("appearance.notifyLabel"))}</span>
-          </label>
-          <p class="settings-hint" style="margin:0;">
-            ${escHtml(tr("appearance.notifyHint"))}
-          </p>
-        </section>
-        <section class="form-section">
-          <h3>${escHtml(tr("appearance.suggestions"))}</h3>
-          <label class="settings-checkrow">
-            <input type="checkbox" id="prompt-suggest-toggle" ${suggestOn ? "checked" : ""} />
-            <span>${escHtml(tr("appearance.suggestionsLabel"))}</span>
-          </label>
-          <p class="settings-hint" style="margin:0;">
-            ${escHtml(tr("appearance.suggestionsHint"))}
-          </p>
-        </section>
-        <p class="settings-hint" style="margin:0;">
-          ${escHtml(tr("appearance.themeHint"))}
-        </p>
-        ${sections}
-      </div>
-    `;
-
-    // Language cards — persist + reload via the i18n runtime.
-    bodyEl.querySelectorAll(".lang-card").forEach(btn => {
-      btn.addEventListener("click", () => {
-        const id = btn.dataset.localeId;
-        if (window.I18N && id) I18N.setLocale(id);
-      });
-    });
-
-    bodyEl.querySelectorAll(".theme-card").forEach(btn => {
-      btn.addEventListener("click", () => {
-        const id = btn.dataset.themeId;
-        applyTheme(id);
-        bodyEl.querySelectorAll(".theme-card").forEach(b => {
-          b.classList.toggle("active", b.dataset.themeId === id);
-        });
-      });
-    });
-
-    const osToggle = bodyEl.querySelector("#os-notify-toggle");
-    if (osToggle) {
-      osToggle.addEventListener("change", async () => {
-        if (!osToggle.checked) {
-          saveNotifications(false);
-          return;
-        }
-        if (!("Notification" in window)) {
-          osToggle.checked = false;
-          saveNotifications(false);
-          alert(tr("set.appearance.notifyUnsupported"));
-          return;
-        }
-        const before = Notification.permission;
-        let after = before;
-        if (before === "default") { try { after = await Notification.requestPermission(); } catch (_) {} }
-        if (after === "granted") { saveNotifications(true); return; }
-        if (before === "default" && after === "denied") {
-          // User actively chose "Block" in the native prompt — respect it.
-          osToggle.checked = false;
-          saveNotifications(false);
-          return;
-        }
-        // Opted in but the browser is still blocking. Keep the toggle on (the
-        // browser permission is a separate gate checked when a notification
-        // fires, so it works once unblocked) and explain how to allow it.
-        saveNotifications(true);
-        notifyBlockedHelp();
-      });
-    }
-
-    const suggestToggle = bodyEl.querySelector("#prompt-suggest-toggle");
-    if (suggestToggle) {
-      suggestToggle.addEventListener("change", () => savePromptSuggestions(suggestToggle.checked));
-    }
   }
 
   // ─── User commands editor ──────────────────────────────────────────────
@@ -10858,11 +10570,11 @@ const BASE_PATH = window.BASE_PATH || "";
   // value shows up — but never clobber the user's unsaved edits.
   function assistantMaybeRefreshPanel() {
     if (!isOpen()) return;
+    // A preference the assistant changed (theme, …) applies at once.
+    const prefs = window.OmnisSettings && window.OmnisSettings.prefs;
+    if (prefs) prefs.syncThemeFromServer();
     const id = state.activeFile;
-    if (isClientOnly(id)) {
-      if (id === APPEARANCE_ID) { syncThemeFromServer(); renderAppearance(); }
-      return;
-    }
+    if (isClientOnly(id)) return;
     if (hasUnsavedActive()) { saSetStatus(tr("set.assistant.changedDirty")); return; }
     delete state.parsed[id];
     delete state.raw[id];
@@ -11148,13 +10860,12 @@ const BASE_PATH = window.BASE_PATH || "";
   // The legacy editors, mounted by settings/shell.js (which owns window.Settings).
   window.SettingsLegacy = {
     mount, hasUnsaved: hasAnyUnsaved, onDialogToggle,
-    refreshSchedules, refreshMcpAuth, refreshEventSubs, prefsReady, saveNotifications,
+    refreshSchedules, refreshMcpAuth, refreshEventSubs,
     restart: () => doRestart(),
   };
 
   document.addEventListener("DOMContentLoaded", () => {
     refreshBannerVisibility();
     refreshGenerationPill();
-    syncThemeFromServer();
   });
 })();

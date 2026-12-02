@@ -8,7 +8,7 @@
   <script>
     // Apply the persisted theme synchronously before stylesheets resolve,
     // so the page never flashes the default palette when a different theme
-    // is selected. Settings.js writes to this same localStorage key. The
+    // is selected. settings/prefs.js writes to this same localStorage key. The
     // matching `color-scheme` (which keeps the browser's navigation canvas /
     // scrollbars / form controls in step with the theme tone, so a dark OS
     // never paints a dark canvas under a light theme on reload) is declared in
@@ -16,14 +16,14 @@
     (function () {
       try {
         var t = localStorage.getItem("agent_toolkit_theme");
-        if (!t) t = "terracotta";                    // null/"" → default (must match settings.js DEFAULT_THEME)
-        else if (t === "claude-light") t = "ivory";  // pre-rename alias (must match settings.js LEGACY_THEME_ALIASES)
+        if (!t) t = "terracotta";                    // null/"" → default (must match settings/prefs.js DEFAULT_THEME)
+        else if (t === "claude-light") t = "ivory";  // pre-rename alias (must match settings/prefs.js LEGACY_THEME_ALIASES)
         document.documentElement.setAttribute("data-theme", t);
       } catch (_) { /* ignore */ }
     })();
   </script>
   <link rel="stylesheet" href="assets/css/styles.css?v=34" />
-  <link rel="stylesheet" href="assets/css/settings.css?v=20" />
+  <link rel="stylesheet" href="assets/css/settings.css?v=21" />
   <link rel="stylesheet" href="assets/css/themes/vscode-dark.css" />
   <link rel="stylesheet" href="assets/css/themes/github-dark.css" />
   <link rel="stylesheet" href="assets/css/themes/one-dark.css" />
@@ -532,8 +532,8 @@
 
   <!-- i18n: the catalogue bundle + runtime load (deferred, in document order)
        BEFORE app.js/settings.js, so tr() and I18N exist when those render. -->
-  <script src="assets/i18n/locales.js?v=127" defer></script>
-  <script src="assets/i18n.js?v=3" defer></script>
+  <script src="assets/i18n/locales.js?v=128" defer></script>
+  <script src="assets/i18n.js?v=4" defer></script>
   <script src="assets/composer-state.js?v=1" defer></script>
   <script src="assets/perm-mode.js?v=1" defer></script>
   <script src="assets/memory-ui.js?v=3" defer></script>
@@ -543,12 +543,14 @@
   <script src="assets/mcp-apps.js?v=3" defer></script>
   <script src="assets/mcp-skills.js?v=1" defer></script>
   <script src="assets/env-panel.js?v=6" defer></script>
-  <script src="assets/app.js?v=162" defer></script>
+  <script src="assets/app.js?v=163" defer></script>
   <script src="assets/settings/nav.js?v=1" defer></script>
   <script src="assets/settings/ui.js?v=1" defer></script>
   <script src="assets/settings/search.js?v=1" defer></script>
-  <script src="assets/settings/shell.js?v=4" defer></script>
+  <script src="assets/settings/prefs.js?v=1" defer></script>
+  <script src="assets/settings/shell.js?v=5" defer></script>
   <script src="assets/settings/overview.js?v=2" defer></script>
-  <script src="assets/settings.js?v=95" defer></script>
+  <script src="assets/settings/preferences.js?v=1" defer></script>
+  <script src="assets/settings.js?v=96" defer></script>
 </body>
 </html>

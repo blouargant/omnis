@@ -30,10 +30,6 @@
   const T = (key, vars) => (typeof tr === "function" ? tr(key, vars) : key);
   const L = () => window.SettingsLegacy;
 
-  // Preferences has no renderer until Task 6 rewrites it: until then it opens
-  // the old Appearance editor. Task 6 removes this map.
-  const TEMP_LEGACY_FALLBACK = { preferences: "appearance" };
-
   const svg = (inner) => `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
   const ICONS = {
     overview: svg(`<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>`),
@@ -205,18 +201,26 @@
     }
   }
 
-  // pick routes to a result, clears the search, then flashes its anchor.
+  // pick routes to a result, clears the search, then flashes its anchor as
+  // soon as it is in the page (a section may render it late), for up to 2 s.
   async function pick(hit) {
     const { anchor } = hit.route;
     clearSearch();
+    const seq = st.seq + 1;
     await go(hit.route, anchor);
     if (!anchor) return;
-    setTimeout(() => {
+    const deadline = Date.now() + 2000;
+    const tryFlash = () => {
+      if (st.seq !== seq) return; // the user moved on
       const a = document.getElementById(anchor);
-      if (!a) return;
+      if (!a) {
+        if (Date.now() < deadline) setTimeout(tryFlash, 100);
+        return;
+      }
       a.classList.add("sx-flash");
       setTimeout(() => a.classList.remove("sx-flash"), 1200);
-    }, 350);
+    };
+    tryFlash();
   }
 
   function syncNav() {
@@ -261,7 +265,7 @@
     syncNav();
     const def = sections.get(section);
     titleEl.textContent = def ? def.title() : navLabel(section);
-    const legacyId = def ? null : (legacy || TEMP_LEGACY_FALLBACK[section] || null);
+    const legacyId = def ? null : legacy;
     renderSwitch(def ? null : item);
     bodyEl.classList.toggle("is-bridged", !!legacyId);
     if (def) {
@@ -366,17 +370,10 @@
     if (!st.open) open(); // already open: stay on the current section
   });
 
-  // settings.js (the legacy editors) loads after this file: prefsReady adopts
-  // its promise once it exists.
-  const prefsReady = new Promise((resolve) => {
-    const adopt = () => resolve(L() ? L().prefsReady : null);
-    if (L()) adopt();
-    else document.addEventListener("DOMContentLoaded", adopt, { once: true });
-  });
-
   window.Settings = {
-    open, close, isOpen, openSection, prefsReady,
-    saveNotifications: (enabled) => (L() ? L().saveNotifications(enabled) : Promise.resolve()),
+    open, close, isOpen, openSection,
+    prefsReady: OS.prefs ? OS.prefs.prefsReady : Promise.resolve(null),
+    saveNotifications: (enabled) => (OS.prefs ? OS.prefs.saveNotifications(enabled) : Promise.resolve()),
     refreshSchedules: () => { if (L()) L().refreshSchedules(); },
     refreshMcpAuth: () => {
       if (L()) L().refreshMcpAuth();

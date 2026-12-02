@@ -3064,7 +3064,7 @@ function openFileInEditor(rel) {
 }
 
 // Keep open editors' (and terminals') theme in sync with the app theme
-// (settings.js toggles the <html> data-theme attribute).
+// (settings/prefs.js toggles the <html> data-theme attribute).
 new MutationObserver(() => {
   if (window.monaco && window.monaco.editor) window.monaco.editor.setTheme(monacoTheme());
   const theme = xtermTheme();
@@ -14122,7 +14122,7 @@ function acceptSuggestion(panel) {
   return true;
 }
 
-// setPromptSuggestionsEnabled is called by Settings → Appearance.
+// setPromptSuggestionsEnabled is called by Settings → Preferences.
 window.setPromptSuggestionsEnabled = function (on) {
   if (!on) {
     for (const id of [...sessionSuggestion.keys()]) clearSuggestion(id);

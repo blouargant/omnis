@@ -187,6 +187,8 @@
   min-height: 0;
   overflow-y: auto;
 }
+/* A rewritten section lines up with the page title. */
+.settings-page-body:not(.is-bridged) { padding: 0 24px; }
 /* A bridged section: the legacy panel fills the body and scrolls itself. */
 .settings-page-body.is-bridged {
   display: flex;

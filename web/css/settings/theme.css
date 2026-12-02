@@ -246,3 +246,13 @@
 }
 
 
+
+/* ─── Preferences page (settings/preferences.js) ─────────────────────── */
+.sx-prefs .sx-block:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+.sx-prefs-hint { margin: 0 0 10px; }
+.sx-prefs-subtitle {
+  margin: 16px 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
