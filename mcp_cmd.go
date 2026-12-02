@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -96,17 +97,40 @@ func reportWrite(w io.Writer, res mcpcli.Result) {
 	if res.Warning != "" {
 		fmt.Fprintf(w, "warning: %s\n", res.Warning)
 	}
-	n, err := runreg.SignalReload(paths.Home())
+	where := ""
+	cwd, _ := os.Getwd()
+	if res.Layer == "local" {
+		where = " started in this directory"
+	}
+	n, err := runreg.SignalReloadIf(paths.Home(), reloadFilter(res.Layer, cwd))
 	switch {
 	case errors.Is(err, runreg.ErrUnsupported):
 		fmt.Fprintln(w, "no running server reloaded (not supported on this platform): run Reload in Settings")
 	case err != nil:
-		fmt.Fprintf(w, "reloaded %d running server(s); some could not be signalled: %v\n", n, err)
+		fmt.Fprintf(w, "reloaded %d running server(s)%s; some could not be signalled: %v\n", n, where, err)
 	case n == 0:
-		fmt.Fprintln(w, "no running server: changes apply at next start")
+		fmt.Fprintf(w, "no running server%s: changes apply at next start\n", where)
 	default:
-		fmt.Fprintf(w, "reloaded %d running server(s)\n", n)
+		fmt.Fprintf(w, "reloaded %d running server(s)%s\n", n, where)
 	}
+}
+
+// reloadFilter picks the servers a change reaches: all of them for the user
+// layer, only those started in cwd for the project layer (a server reads the
+// .agents of its own working directory).
+func reloadFilter(layer, cwd string) func(runreg.Info) bool {
+	if layer != "local" {
+		return nil
+	}
+	want := samePathKey(cwd)
+	return func(i runreg.Info) bool { return i.Cwd != "" && samePathKey(i.Cwd) == want }
+}
+
+func samePathKey(p string) string {
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r
+	}
+	return filepath.Clean(p)
 }
 
 func printMCPUsage() {

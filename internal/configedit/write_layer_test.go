@@ -68,6 +68,9 @@ func TestWriteSectionToLayerLocalCreatesDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := filepath.Join(cwd, ".agents", "mcp_config.json")
+	if !filepath.IsAbs(p) {
+		t.Fatalf("path %q is not absolute", p)
+	}
 	if abs, _ := filepath.Abs(p); abs != want {
 		t.Fatalf("path = %s, want %s", abs, want)
 	}

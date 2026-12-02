@@ -143,6 +143,9 @@ func WriteSectionToLayer(name string, data map[string]any, layer string) (string
 		return "", fmt.Errorf("cannot write the %q layer (use user or local)", layer)
 	}
 	target := filepath.Join(paths.WriteDirForLayer(layer), filename)
+	if abs, err := filepath.Abs(target); err == nil {
+		target = abs
+	}
 	if !inSearchChain(filepath.Dir(target)) {
 		return "", fmt.Errorf("%s is not in the config search chain (OMNIS_CONFIG_DIRS): a change written there would never be read", filepath.Dir(target))
 	}

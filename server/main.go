@@ -621,8 +621,9 @@ func run() error {
 		return nil
 	})
 	if exe, xerr := os.Executable(); xerr == nil {
+		cwd, _ := os.Getwd()
 		unregister, rerr := runreg.Register(paths.Home(), runreg.Info{
-			PID: os.Getpid(), Exe: exe, Addr: addr, BasePath: basePath, Started: time.Now(),
+			PID: os.Getpid(), Exe: exe, Cwd: cwd, Addr: addr, BasePath: basePath, Started: time.Now(),
 		})
 		if rerr != nil {
 			log.Printf("server: cannot write run file (omnis mcp will not reload this server): %v", rerr)

@@ -54,7 +54,15 @@ without `--scope` removes the server where it is defined; a server shipped in
 `/etc/omnis` is hidden by a `servers_removed` entry in `~/.omnis`.
 
 Every `omnis-server` running on the same `~/.omnis` reloads its config at once
-(the command says how many). On Windows, use **Reload** in Settings.
+(the command says how many); a `--scope project` change reloads only the
+servers started in that directory, the ones that read its `.agents`. On
+Windows, use **Reload** in Settings. `list` and `get` hide header and
+environment values, URL passwords and query values, and the value of an
+argument such as `--api-key`.
+
+When you add, under your own scope, a server the system config already ships,
+`~/.omnis/mcp_config.json` keeps only the fields you changed: the others still
+come from the shipped definition (`omnis mcp get` shows the result).
 
 ## Inputs and `ASK_USER`
 

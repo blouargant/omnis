@@ -2043,6 +2043,11 @@ a run file records the executable so a pid reused by another program is pruned,
 never signalled (`runsExe`: Linux `/proc/<pid>/exe`, " (deleted)" after an upgrade
 accepted; elsewhere `ps -o comm=`). Windows: no run file, no signal, the CLI says
 to use Reload in Settings. A SIGHUP reload sends no event to open browsers.
+A run file also records the server's cwd: a `--scope project` change signals
+only servers started in that directory (`runreg.SignalReloadIf`), and a run
+file whose name disagrees with its pid is pruned. `omnis mcp` writes hold an
+flock on `$OMNIS_HOME/mcp_config.json.lock`; `list`/`get` redact header and env
+values, URL passwords and query values, and credential-flag arguments.
 
 ### MCP OAuth per user
 
