@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -290,4 +291,48 @@ func TestAddShadowedByProjectWarns(t *testing.T) {
 	if res.Warning == "" {
 		t.Fatal("expected a warning: the project scope overrides the user one")
 	}
+}
+
+// M2: list and get never print a token carried by the URL or an argument.
+func TestListAndGetRedactURLAndArgs(t *testing.T) {
+	setup(t)
+	if _, err := Add(AddOptions{Name: "h", URL: "https://user:pw@x.example/mcp?api_key=SECRET1&v=2"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Add(AddOptions{Name: "s", Command: "srv", Args: []string{"--api-key", "SECRET2", "--token=SECRET3", "--port", "8080", "/data"}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range listNamesSlice(t) {
+		for _, secret := range []string{"SECRET1", "SECRET2", "SECRET3", "pw@"} {
+			if strings.Contains(e.Target, secret) {
+				t.Fatalf("list leaks %q: %s", secret, e.Target)
+			}
+		}
+	}
+	if !strings.Contains(listNames(t)["s"].Target, "--port 8080 /data") {
+		t.Fatalf("non-secret args hidden: %s", listNames(t)["s"].Target)
+	}
+	h, _, err := Get("h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _, err := Get("s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal([]any{h, s})
+	for _, secret := range []string{"SECRET1", "SECRET2", "SECRET3", ":pw@"} {
+		if strings.Contains(string(b), secret) {
+			t.Fatalf("get leaks %q: %s", secret, b)
+		}
+	}
+}
+
+func listNamesSlice(t *testing.T) []Entry {
+	t.Helper()
+	es, err := List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return es
 }

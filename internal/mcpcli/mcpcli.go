@@ -9,6 +9,7 @@ package mcpcli
 
 import (
 	"encoding/json"
+	"net/url"
 	"errors"
 	"fmt"
 	"os"
@@ -293,6 +294,12 @@ func redact(s map[string]any) map[string]any {
 			}
 		}
 	}
+	if u, ok := c["url"].(string); ok {
+		c["url"] = redactURL(u)
+	}
+	if args, ok := c["args"].([]any); ok {
+		c["args"] = redactArgs(args)
+	}
 	if oa, ok := c["oauth"].(map[string]any); ok {
 		if _, has := oa["client_secret"]; has {
 			oa["client_secret"] = redacted
@@ -316,14 +323,14 @@ func transportOf(s map[string]any) string {
 
 func targetOf(s map[string]any) string {
 	if u, _ := s["url"].(string); u != "" {
-		return u
+		return redactURL(u)
 	}
 	parts := []string{}
 	if c, _ := s["command"].(string); c != "" {
 		parts = append(parts, c)
 	}
 	if args, ok := s["args"].([]any); ok {
-		for _, a := range args {
+		for _, a := range redactArgs(args) {
 			parts = append(parts, fmt.Sprint(a))
 		}
 	}
@@ -447,4 +454,58 @@ func highestOf(name string) string {
 		return "unknown"
 	}
 	return highest(files, name)
+}
+
+// secretFlagRE matches an argument naming a credential (--api-key, --token,
+// -password, --client-secret, …).
+var secretFlagRE = regexp.MustCompile(`(?i)^-{1,2}[a-z0-9_-]*(key|token|secret|passw(or)?d|credential|auth)[a-z0-9_-]*$`)
+
+// redactMark stands for a hidden value until the URL is re-encoded.
+const redactMark = "OMNISREDACTED"
+
+// redactURL hides a URL's password and every query value.
+func redactURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return redacted
+	}
+	if u.User != nil {
+		if _, has := u.User.Password(); has {
+			u.User = url.UserPassword(u.User.Username(), redactMark)
+		}
+	}
+	if u.RawQuery != "" {
+		q := u.Query()
+		for k := range q {
+			q[k] = []string{redactMark}
+		}
+		u.RawQuery = q.Encode()
+	}
+	return strings.ReplaceAll(u.String(), redactMark, redacted)
+}
+
+// redactArgs hides the value of a credential flag, given as the next
+// argument or after "=".
+func redactArgs(args []any) []any {
+	out := make([]any, len(args))
+	hideNext := false
+	for i, a := range args {
+		s := fmt.Sprint(a)
+		switch {
+		case hideNext:
+			out[i] = redacted
+			hideNext = false
+		case strings.Contains(s, "="):
+			flag, _, _ := strings.Cut(s, "=")
+			if secretFlagRE.MatchString(flag) {
+				out[i] = flag + "=" + redacted
+			} else {
+				out[i] = a
+			}
+		default:
+			out[i] = a
+			hideNext = secretFlagRE.MatchString(s)
+		}
+	}
+	return out
 }
