@@ -1,10 +1,10 @@
 /* Settings assistant (Helper chat): a floating action button (FAB) at the
  * bottom-right of the settings body toggles a floating right-side drawer
  * holding the chat (transcript + composer). Replaces the old footer-embedded
- * composer. Backed by the in-panel mini-chat in settings.js (a hidden Helper
- * session). The FAB + drawer are absolutely positioned within .settings-body
- * (see settings/core.css) so they sit below the header and never cover the
- * top-bar Save/Discard actions. */
+ * composer. Backed by web/settings/assistant.js (a hidden Helper session).
+ * The FAB + drawer are absolutely positioned within .settings-page-frame (see
+ * settings/modal.css), beside the page body, so they show on every section
+ * and stay put while the page scrolls. */
 
 /* Floating action button — bottom-right of the settings body. */
 .settings-assistant-fab {

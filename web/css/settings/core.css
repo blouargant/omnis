@@ -157,9 +157,6 @@
   flex-direction: column;
   min-height: 0;
   background: var(--bg);
-  /* Positioning anchor for the settings-assistant FAB + drawer (absolute
-     children, see settings/assistant.css) so they sit below the header. */
-  position: relative;
 }
 
 .settings-body-toolbar {

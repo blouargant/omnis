@@ -3,7 +3,8 @@
 // registerSection renders itself; any other section is bridged to the old
 // editor (window.SettingsLegacy.mount) until it is rewritten.
 // nextEscapeAction is pure and exported for the node tests (module.exports).
-// Loaded after settings/nav.js and settings/ui.js, before settings.js.
+// Loaded after settings/nav.js and settings/ui.js, before settings/assistant.js
+// (whose attach runs when the dialog is first built) and settings.js.
 (function () {
   "use strict";
 
@@ -90,7 +91,9 @@
               <h2 class="settings-page-title"></h2>
               <div class="settings-page-switch" role="tablist" hidden></div>
             </div>
-            <div class="settings-page-body"></div>
+            <div class="settings-page-frame">
+              <div class="settings-page-body"></div>
+            </div>
           </section>
         </div>
       </div>`;
@@ -130,6 +133,36 @@
       navListEl.appendChild(group);
     }
     document.body.appendChild(modalEl);
+    // The assistant sits beside the page body, not in it: the body is emptied
+    // on every route and scrolls, the frame does neither.
+    if (OS.assistant) {
+      OS.assistant.attach(modalEl.querySelector(".settings-page-frame"), {
+        context: assistantContext,
+        hasUnsaved: () => !!(st.route.legacy && !sections.has(st.route.section) && L() && L().hasUnsaved(st.route.legacy)),
+        onChanged: refreshAfterAssistant,
+      });
+    }
+  }
+
+  // The section label the assistant gives the Helper: the page title, plus the
+  // editor picked in its switch (e.g. "Connectors › MCP").
+  function assistantContext() {
+    const def = sections.get(st.route.section);
+    if (def) return def.title();
+    const item = navItem(st.route.section);
+    const label = navLabel(st.route.section);
+    if (item && item.legacy.length > 1 && st.route.legacy) return label + " › " + T("settings.menu." + st.route.legacy);
+    return label;
+  }
+
+  // After the assistant changed a setting: re-render a rewritten section; for a
+  // bridged one, drop the editor's loaded copy and mount it again (an editor
+  // with no server file is left as it is).
+  function refreshAfterAssistant() {
+    if (!st.open) return;
+    const bridged = !sections.has(st.route.section) && st.route.legacy;
+    if (bridged && !(L() && L().invalidate(st.route.legacy))) return;
+    go(st.route);
   }
 
   // Every menu item is a result, plus whatever each registered section lists
@@ -342,11 +375,10 @@
     if (e.key !== "Escape" || !st.open) return;
     const t = e.target;
     const inOwner = !!(t && t.closest && (t.closest(".monaco-editor") || t.closest('[aria-expanded="true"]')));
-    const drawer = modalEl.querySelector(".settings-assistant-panel:not(.hidden)");
     const action = nextEscapeAction({
       nestedDialog: !!document.querySelector(NESTED_DIALOGS),
       dropdownOpen: inOwner || !!document.querySelector(".sx-menu"),
-      drawerOpen: !!drawer,
+      drawerOpen: !!(OS.assistant && OS.assistant.isDrawerOpen()),
       searchText: searchEl.value,
       inDetail: !!st.route.item,
     });
@@ -354,8 +386,7 @@
     e.preventDefault();
     if (action === "drawer") {
       e.stopPropagation();
-      const x = drawer.querySelector(".sa-box-close");
-      if (x) x.click();
+      OS.assistant.hide();
     } else if (action === "clearSearch") {
       clearSearch();
     } else if (action === "back") {

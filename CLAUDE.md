@@ -8567,33 +8567,36 @@ the **`POST /api/settings/rollback`** route.
 
 ### Settings Assistant (in-Settings Helper chat)
 
-The web UI Settings panel embeds a small Helper-backed chat so a user can ask
-about — and change — settings **while looking at the panel**, not only from a
-normal chat. Lives entirely in [web/settings.js](web/settings.js) (the Settings
-IIFE) + a CSS partial; the only backend addition is the `hidden` session flag
-(see "Session states").
+The web UI Settings dialog embeds a small Helper-backed chat so a user can ask
+about — and change — settings **while looking at a section**, not only from a
+normal chat. Lives in [web/settings/assistant.js](web/settings/assistant.js)
+(`window.OmnisSettings.assistant` = `{attach, hide, isDrawerOpen}`) + a CSS
+partial; the only backend addition is the `hidden` session flag (see "Session
+states").
 
-- **Floating action button + right-side drawer:** `buildAssistant`
-  ([web/settings.js](web/settings.js)) appends a **`.settings-assistant-fab`**
-  (bottom-right of the settings body) and a **`.settings-assistant-panel`** drawer
-  (transcript + status + `.sa-composer` with auto-grow textarea + send button) as
-  absolute children of `.settings-body`, so they sit below the header and never
-  cover the top-bar Save/Discard. The FAB toggles the drawer (`assistantToggle`);
-  while the drawer is open the FAB hides (`.is-open` → `display:none`) and the
-  drawer's `×` (`assistantHide`) closes it — as does a **click outside the
-  drawer** (a capture-phase document handler that bails while the drawer is
-  hidden, so opening via the FAB is never cancelled). There is no longer a
-  settings footer. Available on **every** panel, including client-only ones
-  (Appearance), where only the top-bar Save/Discard are hidden.
-- **Hidden, reusable Helper session:** `ensureAssistantSession` lazily creates
+- **Floating action button + right-side drawer:** the shell
+  ([web/settings/shell.js](web/settings/shell.js) `build`) calls
+  `assistant.attach(frame, {context, hasUnsaved, onChanged})` once, with
+  `.settings-page-frame` — the positioned, non-scrolling wrapper of
+  `.settings-page-body` — so the **`.settings-assistant-fab`** and the
+  **`.settings-assistant-panel`** drawer sit beside the page body (which the shell
+  empties on every route and which scrolls) and show on **every** section,
+  rewritten or bridged. The FAB toggles the drawer; while it is open the FAB
+  hides (`.is-open`) and the drawer's `×` closes it — as does a **click outside
+  the drawer** (a capture-phase document handler that bails while the drawer is
+  hidden) and **Escape**, before anything else the shell does with it
+  (`nextEscapeAction`'s `drawer` step via `isDrawerOpen`/`hide`). On a bridged
+  section the drawer covers the legacy panel's Save/Discard header while open.
+- **Hidden, reusable Helper session:** `ensureSession` lazily creates
   `POST /api/sessions {squad:"helper", hidden:true}`, caches the id in
   `localStorage["agent_toolkit_settings_session"]`, and recreates it on a 404. The
   Helper squad is leaderless, so turns run the Helper directly — no router.
-- **Panel context:** `setActiveFile` records the active panel label; each send
-  prepends a one-line context preamble (`set.assistant.contextPreamble`, the panel
-  label interpolated) to the prompt so the Helper scopes its `get_settings`/`set_*`
+- **Section context:** the shell's `context()` hook gives the section title (plus
+  the editor picked in its switch, e.g. "Connectors › MCP"); each send prepends a
+  one-line context preamble (`set.assistant.contextPreamble`, that label
+  interpolated) to the prompt so the Helper scopes its `get_settings`/`set_*`
   to that section. The box shows only the user's text.
-- **Reuses the wire protocol, not the pane pipeline:** `assistantSend` →
+- **Reuses the wire protocol, not the pane pipeline:** `send` →
   `POST /api/sessions/:id/messages {prompt}` consumed with the global `parseSSE`,
   handling a subset of events (`token`/`message` → `renderMarkdown` bubble,
   `tool_call` → compact "running …" status with routing tools suppressed via the
@@ -8604,10 +8607,14 @@ IIFE) + a CSS partial; the only backend addition is the `hidden` session flag
   buttons in the box, answered via the same `POST …/ask-user/:qid {selected:[…]}`
   endpoint the pane wizard uses.
 - **Refresh on change:** after a `done` whose turn called a settings-writing tool
-  (`isSettingsWriteTool`), the active panel is refreshed (invalidate
-  `state.parsed[id]` → `renderBody`) so the change shows up — **guarded by
-  `hasUnsavedActive()`** so it never clobbers the user's unsaved edits (it shows a
-  note instead). Appearance re-syncs theme/locale from the server instead.
+  (`isSettingsWriteTool`), the assistant awaits
+  `OmnisSettings.prefs.syncThemeFromServer()` (a theme/locale change applies at
+  once), then — unless `hasUnsaved()` (a bridged editor with unsaved edits:
+  `SettingsLegacy.hasUnsaved(id)`), which leaves the `set.assistant.changedDirty`
+  note under the transcript — calls `onChanged()`: the shell re-renders a
+  rewritten section (`go(route)`, so Preferences marks the new theme), or for a
+  bridged one calls `SettingsLegacy.invalidate(id)` (drops `state.parsed/raw`;
+  false for client-only editors, left as they are) and re-mounts it.
 - **Kept out of app.js's reactive paths:** the id is published as
   `window.__omnisSettingsSessionId`; [web/app.js](web/app.js) `subscribeGlobalEvents`
   early-`continue`s for that sid, so the hidden session never spawns a pane

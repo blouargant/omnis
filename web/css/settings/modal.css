@@ -182,6 +182,15 @@
   background: var(--bg-raised);
   color: var(--text-strong);
 }
+/* The page body and, beside it, the assistant's FAB + drawer (absolute, see
+   settings/assistant.css): the frame anchors them and does not scroll. */
+.settings-page-frame {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
 .settings-page-body {
   flex: 1 1 auto;
   min-height: 0;
