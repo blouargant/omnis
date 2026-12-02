@@ -18,12 +18,20 @@
 
   const asArr = (x) => (Array.isArray(x) ? x : []);
   const ERROR_KINDS = ["provider", "warning"];
+  // Skills-sync statuses the server sets (internal/mcpskills/scheduler.go statusError)
+  // that need no action from the user: they clear on their own.
+  const SKILLS_PASSIVE_ERRORS = [
+    "The server is not loaded yet",
+    "No user has a credential for this server yet",
+  ];
 
   function collectAttention(src) {
     src = src || {};
     const out = [];
+    const signIn = new Set();
     for (const s of asArr(src.oauth && src.oauth.servers)) {
       if (s.state !== "needs_auth") continue;
+      signIn.add(s.name);
       out.push({
         kind: "oauth",
         title: T("set.overview.att.oauth", { server: s.name }, "Sign in to {server}"),
@@ -68,7 +76,8 @@
       });
     }
     for (const s of asArr(src.mcpSkills && src.mcpSkills.servers)) {
-      if (!s.last_error) continue;
+      // A server already listed for sign-in syncs its skills once signed in.
+      if (!s.last_error || signIn.has(s.server) || SKILLS_PASSIVE_ERRORS.includes(s.last_error)) continue;
       out.push({
         kind: "mcpSkills",
         title: T("set.overview.att.skills", { server: s.server }, "Skills sync failed for {server}"),
@@ -163,23 +172,31 @@
   }
   const data = (j) => (j && j.data !== undefined ? j.data : undefined);
 
-  async function fetchAll() {
-    const [oauth, health, update, eventSubs, mcpSkills, agent, mcp, a2a, models, permissions, hooks] = await Promise.all([
-      getJSON("/api/mcp/oauth"), getJSON("/api/providers/health"), getJSON("/api/update/status"),
+  // The fast sources: everything but the provider health probe, which may take
+  // up to 12 s (one unreachable provider) and is fetched on its own.
+  async function fetchFast() {
+    const [oauth, update, eventSubs, mcpSkills, agent, mcp, a2a, models, permissions, hooks] = await Promise.all([
+      getJSON("/api/mcp/oauth"), getJSON("/api/update/status"),
       getJSON("/api/event-subscriptions"), getJSON("/api/mcp/skills"), getJSON("/api/config/parsed/agent"),
       getJSON("/api/config/parsed/mcp"), getJSON("/api/config/parsed/a2a"), getJSON("/api/config/parsed/models"),
       getJSON("/api/config/parsed/permissions"), getJSON("/api/config/parsed/hooks"),
     ]);
     let restartPending = false;
     try { restartPending = localStorage.getItem("agent_toolkit_restart_required") === "1"; } catch (_) { /* no storage */ }
+    return { oauth, update, eventSubs, mcpSkills, agent, mcp, a2a, models, permissions, hooks, restartPending };
+  }
+
+  // view builds what the page shows. Until the health probe has answered
+  // (healthDone false) it has no provider rows and no Models tile.
+  function view(f, health, healthDone) {
     return {
       attention: collectAttention({
-        oauth, health, update, eventSubs, mcpSkills, restartPending,
-        configWarnings: agent && agent.warnings,
+        oauth: f.oauth, health, update: f.update, eventSubs: f.eventSubs, mcpSkills: f.mcpSkills,
+        restartPending: f.restartPending, configWarnings: f.agent && f.agent.warnings,
       }),
       tiles: tiles({
-        agent: data(agent), mcp: data(mcp), a2a: data(a2a), models: data(models),
-        permissions: data(permissions), hooks: data(hooks), oauth, health,
+        agent: data(f.agent), mcp: data(f.mcp), a2a: data(f.a2a), models: healthDone ? data(f.models) : undefined,
+        permissions: data(f.permissions), hooks: data(f.hooks), oauth: f.oauth, health,
       }),
     };
   }
@@ -232,18 +249,31 @@
   }
 
   let current = null; // {host}: the page on screen, for refresh()
+  let renderSeq = 0;
   function refresh() {
     if (current && current.host.isConnected) render(current.host);
   }
 
   const WARN_ICON = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>`;
 
+  // render paints the fast sources at once, then repaints with the provider
+  // rows and the Models tile when the health probe answers — only if this page
+  // is still the one on screen.
   async function render(host) {
+    const seq = ++renderSeq;
     current = { host };
     host.innerHTML = "";
     host.appendChild(el("div", "sx-meta", T("set.overview.loading", null, "Loading…")));
-    const res = await fetchAll();
-    if (!host.isConnected) return;
+    const healthP = getJSON("/api/providers/health");
+    const fast = await fetchFast();
+    const live = () => seq === renderSeq && host.isConnected;
+    if (!live()) return;
+    paint(host, view(fast, undefined, false));
+    // Not awaited: the shell's go() resolves once the first paint is done.
+    healthP.then((health) => { if (live()) paint(host, view(fast, health, true)); });
+  }
+
+  function paint(host, res) {
     host.innerHTML = "";
     const page = el("div", "sx-overview");
     if (res.attention.length) {

@@ -38,6 +38,22 @@ test("collectAttention covers update, skills errors, warnings and restart", () =
   assert.equal(items[3].action, "restart");
 });
 
+test("collectAttention skips skills rows that need no action or duplicate a sign-in", () => {
+  const items = collectAttention({
+    oauth: { servers: [{ name: "aiforge", state: "needs_auth" }] },
+    mcpSkills: { servers: [
+      { server: "aiforge", last_error: "Sign in to the server to sync its skills" },
+      { server: "a", last_error: "The server is not loaded yet" },
+      { server: "b", last_error: "No user has a credential for this server yet" },
+      { server: "c", last_error: "Skills sync failed (see the server log)" },
+    ] },
+  });
+  assert.deepEqual(items.map((i) => [i.kind, i.server || i.detail]), [
+    ["oauth", "aiforge"],
+    ["mcpSkills", "Skills sync failed (see the server log)"],
+  ]);
+});
+
 test("collectAttention with every source missing is empty", () => {
   assert.deepEqual(collectAttention({}), []);
   assert.deepEqual(collectAttention(undefined), []);

@@ -232,5 +232,12 @@
   .settings-nav-group { display: flex; gap: 2px; }
   .settings-nav-group-label { display: none; }
   .settings-nav-item { width: auto; white-space: nowrap; margin: 0; }
+  /* While a query is typed the search box and its results each take a full
+     row; the results scroll on their own and the page stays visible below. */
+  .settings-modal-nav.is-searching { flex-wrap: wrap; overflow-x: hidden; }
+  .settings-modal-nav.is-searching .settings-nav-search { flex: 1 1 100%; margin: 0; }
+  .settings-modal-nav.is-searching .settings-nav-results,
+  .settings-modal-nav.is-searching .settings-nav-empty { flex: 1 1 100%; min-width: 0; }
+  .settings-modal-nav.is-searching .settings-nav-results { max-height: 50dvh; overflow-y: auto; }
   .settings-page-head { padding: 10px 12px 6px; }
 }

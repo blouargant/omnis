@@ -83,8 +83,14 @@
   // applyTheme paints a theme at once, caches the concrete id (self-healing a
   // stale persisted one) and saves it on the server unless opts.persist is
   // false (a value that just came from the server).
+  // edits counts the user's own changes (theme, suggestions, notifications), so
+  // a server sync that started before one never overwrites it.
+  let edits = 0;
+  const editCount = () => edits;
+
   function applyTheme(id, opts) {
     const eff = normalizeThemeId(id);
+    if (!opts || opts.persist !== false) edits++;
     document.documentElement.setAttribute("data-theme", eff);
     try { localStorage.setItem(THEME_STORAGE_KEY, eff); } catch (_) { /* ignore */ }
     if (!opts || opts.persist !== false) putPreference({ theme: eff });
@@ -100,6 +106,7 @@
   // saveNotifications records the desktop-notification choice: the cache the
   // fire path reads plus the server file. Returns the PUT promise.
   function saveNotifications(enabled) {
+    edits++;
     try { localStorage.setItem(NOTIFY_STORAGE_KEY, enabled ? "1" : "0"); } catch (_) { /* ignore */ }
     return putPreference({ notifications: !!enabled });
   }
@@ -107,6 +114,7 @@
   // savePromptSuggestions records the composer-suggestion choice (the server
   // value also stops the server from generating) and applies it to open panes.
   function savePromptSuggestions(enabled) {
+    edits++;
     try { localStorage.setItem(SUGGEST_STORAGE_KEY, enabled ? "1" : "0"); } catch (_) { /* ignore */ }
     if (typeof window.setPromptSuggestionsEnabled === "function") window.setPromptSuggestionsEnabled(!!enabled);
     return putPreference({ prompt_suggestions: !!enabled });
@@ -121,13 +129,15 @@
   // syncThemeFromServer pulls the server preferences and reconciles the local
   // caches; it resolves to the preferences (null on failure). Called at boot
   // and whenever the Preferences page opens, so a change made in another
-  // browser shows up.
+  // browser shows up. A local change made while the request was in flight wins:
+  // the reconcile is skipped (that change's own PUT updates the server).
   async function syncThemeFromServer() {
     let prefs = null;
+    const editsBefore = edits;
     try {
       const r = await fetch(apiURL("/api/preferences"), { headers: headers() });
-      if (r.ok) {
-        prefs = await r.json();
+      if (r.ok) prefs = await r.json();
+      if (prefs && edits === editsBefore) {
         // An explicit server theme wins; "" means "no real choice" (the
         // default skin). Absent (first run) keeps what index.html applied.
         if (prefs && typeof prefs.theme === "string" && normalizeThemeId(prefs.theme) !== getActiveTheme()) {
@@ -155,7 +165,7 @@
 
   const OS = (window.OmnisSettings = window.OmnisSettings || {});
   OS.prefs = Object.assign({}, catalogue, {
-    getActiveTheme, applyTheme, saveNotifications, savePromptSuggestions,
+    getActiveTheme, applyTheme, saveNotifications, savePromptSuggestions, editCount,
     notificationsEnabled, promptSuggestionsEnabled, syncThemeFromServer, prefsReady,
   });
 })();

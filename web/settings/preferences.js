@@ -161,12 +161,14 @@
 
   // render paints from the local caches and returns; the server copy (a change
   // made in another browser) is pulled in the background and the page
-  // repainted only if it differs, keeping a search pick's highlight.
+  // repainted only if it differs, keeping a search pick's highlight. A choice
+  // the user made meanwhile wins: no repaint (prefs.js skips the reconcile too).
   function render(host) {
     paint(host);
     const before = state();
+    const editsBefore = P.editCount();
     P.syncThemeFromServer().then(() => {
-      if (!host.isConnected || state() === before) return;
+      if (!host.isConnected || P.editCount() !== editsBefore || state() === before) return;
       const flashed = Array.from(host.querySelectorAll(".sx-flash[id]")).map((e) => e.id);
       paint(host);
       for (const id of flashed) {

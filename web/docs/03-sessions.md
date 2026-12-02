@@ -29,7 +29,7 @@ The **sidebar** holds, top to bottom:
   collection's header to fold or unfold it; Omnis remembers your choice in this
   browser. A long collection shows its 10 most recent chats, then **Show more**.
 - Your **account button** at the very bottom, showing your name — its menu
-  opens your **Archived sessions**, **Settings** (`Ctrl+,`), **Appearance** (Preferences),
+  opens your **Archived sessions**, **Settings** (`Ctrl+,`), **Preferences**,
   **Language** and **Documentation**.
 
 The **Collections** header carries **Sort** (recent activity / date created /

@@ -26,3 +26,38 @@ test("nothing set closes the dialog", () => {
   assert.equal(nextEscapeAction(none), "close");
   assert.equal(nextEscapeAction({ ...none, searchText: "   " }), "close");
 });
+
+const { isDetailRoute, menuEntries } = require("../settings/shell.js");
+
+test("a route is a detail page only on a registered section", () => {
+  assert.equal(isDetailRoute({ section: "overview", item: "x" }, true), true);
+  // An Overview row landing on a bridged section names an item it ignores.
+  assert.equal(isDetailRoute({ section: "connectors", item: "aiforge" }, false), false);
+  assert.equal(isDetailRoute({ section: "overview", item: null }, true), false);
+  const action = nextEscapeAction({ ...none, inDetail: isDetailRoute({ section: "models", item: "scw" }, false) });
+  assert.equal(action, "close");
+});
+
+test("menuEntries adds one entry per old editor of a grouped item", () => {
+  const labels = {
+    "settings.navGroup.use": "Use", "settings.nav.connectors": "Connectors", "settings.nav.agents": "Agents & squads",
+    "settings.nav.skills": "Skills & commands", "settings.menu.mcp": "MCP", "settings.menu.a2a": "A2A",
+    "settings.menu.skills": "Skills", "settings.menu.user-commands": "Commands", "settings.menu.agent": "Agents",
+  };
+  const T = (k) => labels[k] || k;
+  const groups = [{ key: "use", items: [
+    { id: "connectors", legacy: ["mcp", "a2a"] },
+    { id: "agents", legacy: ["agent"] },
+    { id: "skills", legacy: ["skills", "user-commands"] },
+  ] }];
+  const by = Object.fromEntries(menuEntries(groups, T).map((e) => [e.label, e]));
+  assert.deepEqual(by.MCP.route, { section: "connectors", legacy: "mcp" });
+  assert.deepEqual(by.MCP.path, ["Connectors"]);
+  assert.deepEqual(by.A2A.route, { section: "connectors", legacy: "a2a" });
+  assert.deepEqual(by.Commands.route, { section: "skills", legacy: "user-commands" });
+  assert.deepEqual(by.Skills.route, { section: "skills", legacy: "skills" });
+  // A single old editor adds nothing (its section entry covers it).
+  assert.equal(by.Agents, undefined);
+  assert.deepEqual(by.Connectors.route, { section: "connectors" });
+  assert.deepEqual(by.Connectors.path, ["Use"]);
+});

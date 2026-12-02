@@ -19,7 +19,7 @@ message you send to the agent.
   - **Steer** while a response streams and you have typed something — your text
     is sent to the running turn as a steering note.
 
-## Reply suggestions
+## Prompt suggestions
 
 After the agent answers, the empty composer shows a suggested next message in
 grey italics with a **Tab ⇥** badge. Press **Tab** to copy it into the composer,
@@ -29,7 +29,7 @@ own. Start typing and it disappears; clear the field and it comes back.
 Suggestions are written by the small evaluator model (the `/goal` evaluator,
 `eval_model_ref` in Settings → Models), so each one costs one cheap call, made
 only for a chat that is on screen. Turn them off in **Settings → Preferences →
-Reply suggestions**.
+Prompt suggestions**.
 
 ## Unsent drafts are kept per session
 

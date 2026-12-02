@@ -11261,8 +11261,8 @@ function openAccountMenu() {
   const S = window.Settings;
   const isMac = /Mac|iPhone|iPad/.test(navigator.platform || "");
   m.appendChild(accountMenuItem(ICON_GEAR, tr("settings.label"), () => S && S.open(), isMac ? "⌘," : "Ctrl+,"));
-  m.appendChild(accountMenuItem(ICON_PALETTE, tr("settings.menu.appearance"), () => S && S.openSection("appearance")));
-  m.appendChild(accountMenuItem(ICON_GLOBE, tr("account.language"), () => S && S.openSection("appearance", "appearance-language")));
+  m.appendChild(accountMenuItem(ICON_PALETTE, tr("settings.nav.preferences"), () => S && S.openSection("preferences")));
+  m.appendChild(accountMenuItem(ICON_GLOBE, tr("account.language"), () => S && S.openSection("preferences", "appearance-language")));
   m.appendChild(accountMenuItem(ICON_BOOK, tr("settings.menu.documentation"), () => S && S.openSection("documentation")));
   const st = updateStatus;
   // Opened before the boot status fetch landed: fetch it, then repaint the menu

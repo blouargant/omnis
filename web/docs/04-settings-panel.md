@@ -4,7 +4,7 @@ Open Settings from the **account button** at the bottom of the sidebar
 (**Settings**, or press `Ctrl+,` / `⌘,`). Settings open in a **dialog over the
 chat**, which stays as it was behind it. Close the dialog with **✕** or
 **Escape**; edits you haven't saved are kept until you save or discard them.
-The account menu's **Appearance**, **Language** and **Documentation** entries
+The account menu's **Preferences**, **Language** and **Documentation** entries
 open the dialog directly on those sections. **Escape** closes the dialog (after
 closing an open assistant drawer or clearing the search).
 
@@ -35,7 +35,7 @@ line and opens it.
 
 Personal settings: **Theme** (see [Appearance & Themes](05-themes.md)),
 **Language**, **Prompt suggestions** and **Desktop notifications**. They apply
-immediately — there is no Save button. The account menu's **Appearance** and
+immediately — there is no Save button. The account menu's **Preferences** and
 **Language** entries open this section.
 
 ### Other sections

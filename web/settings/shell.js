@@ -2,7 +2,8 @@
 // and the Escape/Ctrl+, keys. It owns window.Settings. A section registered with
 // registerSection renders itself; any other section is bridged to the old
 // editor (window.SettingsLegacy.mount) until it is rewritten.
-// nextEscapeAction is pure and exported for the node tests (module.exports).
+// nextEscapeAction, isDetailRoute and menuEntries are pure and exported for the
+// node tests (module.exports).
 // Loaded after settings/nav.js and settings/ui.js, before settings/assistant.js
 // (whose attach runs when the dialog is first built) and settings.js.
 (function () {
@@ -21,8 +22,35 @@
     return "close";
   }
 
+  // A route shows a detail page (Escape goes back to the list) only on a
+  // rewritten section: a bridged one ignores route.item and shows its editor.
+  function isDetailRoute(route, registered) {
+    return !!(registered && route && route.item);
+  }
+
+  // The menu's search entries: one per menu item, plus one per old editor of an
+  // item that groups several (Connectors → MCP, A2A), so typing an editor's
+  // name opens its tab. An old editor named like its section adds nothing.
+  function menuEntries(groups, T) {
+    const out = [];
+    for (const g of groups) {
+      const groupLabel = g.key === "overview" ? null : T("settings.navGroup." + g.key);
+      for (const it of g.items) {
+        const label = T("settings.nav." + it.id);
+        out.push({ label, path: groupLabel ? [groupLabel] : [], route: { section: it.id } });
+        if (it.legacy.length < 2) continue;
+        for (const id of it.legacy) {
+          const sub = T("settings.menu." + id);
+          if (sub.toLowerCase() === label.toLowerCase()) continue;
+          out.push({ label: sub, path: [label], route: { section: it.id, legacy: id } });
+        }
+      }
+    }
+    return out;
+  }
+
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { nextEscapeAction };
+    module.exports = { nextEscapeAction, isDetailRoute, menuEntries };
     return;
   }
 
@@ -165,16 +193,10 @@
     go(st.route);
   }
 
-  // Every menu item is a result, plus whatever each registered section lists
+  // Every menu item (and old editor of a grouped item) is a result, plus whatever each registered section lists
   // through its search().
   function allEntries() {
-    const out = [];
-    for (const g of nav.NAV_GROUPS) {
-      const groupLabel = g.key === "overview" ? null : T("settings.navGroup." + g.key);
-      for (const it of g.items) {
-        out.push({ label: navLabel(it.id), path: groupLabel ? [groupLabel] : [], route: { section: it.id } });
-      }
-    }
+    const out = menuEntries(nav.NAV_GROUPS, T);
     for (const [id, def] of sections) {
       if (typeof def.search !== "function") continue;
       try {
@@ -193,6 +215,8 @@
     hits = q ? OS.search.searchEntries(allEntries(), q) : [];
     hitIdx = 0;
     navListEl.hidden = !!q;
+    // On phones the results then take their own row under the input.
+    navListEl.parentElement.classList.toggle("is-searching", !!q);
     resultsEl.hidden = !q || !hits.length;
     emptyEl.hidden = !q || hits.length > 0;
     resultsEl.innerHTML = "";
@@ -255,12 +279,15 @@
     tryFlash();
   }
 
+  // On phones the menu is a horizontal scroller: bring the active item in view.
   function syncNav() {
     for (const b of navListEl.querySelectorAll(".settings-nav-item")) {
       const on = b.dataset.section === st.route.section;
       b.classList.toggle("active", on);
-      if (on) b.setAttribute("aria-current", "page");
-      else b.removeAttribute("aria-current");
+      if (on) {
+        b.setAttribute("aria-current", "page");
+        if (st.open) b.scrollIntoView({ inline: "nearest", block: "nearest" });
+      } else b.removeAttribute("aria-current");
     }
   }
 
@@ -293,10 +320,12 @@
       if (!legacy || !item.legacy.includes(legacy)) legacy = lastLegacy[section] || item.legacy[0];
       lastLegacy[section] = legacy;
     }
-    st.route = { section, item: route.item || null, legacy };
+    const def = sections.get(section);
+    // A bridged section has no detail page: drop the item (an Overview row may
+    // name one), so Escape closes the dialog instead of "going back" first.
+    st.route = { section, item: isDetailRoute(route, !!def) ? route.item : null, legacy };
     const seq = ++st.seq;
     syncNav();
-    const def = sections.get(section);
     titleEl.textContent = def ? def.title() : navLabel(section);
     const legacyId = def ? null : legacy;
     renderSwitch(def ? null : item);
@@ -380,7 +409,7 @@
       dropdownOpen: inOwner || !!document.querySelector(".sx-menu"),
       drawerOpen: !!(OS.assistant && OS.assistant.isDrawerOpen()),
       searchText: searchEl.value,
-      inDetail: !!st.route.item,
+      inDetail: isDetailRoute(st.route, sections.has(st.route.section)),
     });
     if (action === "nested" || action === "dropdown") return;
     e.preventDefault();
@@ -413,5 +442,5 @@
     },
     refreshEventSubs: () => (L() ? L().refreshEventSubs() : undefined),
   };
-  OS.shell = { registerSection, go, route: () => Object.assign({}, st.route), nextEscapeAction };
+  OS.shell = { registerSection, go, route: () => Object.assign({}, st.route), nextEscapeAction, isDetailRoute };
 })();
