@@ -196,8 +196,12 @@
     renderSwitch(def ? null : item);
     bodyEl.classList.toggle("is-bridged", !!legacyId);
     if (def) {
+      // A fresh host per render: a slower, superseded render paints into a
+      // detached element instead of over the newer page.
+      const host = el("div", "settings-page-host");
       bodyEl.innerHTML = "";
-      def.render(bodyEl, st.route);
+      bodyEl.appendChild(host);
+      await def.render(host, st.route);
     } else if (legacyId && L()) {
       // Keep the legacy panel element (and its state); drop anything else.
       for (const c of Array.from(bodyEl.children)) if (c.id !== "settings-panel") c.remove();
@@ -205,7 +209,9 @@
     } else {
       bodyEl.innerHTML = ""; // Overview until Task 5 registers it
     }
-    if (anchor && seq === st.seq) {
+    // A newer go() started while this one awaited: it owns the page now.
+    if (seq !== st.seq) return;
+    if (anchor) {
       requestAnimationFrame(() => {
         const a = document.getElementById(anchor);
         if (a) a.scrollIntoView({ block: "start", behavior: "smooth" });
@@ -289,7 +295,7 @@
   document.addEventListener("keydown", (e) => {
     if (e.key !== "," || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
     e.preventDefault();
-    open();
+    if (!st.open) open(); // already open: stay on the current section
   });
 
   // settings.js (the legacy editors) loads after this file: prefsReady adopts

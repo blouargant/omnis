@@ -905,7 +905,13 @@ const BASE_PATH = window.BASE_PATH || "";
   function deepClone(x) { return JSON.parse(JSON.stringify(x ?? null)); }
 
   // ─── Rendering ─────────────────────────────────────────────────────────
+  // renderSeq numbers renderBody calls: a render whose load finishes after a
+  // newer one started (fast section switching) must not paint over it.
+  let renderSeq = 0;
+
   async function renderBody() {
+    const seq = ++renderSeq;
+    const stale = () => seq !== renderSeq;
     bodyEl.innerHTML = `<p class="settings-loading">${escHtml(tr("set.loading"))}</p>`;
     setStatus("");
     applyClientOnlyChrome();
@@ -922,12 +928,15 @@ const BASE_PATH = window.BASE_PATH || "";
     try {
       if (state.activeView === "raw") {
         if (!state.raw[id]) await loadRaw(id);
+        if (stale()) return;
         renderRaw(id);
       } else {
         if (!state.parsed[id]) await loadParsed(id);
+        if (stale()) return;
         await renderForm(id);
       }
     } catch (e) {
+      if (stale()) return;
       bodyEl.innerHTML = `<p class="settings-error">${escHtml(e.message)}</p>`;
     }
   }
