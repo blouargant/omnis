@@ -98,6 +98,7 @@ Usage:
   omnis [flags] reindex-sessions    rebuild the past-session search index
   omnis [flags] embed-test [text]   probe the configured embedder (semantic recall)
   omnis import-agent <file|-|URL> import a Claude Code sub-agent (.md or .json)
+  omnis mcp add|remove|list|get  manage MCP servers (see: omnis mcp help)
   omnis version                  print version information
   omnis help                     show this help
 
@@ -153,6 +154,8 @@ func run(ctx context.Context, opts options, args []string) error {
 			return runImportAgent(args[1:])
 		case "permissions":
 			return runPermissions(args[1:])
+		case "mcp":
+			return runMCP(args[1:])
 		case "curate", "reindex-precedents":
 			// Removed with soft-skills. Refuse them explicitly: falling
 			// through would read the words as a prompt and spend a real
