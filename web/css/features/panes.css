@@ -301,7 +301,11 @@
 /* The close button is hidden when only one pane remains. */
 #chat.solo .pane-close-btn { display: none; }
 
-/* Empty-pane session picker (shown when a pane has no bound session). */
+/* Empty-pane "New Chat" screen (a draft tab), Claude Desktop style: on the
+   chat's own background, a small centred card with the new chat's settings
+   (squad, collection, permissions) and the search box; the chat starts from
+   the composer, which stays visible and usable below (the overlay lets clicks
+   through everywhere but its content). */
 .pane-picker {
   position: absolute;
   inset: 0;
@@ -309,122 +313,70 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--bg-panel);
+  /* Keep the card centred in the space above the composer. */
+  padding-bottom: 120px;
+  background: transparent;
+  pointer-events: none;
 }
 .pane-picker[hidden] { display: none; }
 .pane-picker-inner {
-  width: min(420px, 80%);
+  width: min(460px, 86%);
   max-height: 70%;
   display: flex;
   flex-direction: column;
   gap: 12px;
+  pointer-events: auto;
 }
-.pane-picker-new {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 10px 14px;
-  border: 1px solid var(--border, #333);
-  border-radius: 8px;
-  background: var(--bg-raised, #2a2d2e);
-  color: var(--text, #eee);
-  font-size: 14px;
-  cursor: pointer;
-}
-.pane-picker-new:hover { background: var(--bg-raised-hover, #333); }
-.pane-picker-squad {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  color: var(--text-dim, #888);
-}
-.pane-picker-squad[hidden] { display: none; }
-.pane-picker-squad-control {
-  position: relative;
-  flex: 1 1 auto;
-}
-.pane-picker-squad-toggle {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 8px 10px;
-  border: 1px solid var(--border, #333);
-  border-radius: 6px;
-  background: var(--bg-raised, #2a2d2e);
-  color: var(--text, #eee);
-  font-size: 13px;
-  font-family: inherit;
-  cursor: pointer;
-}
-.pane-picker-squad-toggle:hover { background: var(--bg-raised-hover, #333); }
-.pane-picker-squad-icon { flex-shrink: 0; color: var(--text-muted); }
-.pane-picker-squad-name {
-  flex: 1 1 auto;
-  text-align: left;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.pane-picker-squad-chevron {
-  flex-shrink: 0;
-  color: var(--text-muted);
-  transition: transform 0.15s;
-}
-.pane-picker-squad-toggle[aria-expanded="true"] .pane-picker-squad-chevron { transform: rotate(180deg); }
-.pane-picker-squad-menu {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 0;
-  right: 0;
-  padding: 4px;
-  background: var(--bg-panel);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
-  z-index: 20;
+.pane-picker-card {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  border: 1px solid var(--border, #333);
+  border-radius: var(--radius-md, 12px);
+  background: var(--composer-bg, var(--bg-raised));
 }
-.pane-picker-squad-menu[hidden] { display: none; }
-/* Collection selector on the draft — same look as the Squad selector above;
-   the toggle's glyph wears the chosen collection's colour (--col-accent). */
+.pane-picker-card > :not([hidden]) ~ :not([hidden]) { border-top: 1px solid var(--border, #333); }
+.pane-picker-squad,
 .pane-picker-collection {
   display: flex;
   align-items: center;
   gap: 8px;
+  padding: 4px 6px 4px 14px;
   font-size: 12px;
   color: var(--text-dim, #888);
 }
+.pane-picker-squad[hidden] { display: none; }
 .pane-picker-collection-label,
-.pane-picker-squad-label { flex: 0 0 auto; min-width: 64px; }
+.pane-picker-squad-label { flex: 0 0 auto; min-width: 84px; }
+.pane-picker-squad-control,
 .pane-picker-collection-control {
   position: relative;
   flex: 1 1 auto;
+  min-width: 0;
 }
+.pane-picker-squad-toggle,
 .pane-picker-collection-toggle {
   display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 8px 10px;
-  border: 1px solid var(--border, #333);
-  border-radius: 6px;
-  background: var(--bg-raised, #2a2d2e);
+  padding: 8px 8px;
+  border: none;
+  border-radius: var(--radius-sm, 6px);
+  background: transparent;
   color: var(--text, #eee);
-  font-size: 13px;
+  font-size: 14px;
   font-family: inherit;
   cursor: pointer;
 }
+.pane-picker-squad-toggle:hover,
 .pane-picker-collection-toggle:hover { background: var(--bg-raised-hover, #333); }
+.pane-picker-squad-icon { flex-shrink: 0; color: var(--text-muted); }
 .pane-picker-collection-glyph {
   display: inline-flex;
   flex-shrink: 0;
   color: var(--col-accent, var(--text-muted));
 }
+.pane-picker-squad-name,
 .pane-picker-collection-name {
   flex: 1 1 auto;
   text-align: left;
@@ -432,12 +384,15 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.pane-picker-squad-chevron,
 .pane-picker-collection-chevron {
   flex-shrink: 0;
   color: var(--text-muted);
   transition: transform 0.15s;
 }
+.pane-picker-squad-toggle[aria-expanded="true"] .pane-picker-squad-chevron,
 .pane-picker-collection-toggle[aria-expanded="true"] .pane-picker-collection-chevron { transform: rotate(180deg); }
+.pane-picker-squad-menu,
 .pane-picker-collection-menu {
   position: absolute;
   top: calc(100% + 6px);
@@ -455,9 +410,11 @@
   flex-direction: column;
   gap: 1px;
 }
+.pane-picker-squad-menu[hidden],
 .pane-picker-collection-menu[hidden] { display: none; }
 /* Folder pinned by Files → "Open Chat here". */
 .pane-picker-dir {
+  padding: 10px 14px;
   font-size: 12px;
   color: var(--text-muted);
   overflow: hidden;
@@ -465,33 +422,6 @@
   white-space: nowrap;
 }
 .pane-picker-dir[hidden] { display: none; }
-.pane-picker-or {
-  text-align: center;
-  color: var(--text-dim, #888);
-  font-size: 12px;
-}
-.pane-picker-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  overflow-y: auto;
-  border: 1px solid var(--border, #333);
-  border-radius: 8px;
-}
-.pane-picker-item {
-  padding: 9px 12px;
-  cursor: pointer;
-  font-size: 13px;
-  color: var(--text, #eee);
-  border-bottom: 1px solid var(--border, #2a2a2a);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.pane-picker-item:last-child { border-bottom: none; }
-.pane-picker-item:hover { background: var(--bg-raised-hover, #333); }
-.pane-picker-item.is-open { opacity: .55; }
-.pane-picker-item.is-open::after { content: " (open)"; color: var(--text-dim, #888); }
 .pane-picker-empty {
   padding: 12px;
   text-align: center;
@@ -511,15 +441,15 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 0 8px 0 30px;
+  padding: 2px 8px 2px 36px;
   border: 1px solid var(--border, #333);
-  border-radius: 8px;
-  background: var(--bg-raised, #2a2d2e);
+  border-radius: var(--radius-md, 12px);
+  background: var(--composer-bg, var(--bg-raised));
 }
 .pane-search:focus-within { border-color: var(--accent, #4a9eff); }
 .pane-search-icon {
   position: absolute;
-  left: 9px;
+  left: 14px;
   color: var(--text-muted);
   pointer-events: none;
 }
@@ -530,7 +460,7 @@
   border: none;
   background: none;
   color: var(--text, #eee);
-  font-size: 13px;
+  font-size: 14px;
   font-family: inherit;
 }
 .pane-search-input:focus { outline: none; }
@@ -672,11 +602,13 @@
 
 .pane-picker-perm-select {
   width: 100%;
-  padding: 8px 10px;
-  border: 1px solid var(--border, #333);
-  border-radius: 6px;
-  background: var(--bg-raised, #2a2d2e);
+  padding: 8px 6px;
+  border: none;
+  border-radius: var(--radius-sm, 6px);
+  background: transparent;
   color: var(--text, #eee);
-  font-size: 13px;
+  font-size: 14px;
   font-family: inherit;
+  cursor: pointer;
 }
+.pane-picker-perm-select:hover { background: var(--bg-raised-hover, #333); }

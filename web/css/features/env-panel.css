@@ -27,6 +27,12 @@ body.env-open #env-panel { display: flex; }
 body.env-open .chat-pane.env-host > :not(.pane-tabbar):not(#env-panel):not(#term-dock):not(#file-dock) {
   margin-right: var(--env-panel-w);
 }
+/* Hidden while a "New Chat" draft is focused (setFocusedPanel): no session,
+   so nothing to show, and the draft screen gets the whole pane. */
+body.env-open.env-draft #env-panel { display: none; }
+body.env-open.env-draft:not(.term-shown):not(.file-shown) .chat-pane.env-host > :not(.pane-tabbar):not(#env-panel):not(#term-dock):not(#file-dock) {
+  margin-right: 0;
+}
 /* The terminal dock (features/terminal.css) takes the same column while shown. */
 body.term-shown .chat-pane.env-host > :not(.pane-tabbar):not(#env-panel):not(#term-dock):not(#file-dock) {
   margin-right: var(--term-dock-w);

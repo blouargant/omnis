@@ -267,7 +267,6 @@ function bindPaneEls(root) {
   e.newTabBtn   = root.querySelector(".pane-newtab-btn");
   e.menuBtn     = root.querySelector(".pane-menu-btn");
   e.picker      = root.querySelector(".pane-picker");
-  e.pickerNew   = root.querySelector(".pane-picker-new");
   e.pickerSquad = root.querySelector(".pane-picker-squad");
   e.pickerSquadToggle = root.querySelector(".pane-picker-squad-toggle");
   e.pickerSquadName   = root.querySelector(".pane-picker-squad-name");
@@ -279,7 +278,6 @@ function bindPaneEls(root) {
   e.pickerCollectionGlyph  = root.querySelector(".pane-picker-collection-glyph");
   e.pickerCollectionMenu   = root.querySelector(".pane-picker-collection-menu");
   e.pickerDir   = root.querySelector(".pane-picker-dir");
-  e.pickerList  = root.querySelector(".pane-picker-list");
   e.searchForm  = root.querySelector(".pane-search");
   e.searchInput = root.querySelector(".pane-search-input");
   e.searchAsk   = root.querySelector(".pane-search-ask");
@@ -359,6 +357,13 @@ function setFocusedPanel(pid) {
   revealSessionInTree(activeSessionId);
   refreshFoldersPanel();
   if (window.EnvPanel) EnvPanel.setSession(activeSessionId);
+  // A "New Chat" draft has no environment to show: hide the panel while one is
+  // focused (env-panel.css), giving its column back to the chat.
+  const onDraft = !!(p && isDraft(p.activeTab));
+  if (document.body.classList.contains("env-draft") !== onDraft) {
+    document.body.classList.toggle("env-draft", onDraft);
+    layoutWidths();
+  }
   syncTermDock();
   syncFileDock();
   saveLayout();
@@ -605,7 +610,7 @@ function paneSearchState(panel) {
   return panel._search;
 }
 
-// clearPaneSearch returns the picker to its plain "open an existing session" list.
+// clearPaneSearch empties the picker's search results.
 function clearPaneSearch(panel) {
   const pe = panel.els;
   const st = paneSearchState(panel);
@@ -613,9 +618,6 @@ function clearPaneSearch(panel) {
   clearTimeout(st.timer);
   if (pe.searchList) { pe.searchList.hidden = true; pe.searchList.innerHTML = ""; }
   if (pe.searchNote) { pe.searchNote.hidden = true; pe.searchNote.textContent = ""; }
-  if (pe.pickerList) pe.pickerList.hidden = false;
-  const or = pe.picker && pe.picker.querySelector(".pane-picker-or");
-  if (or) or.hidden = false;
 }
 
 // setSearchNote writes the one-line status under the box. `spinner` prepends the
@@ -674,10 +676,6 @@ function renderSearchResults(panel, results, opts = {}) {
 
   pe.searchList.innerHTML = "";
   pe.searchList.hidden = false;
-  // The search owns the panel while it has something to show.
-  if (pe.pickerList) pe.pickerList.hidden = true;
-  const or = pe.picker && pe.picker.querySelector(".pane-picker-or");
-  if (or) or.hidden = true;
 
   if (!results.length) {
     const empty = document.createElement("li");
@@ -974,47 +972,6 @@ function renderPanePicker(panel) {
     panel.els.pickerDir.hidden = !dir;
     panel.els.pickerDir.textContent = dir ? tr("picker.dir", { dir }) : "";
   }
-  const list = panel.els.pickerList;
-  if (!list) return;
-  list.innerHTML = "";
-  const shown = new Set(panels.flatMap(p => p.tabs));
-  // List the ACTIVE sessions we have seen (the sessionMeta cache accumulates every
-  // fetched/opened session across collections), most-recent first. The list is no
-  // longer the full universe (GET /api/sessions is paginated), but the picker's
-  // own search box finds anything not yet cached.
-  const seen = [...sessionMeta.values()]
-    .filter((s) => s.id && !s.archived)
-    .sort((a, b) => new Date(b.last_used_at) - new Date(a.last_used_at));
-  for (const s of seen) {
-    const id = s.id;
-    const name = s.title || s.id;
-    const item = document.createElement("li");
-    item.className = "pane-picker-item";
-    item.textContent = name;
-    if (shown.has(id)) item.classList.add("is-open"); // open in some pane
-    item.addEventListener("click", () => {
-      const existing = panelsWithTab(id)[0];
-      if (existing && existing !== panel) { setFocusedPanel(existing.id); activateTab(existing, id); return; }
-      bindSessionToPanel(panel, id);
-    });
-    list.appendChild(item);
-  }
-  if (!list.children.length) {
-    const empty = document.createElement("li");
-    empty.className = "pane-picker-empty";
-    empty.textContent = tr("app.session.noOthers");
-    list.appendChild(empty);
-  }
-
-  // A live search owns the list area while it is showing results (this function
-  // re-runs on every session-list refresh, which would otherwise un-hide the
-  // plain list underneath the search results).
-  const pe = panel.els;
-  if (pe.searchList && !pe.searchList.hidden) {
-    list.hidden = true;
-    const or = pe.picker && pe.picker.querySelector(".pane-picker-or");
-    if (or) or.hidden = true;
-  }
 }
 
 // Populate the empty-pane squad selector from the loaded squads. Mirrors the
@@ -1301,10 +1258,6 @@ function attachPaneHandlers(panel) {
     });
   }
   if (pe.pickerCollectionMenu) pe.pickerCollectionMenu.addEventListener("click", (e) => e.stopPropagation());
-  if (pe.pickerNew) pe.pickerNew.addEventListener("click", () => {
-    const squad = (pe.pickerSquad && !pe.pickerSquad.hidden) ? panel._pickerSquad : undefined;
-    newChat(panel, squad);
-  });
   wirePaneSearch(panel);
 
   // Composer submit.

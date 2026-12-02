@@ -19,6 +19,7 @@
 
 ## 2.3 (in development) — Agents learn from their tool errors
 
+- **Simpler New Chat screen** — a new chat tab now shows a small card with the squad, collection and permissions on the chat's own background, with the message box ready below; type your first message to start. The environment panel stays hidden until the chat exists.
 - **Apps from MCP servers** — a tool that comes with an app shows the server's web page in the chat as a card; the page can call its server's tools (through your permission rules), give the agent context, or send a message once you allow it. Runs in a sandboxed frame by default, or on a separate origin with `apps_origin` in `server.yaml`; turn it off per server with **Apps** in Settings → MCP.
 - **Shell-written files** — files an agent writes with a shell command appear in Results and refresh the open editor.
 - **Agents learn from their tool errors (opt-in)** — off by default; enable with `lessons: {"enabled": true}` in `agents.json` or `OMNIS_LESSONS=true`. When a tool call fails and then works, the agent keeps a one-line lesson; the next time the same error appears the lesson is added to the error, and lessons that keep coming back are placed in the agent's prompt. See and delete them in Settings → Agents → an agent → Lessons; leave one agent out with **Learn from errors**.

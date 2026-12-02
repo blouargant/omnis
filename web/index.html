@@ -22,7 +22,7 @@
       } catch (_) { /* ignore */ }
     })();
   </script>
-  <link rel="stylesheet" href="assets/css/styles.css?v=33" />
+  <link rel="stylesheet" href="assets/css/styles.css?v=34" />
   <link rel="stylesheet" href="assets/css/settings.css?v=18" />
   <link rel="stylesheet" href="assets/css/themes/vscode-dark.css" />
   <link rel="stylesheet" href="assets/css/themes/github-dark.css" />
@@ -282,6 +282,9 @@
       </div>
       <div class="pane-picker" hidden>
         <div class="pane-picker-inner">
+          <!-- The new chat's settings, in one card (Claude Desktop style); the
+               chat itself starts from the composer below. -->
+          <div class="pane-picker-card">
           <div class="pane-picker-squad" hidden>
             <span class="pane-picker-squad-label">Squad</span>
             <div class="pane-picker-squad-control">
@@ -313,17 +316,7 @@
             </div>
           </div>
           <div class="pane-picker-dir" hidden></div>
-          <button type="button" class="provider-warn-banner is-picker" hidden data-tip="Model connection problem — click to fix" data-i18n-tip="provider.warn">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
-              <line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
-            </svg>
-            <span class="provider-warn-text" data-i18n="provider.warn">Model connection problem — click to fix</span>
-          </button>
-          <button class="pane-picker-new" type="button">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-            <span data-i18n="picker.newChat">Start a new chat</span>
-          </button>
+          </div>
           <!-- Search past sessions. Typing queries the index live; Enter (or the
                button) escalates to the session_search agent, i.e. "the list I can
                see is not enough — go and actually look". -->
@@ -338,8 +331,6 @@
           </form>
           <div class="pane-search-note" hidden></div>
           <ul class="pane-search-results" aria-label="search results" data-i18n-aria-label="search.resultsAria" hidden></ul>
-          <div class="pane-picker-or" data-i18n="picker.or">or open an existing session</div>
-          <ul class="pane-picker-list" aria-label="open session in this panel" data-i18n-aria-label="picker.listAria"></ul>
         </div>
       </div>
       <div id="ask-user-slot"></div>
@@ -541,7 +532,7 @@
 
   <!-- i18n: the catalogue bundle + runtime load (deferred, in document order)
        BEFORE app.js/settings.js, so tr() and I18N exist when those render. -->
-  <script src="assets/i18n/locales.js?v=121" defer></script>
+  <script src="assets/i18n/locales.js?v=122" defer></script>
   <script src="assets/i18n.js?v=3" defer></script>
   <script src="assets/composer-state.js?v=1" defer></script>
   <script src="assets/perm-mode.js?v=1" defer></script>
@@ -552,7 +543,7 @@
   <script src="assets/mcp-apps.js?v=3" defer></script>
   <script src="assets/mcp-skills.js?v=1" defer></script>
   <script src="assets/env-panel.js?v=6" defer></script>
-  <script src="assets/app.js?v=160" defer></script>
+  <script src="assets/app.js?v=161" defer></script>
   <script src="assets/settings.js?v=91" defer></script>
 </body>
 </html>

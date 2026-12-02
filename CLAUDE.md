@@ -3884,10 +3884,9 @@ combobox) with a 12 s per-provider timeout. It returns
 `{ ok, providers:[{ref,kind,base_url,has_api_key,ok,error}] }` — `base_url` is
 echoed for display (not a secret) and the API key value is **never** returned,
 only `has_api_key`. When any provider fails, an orange warning banner
-(`.provider-warn-banner`) is revealed **inside every chat pane** — above the
-composer in an active chat and above the "Start a new chat" button in an
-empty/draft pane (each pane carries both variants; the `.pane-picker` overlay
-decides which is on screen, and `.editing` (editor) tabs hide both). The
+(`.provider-warn-banner.is-composer`) is revealed **inside every chat pane**,
+above the composer — on a draft too, since the draft screen no longer covers the
+composer (`.editing` (editor) tabs hide it). The
 banners live in the pane template ([web/index.html](web/index.html)), are styled
 in [web/css/features/dialogs.css](web/css/features/dialogs.css), and are toggled
 per-pane by `renderProviderWarning`/`applyProviderWarning` ([web/app.js](web/app.js),
@@ -9557,8 +9556,8 @@ file drags are ignored, the source tab dims (`.dragging`), and a pseudo-element
 accent bar (`.drag-over-left`/`.drag-over-right`) marks the insertion point.
 `+` (`newDraftTab`) **always** appends a fresh draft tab and
 activates it — several drafts can coexist; the session is created only when the
-user clicks "Start a new chat" (`newChat`) or picks one from the picker
-(`bindSessionToPanel`), which takes the active draft's slot in place rather than
+user sends a first message from the composer (`sendMessage` → `newChat`) or
+opens a search result (`bindSessionToPanel`), which takes the active draft's slot in place rather than
 appending. Closing the last tab closes the pane, except the sole pane gets a fresh
 draft so it's never tab-less. A session's transcript is a single cached DOM node
 (`getContainer(sessionId)`), so a session lives in **at most one tab across all
@@ -9595,8 +9594,16 @@ re-renders tabs (busy dot) via `panelsWithTab`. Listeners are wired **per-pane**
 A pane's toolbar has split (clones a new empty pane to the right) and close
 (hidden when `#chat.solo`) buttons. Selecting a sidebar session opens it as a
 **new tab** in the focused pane; closing the **last** tab closes the pane (or, for
-the sole pane, falls back to the empty `.pane-picker`). An empty pane shows
-`.pane-picker` (start a new chat → `newChat(panel)`, or open an existing session).
+the sole pane, falls back to a fresh draft). A draft shows `.pane-picker`
+(Claude Desktop style, [web/css/features/panes.css](web/css/features/panes.css)):
+on the chat's own background, a small centred `.pane-picker-card` holding the
+Squad / Collection / Permissions selectors, then the past-session search box.
+There is no "Start a new chat" button and no list of open sessions (the sidebar
+has them): the composer stays visible and usable below — the overlay is
+`pointer-events: none` except its content — and the first message creates the
+chat with the card's choices. While a draft is the focused tab the environment
+panel is hidden (`body.env-draft`, toggled in `setFocusedPanel`; see
+[web/css/features/env-panel.css](web/css/features/env-panel.css)).
 Layout (per-pane `tabs` + `activeId`/`activeKey` + widths + focus) persists to
 `localStorage["agent_toolkit_layout"]` as a **v2** record (`saveLayout`/
 `restoreLayout`; v1 single-`sessionId` records still load), restored on boot after
