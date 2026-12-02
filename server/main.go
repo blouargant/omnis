@@ -65,6 +65,7 @@ import (
 	fstools "github.com/blouargant/omnis/core/tools"
 	"github.com/blouargant/omnis/internal/mcp"
 	"github.com/blouargant/omnis/internal/paths"
+	"github.com/blouargant/omnis/internal/runreg"
 	"github.com/blouargant/omnis/internal/sessindex"
 	"github.com/blouargant/omnis/internal/sessions"
 	"github.com/blouargant/omnis/internal/teammates"
@@ -603,6 +604,28 @@ func run() error {
 		Handler:           engine,
 		ReadHeaderTimeout: 10 * time.Second,
 		// No WriteTimeout: SSE responses are long-lived.
+	}
+
+	// `omnis mcp add/remove` (internal/runreg) finds this server through its
+	// run file and asks it to reload with SIGHUP. Catch the signal BEFORE the
+	// run file exists: SIGHUP's default action would terminate the server.
+	reloadReady := make(chan struct{})
+	go watchReloadSignal(rootCtx, func(ctx context.Context) error {
+		if _, err := manager.Reload(ctx, agentOpts); err != nil {
+			return err
+		}
+		log.Printf("server: SIGHUP reload complete (generation=%d)", manager.CurrentGeneration())
+		return nil
+	}, reloadReady)
+	<-reloadReady
+	if exe, xerr := os.Executable(); xerr == nil {
+		unregister, rerr := runreg.Register(paths.Home(), runreg.Info{
+			PID: os.Getpid(), Exe: exe, Addr: addr, BasePath: basePath, Started: time.Now(),
+		})
+		if rerr != nil {
+			log.Printf("server: cannot write run file (omnis mcp will not reload this server): %v", rerr)
+		}
+		defer unregister()
 	}
 
 	errCh := make(chan error, 1)

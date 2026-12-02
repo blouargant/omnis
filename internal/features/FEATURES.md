@@ -19,6 +19,7 @@
 
 ## 2.3 (in development) — Agents learn from their tool errors
 
+- **`omnis mcp` command** — add, remove, list and show MCP servers from the terminal with Claude Code's syntax (`omnis mcp add --transport http --auth oauth <name> <url>`); running servers reload at once.
 - **Simpler New Chat screen** — a new chat tab now shows a small card with the squad, collection and permissions on the chat's own background, with the message box ready below; type your first message to start. The environment panel stays hidden until the chat exists.
 - **Apps from MCP servers** — a tool that comes with an app shows the server's web page in the chat as a card; the page can call its server's tools (through your permission rules), give the agent context, or send a message once you allow it. Runs in a sandboxed frame by default, or on a separate origin with `apps_origin` in `server.yaml`; turn it off per server with **Apps** in Settings → MCP.
 - **Shell-written files** — files an agent writes with a shell command appear in Results and refresh the open editor.

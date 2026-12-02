@@ -350,6 +350,9 @@ go run . -d                             # debug: log full payloads (any mode)
 go run . reindex-docs                    # rebuild the documentation semantic index (needs an embedder)
 go run . reindex-sessions                # rebuild the past-session search index (needs an embedder)
 go run . version                        # version info
+go run . mcp add --transport http <name> <url>   # add an MCP server (claude mcp syntax); see "omnis mcp CLI"
+go run . mcp add <name> -- <cmd> [args]          # add a stdio MCP server
+go run . mcp list | get <name> | remove <name>   # list / show / remove MCP servers
 
 # Examples (opt-in; not part of `make build`)
 make build-example-s11_todo    # build a single example
@@ -1098,6 +1101,8 @@ leader-side `EventSubAgentStart/End` events keep the leader's `run_id`.
 | `internal/compress/` | Per-session context compression plugin + audit/statelog files. Triggers against the squad root's real window with a reply reserve, recovers from a provider overflow by compacting and retrying once, never splits a tool call from its result — see "Context compression" |
 | `internal/cache/` | Prompt cache hit-rate stats plugin |
 | `internal/mcp/` | MCP config loader (path resolved from search chain); `cached_toolset.go` caches each server's tool listing (TTL, `list_changed` invalidation, failure backoff) for on-demand loading; `DeferredLoaderNote`; `toolset.go` is omnis's **own MCP toolset** (replaces ADK's `mcptoolset`: keeps each tool's annotations via `MCPAnnotations()`, reconnects once on a closed connection only after a real new session, stdio with a fresh process); `media.go` stores tool images/audio (`MediaDir(session)`) — see "MCP client layer (media, annotations)" |
+| `internal/mcpcli/` | `omnis mcp add/remove/list/get` logic (no flag parsing; [mcp_cmd.go](mcp_cmd.go) parses): `Add(AddOptions)`, `Remove(name, scope)`, `List`, `Get` (secrets redacted). Writes through `configedit.WriteSectionToLayer` (scope `user` = `$OMNIS_HOME`, `project` = `./.agents`). See "`omnis mcp` CLI" |
+| `internal/runreg/` | Run files of live `omnis-server` processes (`$OMNIS_HOME/run/omnis-server-<pid>.json`: pid, exe, addr, base_path, started) + `SignalReload` (SIGHUP to each live one; a pid now running another executable is pruned, never signalled). Unix only; elsewhere a no-op / `ErrUnsupported` |
 | `internal/a2a/` | A2A protocol client (`client.go`) + ADK tool wiring (`tools.go`); config types in `a2a.go` |
 | `internal/tui/` | tview chat UI (trace pane + streaming chat) |
 | `internal/selfupdate/` | In-app package auto-update: `DetectMethod` (deb/rpm/brew/msi/pip/raw, runtime detection of how the running binary was installed), `CheckLatest` (GitHub `/releases/latest`, stable-only, semver-gated), `Install` (per-method, `sudo -S` for deb/rpm), `ManualInstructions` fallback. Server-only; see "Self-update" |
@@ -2005,6 +2010,32 @@ and are not covered here.
   `TestPromptGoldenDefaults` against `agent/testdata/prompts_golden/` (rewrite
   with `go test ./agent -run TestPromptGoldenDefaults -update` only when a
   default text is changed on purpose).
+
+### `omnis mcp` CLI (add/remove + SIGHUP reload)
+
+`omnis mcp add|remove|list|get` ([mcp_cmd.go](mcp_cmd.go) → [internal/mcpcli/](internal/mcpcli/))
+edits `mcp_config.json` with Claude Code's `claude mcp` syntax: `--scope
+user|project` (`user` default = `$OMNIS_HOME`, `project` = `./.agents`; never
+`/etc/omnis`), `--transport stdio|http|sse` (`sse` stored as `http`), `-e`, `-H`,
+`-- cmd args`, plus `--auth oauth` (`--client-id`/`--client-secret`/`--oauth-scope`),
+`--read-only`, `--deferred`, `--force`; flags may follow the positionals. Writes
+are deltas via `configedit.WriteSectionToLayer` (journaled for `/rollback`);
+`remove` without scope targets the highest of project/user defining the server,
+else writes a `servers_removed` tombstone in the user layer. Design:
+[docs/superpowers/specs/2026-12-02-omnis-mcp-cli-design.md](docs/superpowers/specs/2026-12-02-omnis-mcp-cli-design.md).
+
+**Reload of running servers** — every `omnis-server` (foreground or `start`)
+writes `$OMNIS_HOME/run/omnis-server-<pid>.json` at boot ([internal/runreg/](internal/runreg/),
+removed on clean exit) and reloads on **SIGHUP** (`watchReloadSignal`,
+[server/reload_signal_unix.go](server/reload_signal_unix.go): same
+`manager.Reload` as `POST /api/config/reload`, failure logged, never exits). The
+CLI signals each live one and prints `reloaded N running server(s)` / `no running
+server: changes apply at next start`. **GOTCHAs:** the watcher must catch SIGHUP
+*before* the run file exists (SIGHUP's default action terminates the process), and
+a run file records the executable so a pid reused by another program is pruned,
+never signalled (`runsExe`: Linux `/proc/<pid>/exe`, " (deleted)" after an upgrade
+accepted; elsewhere `ps -o comm=`). Windows: no run file, no signal, the CLI says
+to use Reload in Settings. A SIGHUP reload sends no event to open browsers.
 
 ### MCP OAuth per user
 
