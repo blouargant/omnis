@@ -69,7 +69,8 @@ func Register(home string, info Info) (func(), error) {
 
 // Live returns the servers whose process is alive and still runs the
 // recorded executable, removing the other run files (process gone, pid
-// reused by another program, unreadable content).
+// reused by another program, a file name that disagrees with its pid,
+// unreadable content).
 func Live(home string) ([]Info, error) {
 	entries, err := os.ReadDir(runDir(home))
 	if err != nil {
@@ -87,7 +88,7 @@ func Live(home string) ([]Info, error) {
 		p := filepath.Join(runDir(home), name)
 		b, err := os.ReadFile(p)
 		var info Info
-		if err != nil || json.Unmarshal(b, &info) != nil || info.PID <= 0 || !alive(info.PID) || !runsExe(info.PID, info.Exe) {
+		if err != nil || json.Unmarshal(b, &info) != nil || info.PID <= 0 || name != prefix+itoa(info.PID)+".json" || !alive(info.PID) || !runsExe(info.PID, info.Exe) {
 			_ = os.Remove(p)
 			continue
 		}

@@ -101,3 +101,26 @@ func self(t *testing.T) string {
 	}
 	return exe
 }
+
+// M1: a run file whose name and content disagree on the pid is never trusted.
+func TestLiveIgnoresPIDMismatch(t *testing.T) {
+	home := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(home, "run"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	body := `{"pid":` + itoa(os.Getpid()) + `,"exe":"` + self(t) + `"}`
+	p := filepath.Join(home, "run", "omnis-server-1"+itoa(os.Getpid())+".json")
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	live, err := Live(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(live) != 0 {
+		t.Fatalf("mismatched run file trusted: %v", live)
+	}
+	if _, err := os.Stat(p); !os.IsNotExist(err) {
+		t.Fatal("mismatched run file not removed")
+	}
+}
