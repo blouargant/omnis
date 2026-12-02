@@ -39,6 +39,8 @@
     if (openMenu) { openMenu.remove(); openMenu = null; }
     document.removeEventListener("click", closeMenu, true);
     document.removeEventListener("keydown", onMenuKey, true);
+    window.removeEventListener("scroll", closeMenu, true);
+    window.removeEventListener("resize", closeMenu);
   }
   function onMenuKey(e) {
     if (e.key === "Escape") { e.stopPropagation(); closeMenu(); }
@@ -67,6 +69,8 @@
       if (openMenu !== m) return;
       document.addEventListener("click", closeMenu, true);
       document.addEventListener("keydown", onMenuKey, true);
+      window.addEventListener("scroll", closeMenu, true);
+      window.addEventListener("resize", closeMenu);
     }, 0);
   }
 
@@ -74,6 +78,9 @@
     const b = el("button", "sx-more", "⋯");
     b.type = "button";
     b.setAttribute("aria-haspopup", "menu");
+    const more = T("set.list.more", "More");
+    b.setAttribute("aria-label", more);
+    b.setAttribute("data-tip", more);
     b.addEventListener("click", (e) => { e.stopPropagation(); showMenu(b, items); });
     return b;
   }
@@ -113,6 +120,12 @@
       row.addEventListener("click", (e) => {
         if (e.target.closest(".sx-action, .sx-more")) return;
         o.onOpen();
+      });
+      row.tabIndex = 0;
+      row.setAttribute("role", "button");
+      row.addEventListener("keydown", (e) => {
+        if (e.target !== row) return;
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); o.onOpen(); }
       });
     }
     return row;

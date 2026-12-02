@@ -50,7 +50,7 @@
   border-bottom: 1px solid var(--border);
 }
 .sx-row.is-clickable { cursor: pointer; }
-.sx-row.is-clickable:hover { background: var(--bg-hover, rgba(127, 127, 127, 0.08)); }
+.sx-row.is-clickable:hover { background: var(--bg-raised-hover); }
 .sx-tile {
   flex: 0 0 auto;
   display: inline-flex;
@@ -87,10 +87,8 @@
   color: var(--text-muted);
 }
 .sx-badge--info { color: var(--accent); border-color: var(--accent); }
-.sx-badge--warn { color: #9a6700; background: rgba(217, 160, 30, 0.16); border-color: rgba(217, 160, 30, 0.45); }
-.sx-badge--error { color: #c0392b; background: rgba(192, 57, 43, 0.12); border-color: rgba(192, 57, 43, 0.4); }
-:root[data-theme$="dark"] .sx-badge--warn { color: #e3b341; }
-:root[data-theme$="dark"] .sx-badge--error { color: #f08a7e; }
+.sx-badge--warn { color: var(--warn-fg); background: var(--warn-bg); border-color: var(--warn-border); }
+.sx-badge--error { color: var(--danger-fg); background: var(--danger-bg); border-color: var(--danger-border); }
 
 .sx-action {
   flex: 0 0 auto;
@@ -103,7 +101,7 @@
   font-size: 12px;
   cursor: pointer;
 }
-.sx-action:hover { background: var(--bg-hover, rgba(127, 127, 127, 0.1)); }
+.sx-action:hover { background: var(--bg-raised-hover); }
 .sx-more {
   flex: 0 0 auto;
   width: 28px;
@@ -116,7 +114,7 @@
   line-height: 1;
   cursor: pointer;
 }
-.sx-more:hover { background: var(--bg-hover, rgba(127, 127, 127, 0.1)); color: var(--text); }
+.sx-more:hover { background: var(--bg-raised-hover); color: var(--text); }
 .sx-footer-link {
   margin-top: 6px;
   padding: 4px 0;
@@ -143,8 +141,8 @@
   flex-direction: column;
   gap: 1px;
 }
-.sx-menu .folder-ctx-item.sx-danger { color: #c0392b; }
-.sx-menu .folder-ctx-item.sx-danger:hover { background: #c0392b; color: #fff; }
+.sx-menu .folder-ctx-item.sx-danger { color: var(--danger-fg); }
+.sx-menu .folder-ctx-item.sx-danger:hover { background: var(--danger-bg-hover); color: var(--danger-fg); }
 
 /* Detail page */
 .sx-crumbs { display: flex; align-items: center; gap: 6px; margin-bottom: 14px; font-size: 13px; }
