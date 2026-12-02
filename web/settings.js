@@ -1,23 +1,14 @@
 // Settings panel — omnis configuration editor.
 // Loaded after app.js. Uses the same `token` and `authHeaders` defined there.
-// Exposes Settings.open() / Settings.close() / Settings.isOpen().
+// The legacy editors: settings/shell.js owns the dialog and window.Settings and
+// bridges every section not rewritten yet here, via window.SettingsLegacy.mount.
 
 (function () {
 const BASE_PATH = window.BASE_PATH || "";
-  // Small inline SVG icons rendered next to each entry in the sidebar menu.
+  // Inline SVG icons shown next to skill and MCP tool file names.
   const ICONS = {
-    agent: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><circle cx="9" cy="13" r="1"/><circle cx="15" cy="13" r="1"/></svg>`,
-    models: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3"/><path d="M12 19v3"/><path d="M4.22 4.22l2.12 2.12"/><path d="M17.66 17.66l2.12 2.12"/><path d="M2 12h3"/><path d="M19 12h3"/><path d="M4.22 19.78l2.12-2.12"/><path d="M17.66 6.34l2.12-2.12"/></svg>`,
-    permissions: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`,
     mcp: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>`,
-    a2a: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>`,
-    hooks: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 16.98h-5.99c-1.1 0-1.95.94-2.48 1.9A4 4 0 0 1 2 17c.01-.7.2-1.4.57-2"/><path d="m6 17 3.13-5.78c.53-.97.1-2.18-.5-3.1a4 4 0 1 1 6.89-4.06"/><path d="m12 6 3.13 5.73C15.66 12.7 16.9 13 18 13a4 4 0 0 1 0 8"/></svg>`,
     skills: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>`,
-    appearance: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18c1.5 0 2-1 2-2 0-1.5 1-2 2-2h2a3 3 0 0 0 3-3 9 9 0 0 0-9-9z"/><circle cx="7.5" cy="10.5" r="1"/><circle cx="12" cy="7.5" r="1"/><circle cx="16.5" cy="10.5" r="1"/></svg>`,
-    documentation: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>`,
-    "user-commands": `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><line x1="15" y1="7" x2="9" y2="17"/></svg>`,
-    registries: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>`,
-    automation: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>`,
   };
 
   // Server-backed JSON configs. Each id matches /api/config/{parsed,file}/<id>.
@@ -56,21 +47,6 @@ const BASE_PATH = window.BASE_PATH || "";
     { id: APPEARANCE_ID,   label: "Appearance",  title: "Appearance",                kind: "client" },
     { id: DOCUMENTATION_ID,label: "Documentation", title: "Documentation",           kind: "client" },
   ];
-
-  // Section order + grouping of the settings dialog's nav. MENU_ITEMS stays the
-  // label/kind source; every id there must appear in exactly one group.
-  const MENU_GROUPS = [
-    { key: "preferences", ids: [APPEARANCE_ID] },
-    { key: "agents",      ids: ["agent", "skills", USER_COMMANDS_ID, AUTOMATION_ID] },
-    { key: "connections", ids: ["models", "mcp", "a2a", REGISTRIES_ID] },
-    { key: "security",    ids: ["permissions", "hooks"] },
-    { key: "help",        ids: [DOCUMENTATION_ID] },
-  ];
-
-  // Sections reached directly from the account menu (Appearance, Documentation).
-  // Opening one does not count as "the last config section visited", so the
-  // plain Settings entry keeps reopening where the user was configuring.
-  const SHORTCUT_SECTIONS = [APPEARANCE_ID, DOCUMENTATION_ID];
 
   // Documentation pages: ordered list of markdown files served from /assets/docs/.
   // Each entry maps to <web/docs/<file>>; `group` partitions the TOC sidebar.
@@ -318,9 +294,6 @@ const BASE_PATH = window.BASE_PATH || "";
 
   const state = {
     activeFile: "skills",
-    // Last non-footer (config) section shown — the gear returns here when it is
-    // opened from an autonomous Appearance/Documentation view.
-    lastMenuFile: "skills",
     activeView: "form", // 'form' | 'raw'
     activeAgentSubtab: "squads", // only used when activeFile === 'agent'
     // Right-panel view for the Squads sub-tab: "config" (form) or "graph".
@@ -350,8 +323,7 @@ const BASE_PATH = window.BASE_PATH || "";
   };
 
   // ─── DOM refs ──────────────────────────────────────────────────────────
-  let panelEl, tabsEl, viewToggleEl, bodyEl, statusEl;
-  let modalEl, navListEl, navSearchEl, navEmptyEl; // settings dialog + its section nav
+  let panelEl, viewToggleEl, bodyEl, statusEl;
 
   // Navigation-context for the consolidated Registries hub. When non-null, the
   // per-kind remote flows (skills / mcp / a2a / commands) re-render into the
@@ -398,7 +370,7 @@ const BASE_PATH = window.BASE_PATH || "";
   }
 
   // placeBanner puts the reload/restart banner where the user is looking: at the
-  // top of the settings section while the dialog is open (the dialog covers the
+  // top of the settings page while the dialog is open (the dialog covers the
   // chat), otherwise at the top of #chat-area (the flex column) above #chat (the
   // pane row), so it is a full-width bar — never a flex item inside the pane row
   // (where it once became a phantom column). A pending reload thus stays visible
@@ -406,9 +378,9 @@ const BASE_PATH = window.BASE_PATH || "";
   function placeBanner(b) {
     b = b || document.getElementById("restart-banner");
     if (!b) return;
-    if (state.open && panelEl) {
-      const before = panelEl.querySelector(".settings-body");
-      if (b.parentNode !== panelEl || b.nextSibling !== before) panelEl.insertBefore(b, before);
+    const page = dialogOpen() && document.querySelector("#settings-modal .settings-modal-page");
+    if (page) {
+      if (page.firstChild !== b) page.insertBefore(b, page.firstChild);
       return;
     }
     const area = document.getElementById("chat-area") || document.getElementById("chat");
@@ -666,45 +638,15 @@ const BASE_PATH = window.BASE_PATH || "";
   }
 
   // ─── Panel scaffolding ─────────────────────────────────────────────────
-  // Settings live in a dialog over the chat (#settings-modal): a header with the
-  // title + close button, a left nav (search + grouped sections) and the
-  // section panel (#settings-panel). The chat panes stay mounted behind it.
-  const CLOSE_ICON = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
-  const SEARCH_ICON = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>`;
-
+  // The legacy editor panel (#settings-panel): a header with Save/Discard and
+  // the status, the Form / Raw JSON toggle and the body. settings/shell.js owns
+  // the dialog and mounts this panel inside its page (SettingsLegacy.mount).
   function ensurePanel() {
     if (panelEl) return panelEl;
-    modalEl = document.createElement("div");
-    modalEl.id = "settings-modal";
-    modalEl.hidden = true;
-    modalEl.innerHTML = `
-      <div class="settings-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
-        <div class="settings-modal-head">
-          <span id="settings-modal-title" class="settings-modal-title">${escHtml(tr("settings.label"))}</span>
-          <button type="button" class="settings-modal-close" data-tip="${escHtml(tr("settings.modal.close"))}" aria-label="${escHtml(tr("settings.modal.close"))}">${CLOSE_ICON}</button>
-        </div>
-        <div class="settings-modal-main">
-          <nav class="settings-modal-nav" aria-label="${escHtml(tr("settings.label"))}">
-            <label class="settings-nav-search">
-              ${SEARCH_ICON}
-              <input id="settings-nav-search" type="search" autocomplete="off" placeholder="${escHtml(tr("settings.nav.search"))}" aria-label="${escHtml(tr("settings.nav.search"))}" />
-            </label>
-            <div class="settings-nav-list"></div>
-            <div class="settings-nav-empty" hidden>${escHtml(tr("settings.nav.empty"))}</div>
-          </nav>
-        </div>
-      </div>
-    `;
-    document.body.appendChild(modalEl);
-
     panelEl = document.createElement("div");
     panelEl.id = "settings-panel";
     panelEl.innerHTML = `
       <header class="settings-header">
-        <nav class="settings-breadcrumb" aria-label="Breadcrumb">
-          <span class="settings-breadcrumb-current"></span>
-        </nav>
-        <div class="settings-tabs" role="tablist"></div>
         <div class="settings-header-actions">
           <span class="settings-status"></span>
           <button type="button" class="btn-discard">${escHtml(tr("settings.discard"))}</button>
@@ -723,29 +665,17 @@ const BASE_PATH = window.BASE_PATH || "";
         <div class="settings-body-content"></div>
       </div>
     `;
-    modalEl.querySelector(".settings-modal-main").appendChild(panelEl);
 
-    tabsEl = panelEl.querySelector(".settings-tabs");
     viewToggleEl = panelEl.querySelector(".settings-view-toggle");
     bodyEl = panelEl.querySelector(".settings-body-content");
     statusEl = panelEl.querySelector(".settings-status");
 
-    for (const f of FILES) {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.dataset.file = f.id;
-      b.textContent = tr("settings.menu." + f.id);
-      b.addEventListener("click", () => setActiveFile(f.id));
-      tabsEl.appendChild(b);
-    }
-    buildNav();
     viewToggleEl.querySelectorAll("button").forEach(b => {
       b.addEventListener("click", () => setActiveView(b.dataset.view));
     });
 
     panelEl.querySelector(".btn-save").addEventListener("click", saveActive);
     panelEl.querySelector(".btn-discard").addEventListener("click", discardActive);
-    modalEl.querySelector(".settings-modal-close").addEventListener("click", close);
 
     buildAssistant();
 
@@ -758,94 +688,19 @@ const BASE_PATH = window.BASE_PATH || "";
     statusEl.className = "settings-status" + (kind ? " " + kind : "");
   }
 
-  // navLabel is the nav entry's text. "agent" covers the agents AND squads
-  // editors, so its nav label says so (settings.menu.agent stays "Agents" for
-  // the other places that use it).
-  function navLabel(id) {
-    return id === "agent" ? tr("settings.nav.agent") : tr("settings.menu." + id);
-  }
-
-  // buildNav renders the dialog's section nav from MENU_GROUPS (once).
-  function buildNav() {
-    navListEl = modalEl.querySelector(".settings-nav-list");
-    navSearchEl = modalEl.querySelector("#settings-nav-search");
-    navEmptyEl = modalEl.querySelector(".settings-nav-empty");
-    for (const g of MENU_GROUPS) {
-      const group = document.createElement("div");
-      group.className = "settings-nav-group";
-      group.dataset.group = g.key;
-      const label = document.createElement("div");
-      label.className = "settings-nav-group-label";
-      label.textContent = tr("settings.group." + g.key);
-      group.appendChild(label);
-      for (const id of g.ids) {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = "settings-nav-item";
-        b.dataset.file = id;
-        b.innerHTML = `${ICONS[id] || ""}<span></span>`;
-        b.querySelector("span").textContent = navLabel(id);
-        b.addEventListener("click", () => setActiveFile(id));
-        group.appendChild(b);
-      }
-      navListEl.appendChild(group);
-    }
-    navSearchEl.addEventListener("input", () => filterNav(navSearchEl.value));
-  }
-
-  // filterNav keeps the nav items whose label (or id) contains the query, hides
-  // groups left empty, and shows a note when nothing matches.
-  function filterNav(query) {
-    const q = String(query || "").trim().toLowerCase();
-    let any = false;
-    for (const group of navListEl.querySelectorAll(".settings-nav-group")) {
-      let visible = 0;
-      for (const b of group.querySelectorAll(".settings-nav-item")) {
-        const hit = !q || b.textContent.toLowerCase().includes(q) || b.dataset.file.includes(q);
-        b.hidden = !hit;
-        if (hit) visible++;
-      }
-      group.hidden = visible === 0;
-      if (visible) any = true;
-    }
-    navEmptyEl.hidden = any;
-  }
-
-  function syncActiveHighlight(id) {
-    tabsEl?.querySelectorAll("button").forEach(b => {
-      b.classList.toggle("active", b.dataset.file === id);
-    });
-    navListEl?.querySelectorAll(".settings-nav-item").forEach(b => {
-      b.classList.toggle("active", b.dataset.file === id);
-    });
-    // The Form / Raw JSON toggle is the only way into the raw editor now, so it
-    // must always show the view actually on screen (setActiveFile resets it).
+  // The Form / Raw JSON toggle is the only way into the raw editor, so it must
+  // always show the view actually on screen (switching section resets it).
+  function syncActiveHighlight() {
     viewToggleEl?.querySelectorAll("button").forEach(b => {
       b.classList.toggle("active", b.dataset.view === state.activeView);
     });
-    updateBreadcrumb(id);
   }
 
-  function updateBreadcrumb(id) {
-    if (!panelEl) return;
-    const el = panelEl.querySelector(".settings-breadcrumb-current");
-    if (!el) return;
-    const item = MENU_ITEMS.find(m => m.id === id);
-    const base = item ? tr("settings.title." + item.id) : "";
-    el.textContent = (state.activeView === "raw" && !isClientOnly(id))
-      ? `${base} › ${tr("settings.viewRaw")}`
-      : base;
-  }
-
-  async function setActiveFile(id) {
-    if (state.activeFile !== id && hasUnsavedActive() &&
-        !await appConfirm(tr("set.confirm.discardTab"))) {
-      return;
-    }
+  // setActiveFile switches the panel to editor `id`. No discard prompt: the
+  // edits of every editor stay in state.parsed / state.raw, so nothing is lost
+  // (the shell has already moved to the new section when this runs).
+  function setActiveFile(id) {
     state.activeFile = id;
-    // Remember the last config section so plain "Settings" returns to it after
-    // the account menu jumped to Appearance/Documentation.
-    if (!SHORTCUT_SECTIONS.includes(id)) state.lastMenuFile = id;
     // Switching sections always returns to the form view; raw is opt-in
     // per visit via the Form / Raw JSON toggle.
     state.activeView = "form";
@@ -877,19 +732,16 @@ const BASE_PATH = window.BASE_PATH || "";
       state.a2aRemotes = { browsing: null };
       state.commandsRemotes = { browsing: null, viewing: null };
     }
-    syncActiveHighlight(id);
+    syncActiveHighlight();
     assistantSetContext(id);
-    renderBody();
+    return renderBody();
   }
 
   async function setActiveView(v) {
     if (state.activeView === v) return;
     if (hasUnsavedActive() && !await appConfirm(tr("set.confirm.discardView"))) return;
     state.activeView = v;
-    viewToggleEl?.querySelectorAll("button").forEach(b => {
-      b.classList.toggle("active", b.dataset.view === v);
-    });
-    syncActiveHighlight(state.activeFile);
+    syncActiveHighlight();
     renderBody();
   }
 
@@ -1949,7 +1801,7 @@ const BASE_PATH = window.BASE_PATH || "";
     if (!state._userCmdListenerWired) {
       state._userCmdListenerWired = true;
       UC.onChanged(() => {
-        if (state.activeFile === USER_COMMANDS_ID && state.open &&
+        if (state.activeFile === USER_COMMANDS_ID && isOpen() &&
             state.activeCommandsSubtab === "user") {
           const h = bodyEl.querySelector(".settings-subtab-body");
           if (h) paintUserCommands(UC, h);
@@ -6997,7 +6849,7 @@ const BASE_PATH = window.BASE_PATH || "";
     manageLink.textContent = tr("set.block.manageSkills");
     manageLink.addEventListener("click", () => {
       state.skills.editing = null;
-      setActiveFile("skills");
+      openSectionFromEditor("skills");
     });
     actions.appendChild(manageLink);
     container.appendChild(actions);
@@ -7280,7 +7132,7 @@ const BASE_PATH = window.BASE_PATH || "";
     const manageLink = document.createElement("button");
     manageLink.type = "button"; manageLink.className = "skills-manage-link";
     manageLink.textContent = tr("set.block.manageMcp");
-    manageLink.addEventListener("click", () => { setActiveFile("mcp"); });
+    manageLink.addEventListener("click", () => { openSectionFromEditor("mcp"); });
     actions.appendChild(manageLink);
 
     container.appendChild(actions);
@@ -7377,7 +7229,7 @@ const BASE_PATH = window.BASE_PATH || "";
     const manageLink = document.createElement("button");
     manageLink.type = "button"; manageLink.className = "skills-manage-link";
     manageLink.textContent = tr("set.block.manageA2a");
-    manageLink.addEventListener("click", () => { setActiveFile("a2a"); });
+    manageLink.addEventListener("click", () => { openSectionFromEditor("a2a"); });
     actions.appendChild(manageLink);
 
     container.appendChild(actions);
@@ -10710,89 +10562,42 @@ const BASE_PATH = window.BASE_PATH || "";
     renderBody();
   }
 
-  // ─── Public API ────────────────────────────────────────────────────────
-  // showModal / hideModal only toggle the dialog; the section shown is decided
-  // by the callers (open → last config section, openSection → a given one).
-  function showModal() {
+  // ─── Bridge to the settings shell ──────────────────────────────────────
+  // settings/shell.js owns the dialog; these helpers tell the editors whether
+  // they are on screen and let the shell mount them.
+  function dialogOpen() {
+    return !!(window.Settings && window.Settings.isOpen && window.Settings.isOpen());
+  }
+
+  // isOpen: this panel is on screen (the dialog is open and showing a bridged
+  // section, so the panel sits in the page).
+  function isOpen() { return !!(panelEl && panelEl.isConnected && dialogOpen()); }
+
+  // mount shows editor `id` inside `host` (the shell's page body). The panel is
+  // one element: a later mount into another host moves it, its state kept.
+  // Re-mounting the editor on screen re-renders it from the kept state.
+  function mount(host, id) {
     ensurePanel();
-    state.open = true;
-    modalEl.hidden = false;
-    document.body.classList.add("settings-modal-open");
+    if (panelEl.parentNode !== host) host.appendChild(panelEl);
     placeBanner();
-    refreshBannerVisibility();
+    if (state.activeFile !== id) return setActiveFile(id);
+    syncActiveHighlight();
+    assistantSetContext(id);
+    return renderBody();
   }
 
-  function open() {
-    // Plain "Settings" reopens the last config section visited — not the
-    // Appearance/Documentation shortcut sections the account menu jumps to.
-    if (SHORTCUT_SECTIONS.includes(state.activeFile)) {
-      state.activeFile = state.lastMenuFile || "skills";
-      state.activeView = "form";
-    }
-    showModal();
-    syncActiveHighlight(state.activeFile);
-    assistantSetContext(state.activeFile);
-    renderBody();
-  }
-
-  // close hides the dialog and keeps every unsaved edit: state.parsed/state.raw
-  // survive, so reopening shows them and Save still saves them (beforeunload
-  // guards a page reload). No confirmation — nothing is lost by closing.
-  function close() {
-    if (!state.open) return;
-    state.open = false;
-    if (modalEl) modalEl.hidden = true;
-    document.body.classList.remove("settings-modal-open");
+  // onDialogToggle is called by the shell when the dialog opens or closes, so
+  // the reload banner follows the user (dialog page vs. chat area).
+  function onDialogToggle(open) {
     placeBanner();
+    if (open) refreshBannerVisibility();
   }
 
-  function isOpen() { return state.open; }
-
-  // openSection opens the dialog on section `id` (never toggles it closed) and,
-  // once rendered, scrolls the element with id `anchor` into view — e.g.
-  // openSection("appearance", "appearance-language") for the account menu's
-  // Language entry.
-  async function openSection(id, anchor) {
-    const wasOpen = state.open;
-    showModal();
-    if (state.activeFile !== id) {
-      await setActiveFile(id);
-    } else if (!wasOpen) {
-      syncActiveHighlight(id);
-      assistantSetContext(id);
-      await renderBody();
-    }
-    if (anchor) {
-      requestAnimationFrame(() => {
-        const el = document.getElementById(anchor);
-        if (el) el.scrollIntoView({ block: "start", behavior: "smooth" });
-      });
-    }
-  }
-
-  // Escape closes the dialog — except when something on top of it owns the key:
-  // a confirm/prompt dialog, the assistant drawer (closed first), the Monaco raw
-  // editor (its widgets use Escape), an open dropdown, or a non-empty nav search
-  // (cleared first). Capture phase, registered at boot, so it sees a nested
-  // dialog before that dialog's own Escape handler removes it.
-  const NESTED_DIALOGS = ".ui-modal-overlay, .app-dialog-overlay, #user-cmd-modal-overlay:not([hidden]), #skill-name-modal-overlay:not([hidden]), #ctx-browser-overlay:not([hidden]), #restart-overlay:not([hidden])";
-  function onSettingsKeydown(e) {
-    if (e.key !== "Escape" || !state.open) return;
-    if (document.querySelector(NESTED_DIALOGS)) return;
-    if (asst.box && !asst.box.classList.contains("hidden")) {
-      e.stopPropagation();
-      assistantHide();
-      return;
-    }
-    const t = e.target;
-    if (t && t.closest && (t.closest(".monaco-editor") || t.closest('[aria-expanded="true"]'))) return;
-    if (t === navSearchEl && navSearchEl.value) {
-      navSearchEl.value = "";
-      filterNav("");
-      return;
-    }
-    e.preventDefault();
-    close();
+  // Links from one editor to another (e.g. an agent's "manage MCP servers") go
+  // through the shell so its menu and title follow.
+  function openSectionFromEditor(id) {
+    if (window.Settings && window.Settings.openSection) window.Settings.openSection(id);
+    else setActiveFile(id);
   }
 
   // ─── Settings assistant (in-panel Helper chat) ──────────────────────────
@@ -11328,20 +11133,14 @@ const BASE_PATH = window.BASE_PATH || "";
 
   // Window-level dirty guard.
   window.addEventListener("beforeunload", e => {
-    for (const id of Object.keys(state.raw)) if (state.raw[id].dirty) { e.preventDefault(); e.returnValue = ""; return; }
-    for (const id of Object.keys(state.parsed)) if (state.parsed[id].dirty) { e.preventDefault(); e.returnValue = ""; return; }
+    if (hasAnyUnsaved()) { e.preventDefault(); e.returnValue = ""; }
   });
 
-  // Expose & wire button.
-  window.Settings = { open, close, isOpen, openSection, prefsReady, saveNotifications, refreshSchedules, refreshMcpAuth, refreshEventSubs };
-
-  document.addEventListener("keydown", onSettingsKeydown, true);
-  // Ctrl+, (Cmd+, on macOS) opens Settings from anywhere, like desktop apps.
-  document.addEventListener("keydown", (e) => {
-    if (e.key !== "," || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
-    e.preventDefault();
-    open();
-  });
+  // The legacy editors, mounted by settings/shell.js (which owns window.Settings).
+  window.SettingsLegacy = {
+    mount, hasUnsaved: hasAnyUnsaved, onDialogToggle,
+    refreshSchedules, refreshMcpAuth, refreshEventSubs, prefsReady, saveNotifications,
+  };
 
   document.addEventListener("DOMContentLoaded", () => {
     refreshBannerVisibility();

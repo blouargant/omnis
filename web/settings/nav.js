@@ -6,61 +6,65 @@
 // saved or linked id still lands on the right place.
 // Loaded before settings.js (window global) and by the node tests (module.exports).
 
-const NAV_GROUPS = [
-  { key: "overview", items: [
-    { id: "overview", icon: "overview", legacy: [] },
-  ] },
-  { key: "you", items: [
-    { id: "preferences", icon: "preferences", legacy: [] },
-  ] },
-  { key: "use", items: [
-    { id: "connectors", icon: "connectors", legacy: ["mcp", "a2a"] },
-    { id: "agents", icon: "agents", legacy: ["agent"] },
-    { id: "skills", icon: "skills", legacy: ["skills", "user-commands"] },
-    { id: "automations", icon: "automations", legacy: ["automation"] },
-  ] },
-  { key: "admin", items: [
-    { id: "models", icon: "models", legacy: ["models"] },
-    { id: "permissions", icon: "permissions", legacy: ["permissions"] },
-    { id: "hooks", icon: "hooks", legacy: ["hooks"] },
-    { id: "registries", icon: "registries", legacy: ["registries"] },
-  ] },
-  { key: "help", items: [
-    { id: "documentation", icon: "documentation", legacy: ["documentation"] },
-  ] },
-];
+(function () {
+  "use strict";
 
-// Old ids that are not a `legacy` entry of any item but still resolve (the
-// former Appearance section, folded into Preferences with no legacy id kept).
-const EXTRA_ALIASES = { appearance: "preferences" };
+  const NAV_GROUPS = [
+    { key: "overview", items: [
+      { id: "overview", icon: "overview", legacy: [] },
+    ] },
+    { key: "you", items: [
+      { id: "preferences", icon: "preferences", legacy: [] },
+    ] },
+    { key: "use", items: [
+      { id: "connectors", icon: "connectors", legacy: ["mcp", "a2a"] },
+      { id: "agents", icon: "agents", legacy: ["agent"] },
+      { id: "skills", icon: "skills", legacy: ["skills", "user-commands"] },
+      { id: "automations", icon: "automations", legacy: ["automation"] },
+    ] },
+    { key: "admin", items: [
+      { id: "models", icon: "models", legacy: ["models"] },
+      { id: "permissions", icon: "permissions", legacy: ["permissions"] },
+      { id: "hooks", icon: "hooks", legacy: ["hooks"] },
+      { id: "registries", icon: "registries", legacy: ["registries"] },
+    ] },
+    { key: "help", items: [
+      { id: "documentation", icon: "documentation", legacy: ["documentation"] },
+    ] },
+  ];
 
-const FALLBACK_SECTION = "overview";
+  // Old ids that are not a `legacy` entry of any item but still resolve (the
+  // former Appearance section, folded into Preferences with no legacy id kept).
+  const EXTRA_ALIASES = { appearance: "preferences" };
 
-function sectionIds() {
-  const out = [];
-  for (const g of NAV_GROUPS) for (const it of g.items) out.push(it.id);
-  return out;
-}
+  const FALLBACK_SECTION = "overview";
 
-function resolveSection(id) {
-  for (const g of NAV_GROUPS) {
-    for (const it of g.items) {
-      if (it.id === id) {
-        return { section: it.id, legacy: it.legacy.length ? it.legacy[0] : null };
+  function sectionIds() {
+    const out = [];
+    for (const g of NAV_GROUPS) for (const it of g.items) out.push(it.id);
+    return out;
+  }
+
+  function resolveSection(id) {
+    for (const g of NAV_GROUPS) {
+      for (const it of g.items) {
+        if (it.id === id) {
+          return { section: it.id, legacy: it.legacy.length ? it.legacy[0] : null };
+        }
+        if (it.legacy.includes(id)) return { section: it.id, legacy: id };
       }
-      if (it.legacy.includes(id)) return { section: it.id, legacy: id };
     }
+    if (Object.prototype.hasOwnProperty.call(EXTRA_ALIASES, id)) {
+      return { section: EXTRA_ALIASES[id], legacy: null };
+    }
+    return { section: FALLBACK_SECTION, legacy: null };
   }
-  if (Object.prototype.hasOwnProperty.call(EXTRA_ALIASES, id)) {
-    return { section: EXTRA_ALIASES[id], legacy: null };
+
+  const nav = { NAV_GROUPS, sectionIds, resolveSection };
+
+  if (typeof module !== "undefined" && module.exports) module.exports = nav;
+  else {
+    window.OmnisSettings = window.OmnisSettings || {};
+    window.OmnisSettings.nav = nav;
   }
-  return { section: FALLBACK_SECTION, legacy: null };
-}
-
-const nav = { NAV_GROUPS, sectionIds, resolveSection };
-
-if (typeof module !== "undefined" && module.exports) module.exports = nav;
-else {
-  window.OmnisSettings = window.OmnisSettings || {};
-  window.OmnisSettings.nav = nav;
-}
+})();

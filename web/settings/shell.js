@@ -1,0 +1,311 @@
+// The Settings dialog shell: the modal frame, the grouped section menu, routing
+// and the Escape/Ctrl+, keys. It owns window.Settings. A section registered with
+// registerSection renders itself; any other section is bridged to the old
+// editor (window.SettingsLegacy.mount) until it is rewritten.
+// nextEscapeAction is pure and exported for the node tests (module.exports).
+// Loaded after settings/nav.js and settings/ui.js, before settings.js.
+(function () {
+  "use strict";
+
+  // What Escape does, first match wins: a nested dialog or an open dropdown
+  // owns the key (the shell leaves it alone), then the assistant drawer closes,
+  // a non-empty search clears, a detail page goes back to its list, and only
+  // then the dialog closes.
+  function nextEscapeAction(s) {
+    if (s.nestedDialog) return "nested";
+    if (s.dropdownOpen) return "dropdown";
+    if (s.drawerOpen) return "drawer";
+    if (String(s.searchText || "").trim()) return "clearSearch";
+    if (s.inDetail) return "back";
+    return "close";
+  }
+
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = { nextEscapeAction };
+    return;
+  }
+
+  const OS = (window.OmnisSettings = window.OmnisSettings || {});
+  const nav = OS.nav;
+  const T = (key, vars) => (typeof tr === "function" ? tr(key, vars) : key);
+  const L = () => window.SettingsLegacy;
+
+  // Preferences has no renderer until Task 6 rewrites it: until then it opens
+  // the old Appearance editor. Task 6 removes this map.
+  const TEMP_LEGACY_FALLBACK = { preferences: "appearance" };
+
+  const svg = (inner) => `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+  const ICONS = {
+    overview: svg(`<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>`),
+    preferences: svg(`<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18c1.5 0 2-1 2-2 0-1.5 1-2 2-2h2a3 3 0 0 0 3-3 9 9 0 0 0-9-9z"/><circle cx="7.5" cy="10.5" r="1"/><circle cx="12" cy="7.5" r="1"/><circle cx="16.5" cy="10.5" r="1"/>`),
+    connectors: svg(`<path d="M9 2v6"/><path d="M15 2v6"/><path d="M6 8h12v4a6 6 0 0 1-12 0z"/><path d="M12 18v4"/>`),
+    agents: svg(`<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><circle cx="9" cy="13" r="1"/><circle cx="15" cy="13" r="1"/>`),
+    skills: svg(`<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>`),
+    automations: svg(`<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/>`),
+    models: svg(`<circle cx="12" cy="12" r="3"/><path d="M12 2v3"/><path d="M12 19v3"/><path d="M4.22 4.22l2.12 2.12"/><path d="M17.66 17.66l2.12 2.12"/><path d="M2 12h3"/><path d="M19 12h3"/><path d="M4.22 19.78l2.12-2.12"/><path d="M17.66 6.34l2.12-2.12"/>`),
+    permissions: svg(`<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>`),
+    hooks: svg(`<path d="M18 16.98h-5.99c-1.1 0-1.95.94-2.48 1.9A4 4 0 0 1 2 17c.01-.7.2-1.4.57-2"/><path d="m6 17 3.13-5.78c.53-.97.1-2.18-.5-3.1a4 4 0 1 1 6.89-4.06"/><path d="m12 6 3.13 5.73C15.66 12.7 16.9 13 18 13a4 4 0 0 1 0 8"/>`),
+    registries: svg(`<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/>`),
+    documentation: svg(`<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>`),
+  };
+  const CLOSE_ICON = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
+  const SEARCH_ICON = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>`;
+
+  const sections = new Map(); // id → {render, title, search?}
+  const lastLegacy = {};      // section → legacy id last shown in its switch
+  const st = { open: false, route: { section: "overview", item: null, legacy: null }, seq: 0 };
+  let modalEl, navListEl, searchEl, emptyEl, titleEl, switchEl, bodyEl;
+
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+
+  function navItem(id) {
+    for (const g of nav.NAV_GROUPS) for (const it of g.items) if (it.id === id) return it;
+    return null;
+  }
+  const navLabel = (id) => T("settings.nav." + id);
+
+  function build() {
+    if (modalEl) return;
+    modalEl = el("div");
+    modalEl.id = "settings-modal";
+    modalEl.hidden = true;
+    const closeLabel = T("settings.modal.close");
+    modalEl.innerHTML = `
+      <div class="settings-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
+        <div class="settings-modal-head">
+          <span id="settings-modal-title" class="settings-modal-title"></span>
+          <button type="button" class="settings-modal-close">${CLOSE_ICON}</button>
+        </div>
+        <div class="settings-modal-main">
+          <nav class="settings-modal-nav">
+            <label class="settings-nav-search">${SEARCH_ICON}<input id="settings-nav-search" type="search" autocomplete="off" /></label>
+            <div class="settings-nav-list"></div>
+            <div class="settings-nav-empty" hidden></div>
+          </nav>
+          <section class="settings-modal-page">
+            <div class="settings-page-head">
+              <h2 class="settings-page-title"></h2>
+              <div class="settings-page-switch" role="tablist" hidden></div>
+            </div>
+            <div class="settings-page-body"></div>
+          </section>
+        </div>
+      </div>`;
+    modalEl.querySelector(".settings-modal-title").textContent = T("settings.label");
+    const closeBtn = modalEl.querySelector(".settings-modal-close");
+    closeBtn.setAttribute("data-tip", closeLabel);
+    closeBtn.setAttribute("aria-label", closeLabel);
+    closeBtn.addEventListener("click", close);
+    modalEl.querySelector(".settings-modal-nav").setAttribute("aria-label", T("settings.label"));
+    searchEl = modalEl.querySelector("#settings-nav-search");
+    searchEl.placeholder = T("settings.nav.search");
+    searchEl.setAttribute("aria-label", T("settings.nav.search"));
+    searchEl.addEventListener("input", () => filterNav(searchEl.value));
+    navListEl = modalEl.querySelector(".settings-nav-list");
+    emptyEl = modalEl.querySelector(".settings-nav-empty");
+    emptyEl.textContent = T("settings.nav.empty");
+    titleEl = modalEl.querySelector(".settings-page-title");
+    switchEl = modalEl.querySelector(".settings-page-switch");
+    bodyEl = modalEl.querySelector(".settings-page-body");
+
+    for (const g of nav.NAV_GROUPS) {
+      const group = el("div", "settings-nav-group");
+      group.dataset.group = g.key;
+      // The Overview group stands alone at the top, without a label.
+      if (g.key !== "overview") group.appendChild(el("div", "settings-nav-group-label", T("settings.navGroup." + g.key)));
+      for (const it of g.items) {
+        const b = el("button", "settings-nav-item");
+        b.type = "button";
+        b.dataset.section = it.id;
+        b.innerHTML = ICONS[it.icon] || "";
+        b.appendChild(el("span", null, navLabel(it.id)));
+        b.addEventListener("click", () => go({ section: it.id }));
+        group.appendChild(b);
+      }
+      navListEl.appendChild(group);
+    }
+    document.body.appendChild(modalEl);
+  }
+
+  // filterNav keeps the menu entries whose label (or id) contains the query and
+  // hides groups left empty (Task 4 turns this box into a settings search).
+  function filterNav(query) {
+    const q = String(query || "").trim().toLowerCase();
+    let any = false;
+    for (const group of navListEl.querySelectorAll(".settings-nav-group")) {
+      let visible = 0;
+      for (const b of group.querySelectorAll(".settings-nav-item")) {
+        const hit = !q || b.textContent.toLowerCase().includes(q) || b.dataset.section.includes(q);
+        b.hidden = !hit;
+        if (hit) visible++;
+      }
+      group.hidden = visible === 0;
+      if (visible) any = true;
+    }
+    emptyEl.hidden = any;
+  }
+
+  function syncNav() {
+    for (const b of navListEl.querySelectorAll(".settings-nav-item")) {
+      const on = b.dataset.section === st.route.section;
+      b.classList.toggle("active", on);
+      if (on) b.setAttribute("aria-current", "page");
+      else b.removeAttribute("aria-current");
+    }
+  }
+
+  function renderSwitch(item) {
+    switchEl.innerHTML = "";
+    const ids = item ? item.legacy : [];
+    switchEl.hidden = ids.length < 2;
+    if (ids.length < 2) return;
+    for (const id of ids) {
+      const b = el("button", "settings-page-switch-btn", T("settings.menu." + id));
+      b.type = "button";
+      b.setAttribute("role", "tab");
+      const on = id === st.route.legacy;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-selected", on ? "true" : "false");
+      b.addEventListener("click", () => { if (!on) go({ section: item.id, legacy: id }); });
+      switchEl.appendChild(b);
+    }
+  }
+
+  // go shows a route: {section, item?, legacy?}. A section without legacy id
+  // reopens the one last picked in its switch, else its first.
+  async function go(route, anchor) {
+    build();
+    const section = route.section;
+    const item = navItem(section);
+    let legacy = route.legacy || null;
+    if (item && item.legacy.length) {
+      if (!legacy || !item.legacy.includes(legacy)) legacy = lastLegacy[section] || item.legacy[0];
+      lastLegacy[section] = legacy;
+    }
+    st.route = { section, item: route.item || null, legacy };
+    const seq = ++st.seq;
+    syncNav();
+    const def = sections.get(section);
+    titleEl.textContent = def ? def.title() : navLabel(section);
+    const legacyId = def ? null : (legacy || TEMP_LEGACY_FALLBACK[section] || null);
+    renderSwitch(def ? null : item);
+    bodyEl.classList.toggle("is-bridged", !!legacyId);
+    if (def) {
+      bodyEl.innerHTML = "";
+      def.render(bodyEl, st.route);
+    } else if (legacyId && L()) {
+      // Keep the legacy panel element (and its state); drop anything else.
+      for (const c of Array.from(bodyEl.children)) if (c.id !== "settings-panel") c.remove();
+      await L().mount(bodyEl, legacyId);
+    } else {
+      bodyEl.innerHTML = ""; // Overview until Task 5 registers it
+    }
+    if (anchor && seq === st.seq) {
+      requestAnimationFrame(() => {
+        const a = document.getElementById(anchor);
+        if (a) a.scrollIntoView({ block: "start", behavior: "smooth" });
+      });
+    }
+  }
+
+  function show() {
+    build();
+    if (st.open) return;
+    st.open = true;
+    modalEl.hidden = false;
+    document.body.classList.add("settings-modal-open");
+    if (L() && L().onDialogToggle) L().onDialogToggle(true);
+  }
+
+  function open() {
+    show();
+    return go({ section: "overview" });
+  }
+
+  // openSection opens the dialog on the section for `id` — a new id or an old
+  // one from the flat menu ("agent", "mcp", "appearance", …) — and scrolls the
+  // element with id `anchor` into view once it is rendered.
+  function openSection(id, anchor) {
+    show();
+    return go(nav.resolveSection(id), anchor);
+  }
+
+  // Closing keeps every unsaved edit of the bridged editors (their state lives
+  // in settings.js), so reopening shows them; no confirmation.
+  function close() {
+    if (!st.open) return;
+    st.open = false;
+    modalEl.hidden = true;
+    document.body.classList.remove("settings-modal-open");
+    if (L() && L().onDialogToggle) L().onDialogToggle(false);
+  }
+
+  function isOpen() { return st.open; }
+
+  // registerSection installs the renderer of a rewritten section; it replaces
+  // the bridge for that id (re-rendering it when it is on screen).
+  function registerSection(id, def) {
+    sections.set(id, def);
+    if (st.open && st.route.section === id) go(st.route);
+  }
+
+  const NESTED_DIALOGS = ".ui-modal-overlay, .app-dialog-overlay, #user-cmd-modal-overlay:not([hidden]), #skill-name-modal-overlay:not([hidden]), #ctx-browser-overlay:not([hidden]), #restart-overlay:not([hidden])";
+
+  // Capture phase, registered at load, so it sees a nested dialog before that
+  // dialog's own Escape handler removes it.
+  function onKeydown(e) {
+    if (e.key !== "Escape" || !st.open) return;
+    const t = e.target;
+    const inOwner = !!(t && t.closest && (t.closest(".monaco-editor") || t.closest('[aria-expanded="true"]')));
+    const drawer = modalEl.querySelector(".settings-assistant-panel:not(.hidden)");
+    const action = nextEscapeAction({
+      nestedDialog: !!document.querySelector(NESTED_DIALOGS),
+      dropdownOpen: inOwner || !!document.querySelector(".sx-menu"),
+      drawerOpen: !!drawer,
+      searchText: searchEl.value,
+      inDetail: !!st.route.item,
+    });
+    if (action === "nested" || action === "dropdown") return;
+    e.preventDefault();
+    if (action === "drawer") {
+      e.stopPropagation();
+      const x = drawer.querySelector(".sa-box-close");
+      if (x) x.click();
+    } else if (action === "clearSearch") {
+      searchEl.value = "";
+      filterNav("");
+    } else if (action === "back") {
+      go({ section: st.route.section, legacy: st.route.legacy });
+    } else close();
+  }
+  document.addEventListener("keydown", onKeydown, true);
+
+  // Ctrl+, (Cmd+, on macOS) opens Settings from anywhere, like desktop apps.
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "," || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+    e.preventDefault();
+    open();
+  });
+
+  // settings.js (the legacy editors) loads after this file: prefsReady adopts
+  // its promise once it exists.
+  const prefsReady = new Promise((resolve) => {
+    const adopt = () => resolve(L() ? L().prefsReady : null);
+    if (L()) adopt();
+    else document.addEventListener("DOMContentLoaded", adopt, { once: true });
+  });
+
+  window.Settings = {
+    open, close, isOpen, openSection, prefsReady,
+    saveNotifications: (enabled) => (L() ? L().saveNotifications(enabled) : Promise.resolve()),
+    refreshSchedules: () => { if (L()) L().refreshSchedules(); },
+    refreshMcpAuth: () => { if (L()) L().refreshMcpAuth(); },
+    refreshEventSubs: () => (L() ? L().refreshEventSubs() : undefined),
+  };
+  OS.shell = { registerSection, go, route: () => Object.assign({}, st.route), nextEscapeAction };
+})();

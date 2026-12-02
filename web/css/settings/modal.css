@@ -26,6 +26,7 @@
   border-radius: 12px;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
   overflow: hidden;
+  position: relative; /* anchors the settings toast (settings/ui.js) */
 }
 
 .settings-modal-head {
@@ -134,8 +135,65 @@
 }
 .settings-nav-empty[hidden] { display: none; }
 
-/* The section panel fills the rest of the dialog. */
-.settings-modal-main > #settings-panel { flex: 1 1 auto; min-width: 0; }
+/* ─── Section page ──────────────────────────────────────────────────────
+   Title (+ the MCP | A2A style switch of a bridged section), then the body:
+   a rewritten section's page, or the legacy editor panel (#settings-panel). */
+.settings-modal-page {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.settings-page-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 24px 10px;
+}
+.settings-page-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+.settings-page-switch {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel);
+}
+.settings-page-switch[hidden] { display: none; }
+.settings-page-switch-btn {
+  padding: 3px 12px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.settings-page-switch-btn:hover { color: var(--text); }
+.settings-page-switch-btn.active {
+  background: var(--bg-raised);
+  color: var(--text-strong);
+}
+.settings-page-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+/* A bridged section: the legacy panel fills the body and scrolls itself. */
+.settings-page-body.is-bridged {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.settings-page-body > #settings-panel { flex: 1 1 auto; min-height: 0; }
 
 /* Phones: the dialog takes the whole screen and the nav becomes a horizontal
    scroller above the section (keep 820px in step with MOBILE_MQ in app.js). */
@@ -163,5 +221,5 @@
   .settings-nav-group { display: flex; gap: 2px; }
   .settings-nav-group-label { display: none; }
   .settings-nav-item { width: auto; white-space: nowrap; margin: 0; }
-  .settings-modal-main > #settings-panel { min-height: 0; }
+  .settings-page-head { padding: 10px 12px 6px; }
 }
