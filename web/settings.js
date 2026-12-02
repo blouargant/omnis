@@ -5460,14 +5460,14 @@ const BASE_PATH = window.BASE_PATH || "";
         <span class="settings-hint">${tr("set.mcp.importMergeHint")}</span>
       </div>
       <section class="form-section">
-        <h3>${escHtml(tr("set.hdr.inputs"))}</h3>
-        <p class="settings-hint">${tr("set.mcp.inputsHint")}</p>
-        <div id="mcp-inputs"></div>
-      </section>
-      <section class="form-section">
         <h3>${escHtml(tr("settings.title.mcp"))}</h3>
         <p class="settings-hint" id="mcp-apps-mode" hidden></p>
         <div id="mcp-list"></div>
+      </section>
+      <section class="form-section">
+        <h3>${escHtml(tr("set.hdr.inputs"))}</h3>
+        <p class="settings-hint">${tr("set.mcp.inputsHint")}</p>
+        <div id="mcp-inputs"></div>
       </section>
     `;
     host.querySelector("#mcp-import-btn").addEventListener("click", () => importMCPJSON(d));
