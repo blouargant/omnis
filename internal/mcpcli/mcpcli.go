@@ -67,6 +67,11 @@ func scopeLayer(scope string) (string, error) {
 
 // Add writes a new server, or replaces one with Force.
 func Add(o AddOptions) (Result, error) {
+	unlock, err := lockConfig()
+	if err != nil {
+		return Result{}, err
+	}
+	defer unlock()
 	layer, err := scopeLayer(o.Scope)
 	if err != nil {
 		return Result{}, err
@@ -206,6 +211,11 @@ func buildServer(o AddOptions) (map[string]any, error) {
 // project and user layers that defines it, or the user layer (tombstone)
 // when only a lower layer does.
 func Remove(name, scope string) (Result, error) {
+	unlock, err := lockConfig()
+	if err != nil {
+		return Result{}, err
+	}
+	defer unlock()
 	merged, err := loadMerged()
 	if err != nil {
 		return Result{}, err

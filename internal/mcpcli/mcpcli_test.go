@@ -2,6 +2,7 @@ package mcpcli
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -335,4 +336,28 @@ func listNamesSlice(t *testing.T) []Entry {
 		t.Fatal(err)
 	}
 	return es
+}
+
+// M3: concurrent adds must all land (each one is a read-modify-write).
+func TestConcurrentAddsAllLand(t *testing.T) {
+	setup(t)
+	const n = 12
+	errs := make(chan error, n)
+	for i := 0; i < n; i++ {
+		go func(i int) {
+			_, err := Add(AddOptions{Name: fmt.Sprintf("c%d", i), URL: "https://x"})
+			errs <- err
+		}(i)
+	}
+	for i := 0; i < n; i++ {
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := listNames(t)
+	for i := 0; i < n; i++ {
+		if _, ok := got[fmt.Sprintf("c%d", i)]; !ok {
+			t.Fatalf("c%d lost; listed %d servers", i, len(got))
+		}
+	}
 }
