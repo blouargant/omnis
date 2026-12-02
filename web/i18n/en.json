@@ -813,6 +813,8 @@
   "settings.nav.agent": "Agents & squads",
   "settings.nav.search": "Search settings",
   "settings.nav.empty": "No matching section",
+  "settings.search.placeholder": "Search settings",
+  "settings.search.empty": "No matching setting",
   "settings.nav.overview": "Overview",
   "settings.nav.preferences": "Preferences",
   "settings.nav.connectors": "Connectors",

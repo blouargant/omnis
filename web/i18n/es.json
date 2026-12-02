@@ -813,6 +813,8 @@
   "settings.nav.agent": "Agentes y squads",
   "settings.nav.search": "Buscar ajustes",
   "settings.nav.empty": "Ninguna sección coincide",
+  "settings.search.placeholder": "Buscar en los ajustes",
+  "settings.search.empty": "Ningún ajuste coincide",
   "settings.nav.overview": "Resumen",
   "settings.nav.preferences": "Preferencias",
   "settings.nav.connectors": "Conectores",

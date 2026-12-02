@@ -813,6 +813,8 @@
   "settings.nav.agent": "Agents & squads",
   "settings.nav.search": "Rechercher un paramètre",
   "settings.nav.empty": "Aucune section correspondante",
+  "settings.search.placeholder": "Rechercher dans les réglages",
+  "settings.search.empty": "Aucun réglage correspondant",
   "settings.nav.overview": "Vue d'ensemble",
   "settings.nav.preferences": "Préférences",
   "settings.nav.connectors": "Connecteurs",

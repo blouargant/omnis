@@ -190,3 +190,23 @@ button.sx-crumb:hover { color: var(--text); text-decoration: underline; }
   .sx-row { gap: 10px; }
   .sx-action { padding: 6px 10px; }
 }
+
+/* ─── Global search results (in the nav, under the input) ─────────────── */
+.settings-nav-list[hidden] { display: none; }
+.settings-nav-results { display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
+.settings-nav-results[hidden] { display: none; }
+.settings-nav-result {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 1px;
+  padding: 6px 10px; border: 1px solid transparent; border-radius: var(--radius-sm);
+  background: transparent; color: var(--text); font: inherit; font-size: 13px;
+  text-align: left; cursor: pointer;
+}
+.settings-nav-result.is-active { background: var(--accent-bg-soft); border-color: var(--accent-border-soft); }
+.settings-nav-result-path { font-size: 11px; color: var(--text-muted); }
+
+/* Highlight of the element a search result lands on. */
+.sx-flash { animation: sx-flash 1.2s ease-out; border-radius: var(--radius-sm); }
+@keyframes sx-flash {
+  0%, 60% { background: var(--accent-bg-soft); box-shadow: 0 0 0 2px var(--accent); }
+  100% { background: transparent; box-shadow: 0 0 0 2px transparent; }
+}

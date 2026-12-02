@@ -54,7 +54,8 @@
   const sections = new Map(); // id → {render, title, search?}
   const lastLegacy = {};      // section → legacy id last shown in its switch
   const st = { open: false, route: { section: "overview", item: null, legacy: null }, seq: 0 };
-  let modalEl, navListEl, searchEl, emptyEl, titleEl, switchEl, bodyEl;
+  let modalEl, navListEl, searchEl, emptyEl, resultsEl, titleEl, switchEl, bodyEl;
+  let hits = [], hitIdx = 0;
 
   function el(tag, cls, text) {
     const e = document.createElement(tag);
@@ -85,6 +86,7 @@
           <nav class="settings-modal-nav">
             <label class="settings-nav-search">${SEARCH_ICON}<input id="settings-nav-search" type="search" autocomplete="off" /></label>
             <div class="settings-nav-list"></div>
+            <div class="settings-nav-results" role="listbox" hidden></div>
             <div class="settings-nav-empty" hidden></div>
           </nav>
           <section class="settings-modal-page">
@@ -103,12 +105,14 @@
     closeBtn.addEventListener("click", close);
     modalEl.querySelector(".settings-modal-nav").setAttribute("aria-label", T("settings.label"));
     searchEl = modalEl.querySelector("#settings-nav-search");
-    searchEl.placeholder = T("settings.nav.search");
-    searchEl.setAttribute("aria-label", T("settings.nav.search"));
-    searchEl.addEventListener("input", () => filterNav(searchEl.value));
+    searchEl.placeholder = T("settings.search.placeholder");
+    searchEl.setAttribute("aria-label", T("settings.search.placeholder"));
+    searchEl.addEventListener("input", () => updateSearch());
+    searchEl.addEventListener("keydown", onSearchKey);
+    resultsEl = modalEl.querySelector(".settings-nav-results");
     navListEl = modalEl.querySelector(".settings-nav-list");
     emptyEl = modalEl.querySelector(".settings-nav-empty");
-    emptyEl.textContent = T("settings.nav.empty");
+    emptyEl.textContent = T("settings.search.empty");
     titleEl = modalEl.querySelector(".settings-page-title");
     switchEl = modalEl.querySelector(".settings-page-switch");
     bodyEl = modalEl.querySelector(".settings-page-body");
@@ -132,22 +136,87 @@
     document.body.appendChild(modalEl);
   }
 
-  // filterNav keeps the menu entries whose label (or id) contains the query and
-  // hides groups left empty (Task 4 turns this box into a settings search).
-  function filterNav(query) {
-    const q = String(query || "").trim().toLowerCase();
-    let any = false;
-    for (const group of navListEl.querySelectorAll(".settings-nav-group")) {
-      let visible = 0;
-      for (const b of group.querySelectorAll(".settings-nav-item")) {
-        const hit = !q || b.textContent.toLowerCase().includes(q) || b.dataset.section.includes(q);
-        b.hidden = !hit;
-        if (hit) visible++;
+  // Every menu item is a result, plus whatever each registered section lists
+  // through its search().
+  function allEntries() {
+    const out = [];
+    for (const g of nav.NAV_GROUPS) {
+      const groupLabel = g.key === "overview" ? null : T("settings.navGroup." + g.key);
+      for (const it of g.items) {
+        out.push({ label: navLabel(it.id), path: groupLabel ? [groupLabel] : [], route: { section: it.id } });
       }
-      group.hidden = visible === 0;
-      if (visible) any = true;
     }
-    emptyEl.hidden = any;
+    for (const [id, def] of sections) {
+      if (typeof def.search !== "function") continue;
+      try {
+        for (const e of def.search() || []) {
+          out.push({ ...e, path: [navLabel(id)].concat(e.path || []), route: Object.assign({ section: id }, e.route) });
+        }
+      } catch (err) { console.error("settings search:", id, err); }
+    }
+    return out;
+  }
+
+  // updateSearch shows the ranked results under the input while the query is
+  // not empty, and the menu otherwise.
+  function updateSearch() {
+    const q = searchEl.value.trim();
+    hits = q ? OS.search.searchEntries(allEntries(), q) : [];
+    hitIdx = 0;
+    navListEl.hidden = !!q;
+    resultsEl.hidden = !q || !hits.length;
+    emptyEl.hidden = !q || hits.length > 0;
+    resultsEl.innerHTML = "";
+    hits.forEach((h, i) => {
+      const b = el("button", "settings-nav-result");
+      b.type = "button";
+      b.setAttribute("role", "option");
+      b.appendChild(el("span", "settings-nav-result-label", h.label));
+      if (h.path && h.path.length) b.appendChild(el("span", "settings-nav-result-path", h.path.join(" › ")));
+      b.addEventListener("click", () => pick(h));
+      b.addEventListener("mousemove", () => { if (hitIdx !== i) { hitIdx = i; markHit(false); } });
+      resultsEl.appendChild(b);
+    });
+    markHit(false);
+  }
+
+  function markHit(scroll) {
+    Array.from(resultsEl.children).forEach((b, i) => {
+      b.classList.toggle("is-active", i === hitIdx);
+      b.setAttribute("aria-selected", i === hitIdx ? "true" : "false");
+      if (scroll && i === hitIdx) b.scrollIntoView({ block: "nearest" });
+    });
+  }
+
+  function clearSearch() {
+    searchEl.value = "";
+    updateSearch();
+  }
+
+  function onSearchKey(e) {
+    if (!hits.length) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      hitIdx = (hitIdx + (e.key === "ArrowDown" ? 1 : hits.length - 1)) % hits.length;
+      markHit(true);
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      pick(hits[hitIdx]);
+    }
+  }
+
+  // pick routes to a result, clears the search, then flashes its anchor.
+  async function pick(hit) {
+    const { anchor } = hit.route;
+    clearSearch();
+    await go(hit.route, anchor);
+    if (!anchor) return;
+    setTimeout(() => {
+      const a = document.getElementById(anchor);
+      if (!a) return;
+      a.classList.add("sx-flash");
+      setTimeout(() => a.classList.remove("sx-flash"), 1200);
+    }, 350);
   }
 
   function syncNav() {
@@ -283,8 +352,7 @@
       const x = drawer.querySelector(".sa-box-close");
       if (x) x.click();
     } else if (action === "clearSearch") {
-      searchEl.value = "";
-      filterNav("");
+      clearSearch();
     } else if (action === "back") {
       go({ section: st.route.section, legacy: st.route.legacy });
     } else close();
