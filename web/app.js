@@ -10388,6 +10388,9 @@ async function activateTab(panel, key) {
     mountInPanel(panel, null);
     clearPinnedPrompt(panel);
     restoreComposerDraft(panel, key);
+    // The composer stays visible on a draft: drop the previous tab's
+    // suggestion from its placeholder (a draft has no session, so none).
+    applyComposerPlaceholder(panel);
     setFocusedPanel(panel.id);
     renderPaneTabs(panel);
     showPanePicker(panel);
@@ -10684,6 +10687,7 @@ async function newChat(panel, squadOverride, dirOverride, collectionOverride) {
     mountInPanel(panel, newId);
     applySessionUI(newId);
     restoreComposerDraft(panel, newId); // fresh session → empty composer
+    applyComposerPlaceholder(panel); // no suggestion carried over from the previous tab
     subscribeSessionEvents(newId);
     saveLayout();
     refreshGroups([collection]);
