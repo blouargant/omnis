@@ -129,6 +129,33 @@ func WriteSection(name string, data any) (writePath, layer string, err error) {
 	return writePath, layer, nil
 }
 
+// WriteSectionToLayer is WriteSection with the target layer chosen by the
+// caller ("user" = $OMNIS_HOME, "local" = the project's .agents/) instead of
+// the layer-aware routing of WritePath. `data` is the full desired effective
+// section; only its delta against the layers below the target is written.
+// The system layer is never written.
+func WriteSectionToLayer(name string, data map[string]any, layer string) (string, error) {
+	filename, ok := FileNameForSection(name)
+	if !ok {
+		return "", fmt.Errorf("unknown config section %q", name)
+	}
+	if layer != "user" && layer != "local" {
+		return "", fmt.Errorf("cannot write the %q layer (use user or local)", layer)
+	}
+	target := filepath.Join(paths.WriteDirForLayer(layer), filename)
+	out, err := OverlayBytes(filename, data, target)
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		return "", err
+	}
+	if err := AtomicWriteFile(target, out); err != nil {
+		return "", err
+	}
+	return target, nil
+}
+
 // AtomicWriteFile writes data to path via a sibling temp file and renames it
 // into place. The temp file is removed on any failure. The destination's
 // existing file mode is preserved when present; otherwise 0o644 is used. The
