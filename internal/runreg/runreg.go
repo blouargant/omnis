@@ -24,6 +24,7 @@ import (
 type Info struct {
 	PID      int       `json:"pid"`
 	Exe      string    `json:"exe"` // the server's executable; a pid now running another program is not signalled
+	Cwd      string    `json:"cwd"` // the server's working directory: it reads that directory's .agents
 	Addr     string    `json:"addr"`
 	BasePath string    `json:"base_path"`
 	Started  time.Time `json:"started"`
@@ -100,6 +101,12 @@ func Live(home string) ([]Info, error) {
 // SignalReload sends the reload signal to every live server and returns how
 // many were signalled.
 func SignalReload(home string) (int, error) {
+	return SignalReloadIf(home, nil)
+}
+
+// SignalReloadIf is SignalReload limited to the live servers keep accepts
+// (all of them when keep is nil).
+func SignalReloadIf(home string, keep func(Info) bool) (int, error) {
 	if !supported {
 		return 0, ErrUnsupported
 	}
@@ -110,6 +117,9 @@ func SignalReload(home string) (int, error) {
 	n := 0
 	var firstErr error
 	for _, info := range live {
+		if keep != nil && !keep(info) {
+			continue
+		}
 		if err := sendReload(info.PID); err != nil {
 			if firstErr == nil {
 				firstErr = err

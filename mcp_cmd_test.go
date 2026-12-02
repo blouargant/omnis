@@ -3,6 +3,8 @@ package main
 import (
 	"strings"
 	"testing"
+
+	"github.com/blouargant/omnis/internal/runreg"
 )
 
 func TestParseAddArgsClaudeExample(t *testing.T) {
@@ -72,5 +74,15 @@ func TestParseAddArgsOAuthAndFlags(t *testing.T) {
 func TestParseAddArgsTooManyPositionals(t *testing.T) {
 	if _, err := parseAddArgs([]string{"n", "https://x", "extra"}); err == nil {
 		t.Fatal("expected an error")
+	}
+}
+
+func TestReloadFilterProjectScopeOnly(t *testing.T) {
+	if reloadFilter("user", "/a") != nil {
+		t.Fatal("a user-scope change reloads every server")
+	}
+	f := reloadFilter("local", "/a")
+	if f == nil || !f(runreg.Info{Cwd: "/a"}) || f(runreg.Info{Cwd: "/b"}) || f(runreg.Info{}) {
+		t.Fatal("a project change must reload only servers started in that directory")
 	}
 }

@@ -9,9 +9,9 @@ package mcpcli
 
 import (
 	"encoding/json"
-	"net/url"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"regexp"
 	"sort"

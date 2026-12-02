@@ -124,3 +124,29 @@ func TestLiveIgnoresPIDMismatch(t *testing.T) {
 		t.Fatal("mismatched run file not removed")
 	}
 }
+
+// M4: a change to one project's .agents reloads only the servers started in
+// that directory.
+func TestSignalReloadIfFiltersByCwd(t *testing.T) {
+	home := t.TempDir()
+	ch := make(chan os.Signal, 1)
+	signal.Notify(ch, syscall.SIGHUP)
+	defer signal.Stop(ch)
+	if _, err := Register(home, Info{PID: os.Getpid(), Exe: self(t), Cwd: "/elsewhere"}); err != nil {
+		t.Fatal(err)
+	}
+	n, err := SignalReloadIf(home, func(i Info) bool { return i.Cwd == "/this/project" })
+	if err != nil || n != 0 {
+		t.Fatalf("SignalReloadIf = %d, %v", n, err)
+	}
+	select {
+	case <-ch:
+		t.Fatal("a server of another directory was signalled")
+	case <-time.After(200 * time.Millisecond):
+	}
+	n, err = SignalReloadIf(home, func(i Info) bool { return i.Cwd == "/elsewhere" })
+	if err != nil || n != 1 {
+		t.Fatalf("SignalReloadIf = %d, %v", n, err)
+	}
+	<-ch
+}
