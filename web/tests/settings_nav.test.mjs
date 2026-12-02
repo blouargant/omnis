@@ -1,0 +1,39 @@
+// The Settings navigation model: the section list in menu order, and the
+// mapping from legacy section ids (the old flat menu) to the new sections.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const { sectionIds, resolveSection, NAV_GROUPS } = require("../settings/nav.js");
+
+test("sections are listed in menu order", () => {
+  assert.deepEqual(sectionIds(), [
+    "overview", "preferences", "connectors", "agents", "skills", "automations",
+    "models", "permissions", "hooks", "registries", "documentation",
+  ]);
+});
+
+test("nav groups keep their grouping", () => {
+  assert.deepEqual(NAV_GROUPS.map((g) => g.key), ["overview", "you", "use", "admin", "help"]);
+  assert.deepEqual(NAV_GROUPS[2].items.map((i) => i.id), ["connectors", "agents", "skills", "automations"]);
+});
+
+test("a legacy id with no new home maps to the section that absorbed it", () => {
+  assert.deepEqual(resolveSection("appearance"), { section: "preferences", legacy: null });
+});
+
+test("legacy ids keep their old name as legacy", () => {
+  assert.deepEqual(resolveSection("agent"), { section: "agents", legacy: "agent" });
+  assert.deepEqual(resolveSection("a2a"), { section: "connectors", legacy: "a2a" });
+  assert.deepEqual(resolveSection("user-commands"), { section: "skills", legacy: "user-commands" });
+});
+
+test("a new id maps to itself, with its first legacy id", () => {
+  assert.deepEqual(resolveSection("connectors"), { section: "connectors", legacy: "mcp" });
+  assert.deepEqual(resolveSection("overview"), { section: "overview", legacy: null });
+});
+
+test("an unknown id falls back to overview", () => {
+  assert.deepEqual(resolveSection("nope"), { section: "overview", legacy: null });
+});
