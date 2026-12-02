@@ -206,8 +206,7 @@
   async function pick(hit) {
     const { anchor } = hit.route;
     clearSearch();
-    const seq = st.seq + 1;
-    await go(hit.route, anchor);
+    const seq = await go(hit.route, anchor);
     if (!anchor) return;
     const deadline = Date.now() + 2000;
     const tryFlash = () => {
@@ -250,7 +249,8 @@
   }
 
   // go shows a route: {section, item?, legacy?}. A section without legacy id
-  // reopens the one last picked in its switch, else its first.
+  // reopens the one last picked in its switch, else its first. It resolves to
+  // the route's sequence number (st.seq moves on when another route starts).
   async function go(route, anchor) {
     build();
     const section = route.section;
@@ -283,13 +283,14 @@
       bodyEl.innerHTML = ""; // Overview until Task 5 registers it
     }
     // A newer go() started while this one awaited: it owns the page now.
-    if (seq !== st.seq) return;
+    if (seq !== st.seq) return seq;
     if (anchor) {
       requestAnimationFrame(() => {
         const a = document.getElementById(anchor);
         if (a) a.scrollIntoView({ block: "start", behavior: "smooth" });
       });
     }
+    return seq;
   }
 
   function show() {

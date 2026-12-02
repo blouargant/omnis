@@ -159,13 +159,23 @@
 
   const state = () => [P.getActiveTheme(), P.promptSuggestionsEnabled(), P.notificationsEnabled()].join("|");
 
-  // render paints from the local caches at once, then pulls the server copy
-  // (a change made in another browser) and repaints only if it differs.
-  async function render(host) {
+  // render paints from the local caches and returns; the server copy (a change
+  // made in another browser) is pulled in the background and the page
+  // repainted only if it differs, keeping a search pick's highlight.
+  function render(host) {
     paint(host);
     const before = state();
-    await P.syncThemeFromServer();
-    if (host.isConnected && state() !== before) paint(host);
+    P.syncThemeFromServer().then(() => {
+      if (!host.isConnected || state() === before) return;
+      const flashed = Array.from(host.querySelectorAll(".sx-flash[id]")).map((e) => e.id);
+      paint(host);
+      for (const id of flashed) {
+        const a = document.getElementById(id);
+        if (!a) continue;
+        a.classList.add("sx-flash");
+        setTimeout(() => a.classList.remove("sx-flash"), 1200);
+      }
+    });
   }
 
   function search() {
