@@ -210,3 +210,15 @@ button.sx-crumb:hover { color: var(--text); text-decoration: underline; }
   0%, 60% { background: var(--accent-bg-soft); box-shadow: 0 0 0 2px var(--accent); }
   100% { background: transparent; box-shadow: 0 0 0 2px transparent; }
 }
+
+/* ─── Overview page ───────────────────────────────────────────────────── */
+.sx-overview { display: flex; flex-direction: column; gap: 20px; }
+.sx-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.sx-tile-card {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
+  padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-md);
+  background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer;
+}
+.sx-tile-card:hover { background: var(--accent-bg-soft); border-color: var(--accent-border-soft); }
+.sx-tile-title { font-weight: 600; font-size: 14px; }
+.sx-tile-line { font-size: 12px; color: var(--text-muted); }

@@ -11149,6 +11149,7 @@ const BASE_PATH = window.BASE_PATH || "";
   window.SettingsLegacy = {
     mount, hasUnsaved: hasAnyUnsaved, onDialogToggle,
     refreshSchedules, refreshMcpAuth, refreshEventSubs, prefsReady, saveNotifications,
+    restart: () => doRestart(),
   };
 
   document.addEventListener("DOMContentLoaded", () => {
