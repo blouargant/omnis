@@ -1265,6 +1265,7 @@
   "set.list.filter": "Filtrer…",
   "set.list.more": "Plus",
   "set.toast.undo": "Annuler",
+  "set.overview.updateAvailable": "Une version plus récente ({version}) est disponible : {url}",
   "set.overview.loading": "Chargement…",
   "set.overview.att.oauth": "Se connecter à {server}",
   "set.overview.att.provider": "Le fournisseur {provider} est injoignable",

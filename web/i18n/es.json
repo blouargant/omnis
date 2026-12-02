@@ -1265,6 +1265,7 @@
   "set.list.filter": "Filtrar…",
   "set.list.more": "Más",
   "set.toast.undo": "Deshacer",
+  "set.overview.updateAvailable": "Hay una versión más reciente ({version}) disponible: {url}",
   "set.overview.loading": "Cargando…",
   "set.overview.att.oauth": "Iniciar sesión en {server}",
   "set.overview.att.provider": "El proveedor {provider} no es accesible",

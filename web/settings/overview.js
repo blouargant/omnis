@@ -51,6 +51,8 @@
         detail: src.update.current ? T("set.overview.att.updateFrom", { version: src.update.current }, "Installed: {version}") : "",
         actionLabel: T("set.overview.act.update", null, "Update"),
         action: "update",
+        latest: src.update.latest || "",
+        releaseUrl: src.update.release_url || "",
       });
     }
     for (const s of asArr(src.eventSubs && src.eventSubs.subscriptions)) {
@@ -196,22 +198,48 @@
     if (it.action === "signIn") {
       if (typeof window.mcpOAuthConnect === "function") await window.mcpOAuthConnect(it.server);
     } else if (it.action === "update") {
-      if (typeof openUpdateDialog === "function") openUpdateDialog();
+      await openUpdate(it);
     } else if (it.action === "restart") {
       if (L && L.restart) await L.restart();
     } else if (it.action === "retrySub") {
       try {
-        await apiFetch("/api/event-subscriptions/" + encodeURIComponent(it.id), {
+        const r = await apiFetch("/api/event-subscriptions/" + encodeURIComponent(it.id), {
           method: "PATCH", body: JSON.stringify({ paused: false }),
         });
-      } catch (_) { /* the list shows the state on next load */ }
-      rerender();
+        if (!r.ok) {
+          const j = await r.json().catch(() => ({}));
+          OS.ui.toast(j.error || "HTTP " + r.status);
+          return;
+        }
+      } catch (e) {
+        OS.ui.toast(String((e && e.message) || e));
+        return;
+      }
+      // The retry polls once; give the new status a moment to show.
+      setTimeout(rerender, 1500);
     } else if (it.route) go(it.route);
+  }
+
+  // openUpdateDialog (app.js) is silent without its own update status, so make
+  // sure it has one; if the dialog still cannot open, say where the release is.
+  async function openUpdate(it) {
+    if (typeof checkForUpdate === "function") { try { await checkForUpdate(); } catch (_) { /* ignore */ } }
+    const before = document.querySelectorAll(".ui-modal-overlay").length;
+    if (typeof openUpdateDialog === "function") openUpdateDialog();
+    if (document.querySelectorAll(".ui-modal-overlay").length > before) return;
+    OS.ui.toast(T("set.overview.updateAvailable", { version: it.latest, url: it.releaseUrl },
+      "A newer version ({version}) is available: {url}"), { timeoutMs: 12000 });
+  }
+
+  let current = null; // {host}: the page on screen, for refresh()
+  function refresh() {
+    if (current && current.host.isConnected) render(current.host);
   }
 
   const WARN_ICON = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>`;
 
   async function render(host) {
+    current = { host };
     host.innerHTML = "";
     host.appendChild(el("div", "sx-meta", T("set.overview.loading", null, "Loading…")));
     const res = await fetchAll();
@@ -250,6 +278,7 @@
     host.appendChild(page);
   }
 
+  OS.overview = { refresh };
   if (OS.shell) {
     OS.shell.registerSection("overview", { render, title: () => T("settings.nav.overview", null, "Overview") });
   }

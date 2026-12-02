@@ -378,7 +378,10 @@
     open, close, isOpen, openSection, prefsReady,
     saveNotifications: (enabled) => (L() ? L().saveNotifications(enabled) : Promise.resolve()),
     refreshSchedules: () => { if (L()) L().refreshSchedules(); },
-    refreshMcpAuth: () => { if (L()) L().refreshMcpAuth(); },
+    refreshMcpAuth: () => {
+      if (L()) L().refreshMcpAuth();
+      if (st.open && st.route.section === "overview" && OS.overview) OS.overview.refresh();
+    },
     refreshEventSubs: () => (L() ? L().refreshEventSubs() : undefined),
   };
   OS.shell = { registerSection, go, route: () => Object.assign({}, st.route), nextEscapeAction };
