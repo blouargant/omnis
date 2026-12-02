@@ -25,6 +25,37 @@ Each `env` value is **resolved as an environment-variable name first**: if the
 named env var exists and is non-empty, its value is used; otherwise the literal
 string is passed through. This lets you keep secrets out of the config file.
 
+## From the terminal (`omnis mcp`)
+
+`omnis mcp` adds and removes servers with Claude Code's `claude mcp` syntax:
+
+```bash
+omnis mcp add --transport http --auth oauth iaparc https://test.iaparc.atoutlinux.net/mcp
+omnis mcp add -e API_KEY=MY_KEY_VAR files -- npx -y @modelcontextprotocol/server-filesystem /data
+omnis mcp list
+omnis mcp get iaparc
+omnis mcp remove iaparc
+```
+
+| Flag of `add` | Meaning |
+|---|---|
+| `--scope user\|project` | `user` (default) writes `~/.omnis/mcp_config.json`; `project` writes `./.agents/mcp_config.json` |
+| `--transport stdio\|http\|sse` | `sse` is stored as `http`. Default: `http` with a URL, `stdio` with a command after `--` |
+| `-e, --env KEY=value` | environment of a stdio server (repeatable) |
+| `-H, --header "Name: value"` | header of an http server (repeatable) |
+| `--auth oauth` | per-user OAuth sign-in (with `--client-id`, `--client-secret`, `--oauth-scope`) |
+| `--read-only` | the server's tools change nothing (it may be mounted on read-only agents) |
+| `--deferred true\|false` | load its tools on demand, or always declare them |
+| `--force` | replace a server of the same name in that scope |
+
+Flags may come before or after the name. Only the difference from the shipped
+config is written, and the change can be undone with `/rollback`. `remove`
+without `--scope` removes the server where it is defined; a server shipped in
+`/etc/omnis` is hidden by a `servers_removed` entry in `~/.omnis`.
+
+Every `omnis-server` running on the same `~/.omnis` reloads its config at once
+(the command says how many). On Windows, use **Reload** in Settings.
+
 ## Inputs and `ASK_USER`
 
 For interactive secrets — values you would rather type once per session than
