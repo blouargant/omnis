@@ -1482,11 +1482,6 @@ const BASE_PATH = window.BASE_PATH || "";
             <button type="button" data-subtab="${t.id}" class="${sub === t.id ? "active" : ""}">${escHtml(t.label)}</button>
           `).join("")}
         </div>
-        ${(state.parsed[id].warnings || []).length ? `
-          <div class="settings-config-warnings" role="status">
-            <strong>${escHtml(tr("set.agent.configWarnings"))}</strong>
-            <ul>${state.parsed[id].warnings.map(w => `<li>${escHtml(w)}</li>`).join("")}</ul>
-          </div>` : ""}
         <div class="settings-subtab-body"></div>
       </div>
     `;
