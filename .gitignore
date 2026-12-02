@@ -60,3 +60,4 @@ yoke
 
 # packaging/k8s/iaparc-test/build.sh staging dir (iapcli binary + skills)
 .build/
+.superpowers/
