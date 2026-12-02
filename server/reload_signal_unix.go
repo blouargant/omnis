@@ -10,17 +10,20 @@ import (
 	"syscall"
 )
 
-// watchReloadSignal reloads the config on every SIGHUP until ctx ends. It is
-// how `omnis mcp add/remove` reaches a running server (internal/runreg). A
-// failed reload is logged and the watcher keeps going. ready (optional) is
-// closed once the signal is being caught.
-func watchReloadSignal(ctx context.Context, reload func(context.Context) error, ready chan<- struct{}) {
+// catchReloadSignal starts catching SIGHUP and queues it (at most one
+// pending). Call it first thing at boot: SIGHUP's default action terminates
+// the process, and `omnis mcp add/remove` (internal/runreg) may signal a
+// server that is still booting — a restart re-execs with the same pid while
+// its run file is still in place.
+func catchReloadSignal() <-chan os.Signal {
 	ch := make(chan os.Signal, 1)
 	signal.Notify(ch, syscall.SIGHUP)
-	defer signal.Stop(ch)
-	if ready != nil {
-		close(ready)
-	}
+	return ch
+}
+
+// serveReloadSignal reloads the config for every SIGHUP received on ch until
+// ctx ends. A failed reload is logged and the loop keeps going.
+func serveReloadSignal(ctx context.Context, ch <-chan os.Signal, reload func(context.Context) error) {
 	for {
 		select {
 		case <-ctx.Done():

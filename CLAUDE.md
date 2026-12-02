@@ -2026,12 +2026,19 @@ else writes a `servers_removed` tombstone in the user layer. Design:
 
 **Reload of running servers** — every `omnis-server` (foreground or `start`)
 writes `$OMNIS_HOME/run/omnis-server-<pid>.json` at boot ([internal/runreg/](internal/runreg/),
-removed on clean exit) and reloads on **SIGHUP** (`watchReloadSignal`,
+removed on clean exit) and reloads on **SIGHUP** (`catchReloadSignal` + `serveReloadSignal`,
 [server/reload_signal_unix.go](server/reload_signal_unix.go): same
 `manager.Reload` as `POST /api/config/reload`, failure logged, never exits). The
 CLI signals each live one and prints `reloaded N running server(s)` / `no running
-server: changes apply at next start`. **GOTCHAs:** the watcher must catch SIGHUP
-*before* the run file exists (SIGHUP's default action terminates the process), and
+server: changes apply at next start`. **GOTCHAs:** SIGHUP is caught on the first
+line of `run()` and queued until the manager exists — SIGHUP's default action
+terminates the process, and a restart re-execs with the same pid while its run
+file is still in place; a delta written to a layer starts from
+`configedit.LoadSectionUpToLayer` (that layer and below), never the full merge,
+or a user-scope write copies the project's servers into `$OMNIS_HOME`;
+`WriteSectionToLayer` refuses a layer outside `OMNIS_CONFIG_DIRS`; `remove
+--scope X` of a server X does not define is refused, and a user-scope `add` of a
+name the project tombstones is refused (it would stay hidden); and
 a run file records the executable so a pid reused by another program is pruned,
 never signalled (`runsExe`: Linux `/proc/<pid>/exe`, " (deleted)" after an upgrade
 accepted; elsewhere `ps -o comm=`). Windows: no run file, no signal, the CLI says

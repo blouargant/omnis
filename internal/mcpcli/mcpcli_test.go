@@ -223,3 +223,71 @@ func TestGetRedacts(t *testing.T) {
 		t.Fatalf("oauth = %v", o)
 	}
 }
+
+// C1: a user-scope write must not copy project-layer content into $OMNIS_HOME.
+func TestUserWriteDoesNotLeakProjectLayer(t *testing.T) {
+	_, home, _ := setup(t)
+	if _, err := Add(AddOptions{Name: "p1", URL: "https://p", Scope: "project"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Add(AddOptions{Name: "u1", URL: "https://u"}); err != nil {
+		t.Fatal(err)
+	}
+	us := servers(t, filepath.Join(home, "mcp_config.json"))
+	if _, ok := us["p1"]; ok {
+		t.Fatalf("project server leaked into the user layer: %v", us)
+	}
+	if _, err := Remove("u1", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := servers(t, filepath.Join(home, "mcp_config.json"))["p1"]; ok {
+		t.Fatal("project server leaked into the user layer on remove")
+	}
+	if _, ok := listNames(t)["p1"]; !ok {
+		t.Fatal("project server should still be listed")
+	}
+}
+
+// I1: removing from a scope that does not define the server is refused.
+func TestRemoveFromScopeThatDoesNotDefineIt(t *testing.T) {
+	setup(t)
+	if _, err := Add(AddOptions{Name: "p1", URL: "https://p", Scope: "project"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Remove("p1", "user"); err == nil {
+		t.Fatal("expected an error: p1 is defined in the project scope")
+	}
+}
+
+// I2: adding to the user scope a name the project layer removes is refused.
+func TestAddHiddenByProjectTombstone(t *testing.T) {
+	sys, _, _ := setup(t)
+	writeSystem(t, sys)
+	if _, err := Remove("a", "project"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Add(AddOptions{Name: "a", URL: "https://other"}); err == nil {
+		t.Fatal("expected an error: a project servers_removed entry hides it")
+	}
+	if _, err := Add(AddOptions{Name: "a", URL: "https://other", Scope: "project"}); err != nil {
+		t.Fatal(err)
+	}
+	if listNames(t)["a"].Target != "https://other" {
+		t.Fatal("project re-add should be visible")
+	}
+}
+
+// A user-scope add of a name the project defines is shadowed: say so.
+func TestAddShadowedByProjectWarns(t *testing.T) {
+	setup(t)
+	if _, err := Add(AddOptions{Name: "p1", URL: "https://p", Scope: "project"}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := Add(AddOptions{Name: "p1", URL: "https://u"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Warning == "" {
+		t.Fatal("expected a warning: the project scope overrides the user one")
+	}
+}

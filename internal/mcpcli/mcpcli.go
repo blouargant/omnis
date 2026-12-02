@@ -45,7 +45,9 @@ type AddOptions struct {
 }
 
 // Result says where a change was written. Layer is "user" or "local".
-type Result struct{ Path, Layer string }
+// Warning, when set, explains why the change does not show in the merged
+// view (a higher layer defines the same server).
+type Result struct{ Path, Layer, Warning string }
 
 // Entry is one row of List. Target is the URL, or the command and its
 // arguments; Layer is the highest layer that defines the server.
@@ -79,16 +81,29 @@ func Add(o AddOptions) (Result, error) {
 	if defined[layer] && !o.Force {
 		return Result{}, fmt.Errorf("MCP server %q already exists in the %s scope (use --force to replace it)", o.Name, scopeName(layer))
 	}
-	merged, err := loadMerged()
+	var warning string
+	if layer == "user" {
+		removed, err := removedInLayer("local", o.Name)
+		if err != nil {
+			return Result{}, err
+		}
+		if removed {
+			return Result{}, fmt.Errorf("MCP server %q is removed by this project's .agents/mcp_config.json (servers_removed): add it with --scope project", o.Name)
+		}
+		if defined["local"] {
+			warning = fmt.Sprintf("this project's .agents/mcp_config.json also defines %q and takes precedence here", o.Name)
+		}
+	}
+	view, err := configedit.LoadSectionUpToLayer(filename, layer)
 	if err != nil {
 		return Result{}, err
 	}
-	serversOf(merged)[o.Name] = srv
-	p, err := configedit.WriteSectionToLayer(section, merged, layer)
+	serversOf(view)[o.Name] = srv
+	p, err := configedit.WriteSectionToLayer(section, view, layer)
 	if err != nil {
 		return Result{}, err
 	}
-	return Result{Path: p, Layer: layer}, nil
+	return Result{Path: p, Layer: layer, Warning: warning}, nil
 }
 
 func buildServer(o AddOptions) (map[string]any, error) {
@@ -213,8 +228,18 @@ func Remove(name, scope string) (Result, error) {
 			layer = "local"
 		}
 	}
-	delete(srvs, name)
-	p, err := configedit.WriteSectionToLayer(section, merged, layer)
+	// Write from the view of the target layer only: the full merge would copy
+	// the layers above it into the file.
+	view, err := configedit.LoadSectionUpToLayer(filename, layer)
+	if err != nil {
+		return Result{}, err
+	}
+	vs := serversOf(view)
+	if _, ok := vs[name]; !ok {
+		return Result{}, fmt.Errorf("MCP server %q is not defined in the %s scope (it comes from the %s scope)", name, scopeName(layer), highestOf(name))
+	}
+	delete(vs, name)
+	p, err := configedit.WriteSectionToLayer(section, view, layer)
 	if err != nil {
 		return Result{}, err
 	}
@@ -344,6 +369,7 @@ func serversOf(m map[string]any) map[string]any {
 type layerFile struct {
 	layer   string
 	servers map[string]any
+	removed []any // servers_removed
 }
 
 // layerFiles parses each existing mcp_config.json of the search chain,
@@ -362,7 +388,8 @@ func layerFiles() ([]layerFile, error) {
 			}
 		}
 		s, _ := m["servers"].(map[string]any)
-		out = append(out, layerFile{layer: paths.Layer(p), servers: s})
+		r, _ := m["servers_removed"].([]any)
+		out = append(out, layerFile{layer: paths.Layer(p), servers: s, removed: r})
 	}
 	return out, nil
 }
@@ -392,4 +419,32 @@ func highest(files []layerFile, name string) string {
 		}
 	}
 	return scopeName(l)
+}
+
+// removedInLayer reports whether that layer's file tombstones the server.
+func removedInLayer(layer, name string) (bool, error) {
+	files, err := layerFiles()
+	if err != nil {
+		return false, err
+	}
+	for _, f := range files {
+		if f.layer != layer {
+			continue
+		}
+		for _, r := range f.removed {
+			if r == name {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
+// highestOf is highest() over the current files ("" when unreadable).
+func highestOf(name string) string {
+	files, err := layerFiles()
+	if err != nil {
+		return "unknown"
+	}
+	return highest(files, name)
 }

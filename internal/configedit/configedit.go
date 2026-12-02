@@ -143,6 +143,9 @@ func WriteSectionToLayer(name string, data map[string]any, layer string) (string
 		return "", fmt.Errorf("cannot write the %q layer (use user or local)", layer)
 	}
 	target := filepath.Join(paths.WriteDirForLayer(layer), filename)
+	if !inSearchChain(filepath.Dir(target)) {
+		return "", fmt.Errorf("%s is not in the config search chain (OMNIS_CONFIG_DIRS): a change written there would never be read", filepath.Dir(target))
+	}
 	out, err := OverlayBytes(filename, data, target)
 	if err != nil {
 		return "", err
@@ -154,6 +157,46 @@ func WriteSectionToLayer(name string, data map[string]any, layer string) (string
 		return "", err
 	}
 	return target, nil
+}
+
+// inSearchChain reports whether dir is one of the config search directories.
+func inSearchChain(dir string) bool {
+	want, err := filepath.Abs(dir)
+	if err != nil {
+		return false
+	}
+	for _, d := range paths.ConfigSearchDirs() {
+		if a, err := filepath.Abs(d); err == nil && a == want {
+			return true
+		}
+	}
+	return false
+}
+
+// LoadSectionUpToLayer returns the effective section as seen by `layer`:
+// the layers below it merged with that layer's own file, and nothing from
+// the layers above. A delta written to `layer` must start from this view —
+// starting from the full merge would copy higher layers' content into it.
+func LoadSectionUpToLayer(filename, layer string) (map[string]any, error) {
+	base, err := BaseBelowLayer(filename, layer)
+	if err != nil {
+		return nil, err
+	}
+	own, err := parseFileMap(filepath.Join(paths.WriteDirForLayer(layer), filename))
+	if err != nil {
+		return nil, err
+	}
+	var layers []map[string]any
+	if base != nil {
+		layers = append(layers, base)
+	}
+	if own != nil {
+		layers = append(layers, own)
+	}
+	if len(layers) == 0 {
+		return map[string]any{}, nil
+	}
+	return MergeSection(filename, layers), nil
 }
 
 // AtomicWriteFile writes data to path via a sibling temp file and renames it

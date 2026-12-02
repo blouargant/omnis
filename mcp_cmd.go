@@ -93,6 +93,9 @@ func reportWrite(w io.Writer, res mcpcli.Result) {
 		layer = "project"
 	}
 	fmt.Fprintf(w, "wrote %s (%s layer)\n", res.Path, layer)
+	if res.Warning != "" {
+		fmt.Fprintf(w, "warning: %s\n", res.Warning)
+	}
 	n, err := runreg.SignalReload(paths.Home())
 	switch {
 	case errors.Is(err, runreg.ErrUnsupported):

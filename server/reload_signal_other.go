@@ -2,11 +2,13 @@
 
 package main
 
-import "context"
+import (
+	"context"
+	"os"
+)
 
-// watchReloadSignal is a no-op where there is no SIGHUP.
-func watchReloadSignal(_ context.Context, _ func(context.Context) error, ready chan<- struct{}) {
-	if ready != nil {
-		close(ready)
-	}
-}
+// catchReloadSignal returns nil where there is no SIGHUP.
+func catchReloadSignal() <-chan os.Signal { return nil }
+
+// serveReloadSignal is a no-op where there is no SIGHUP.
+func serveReloadSignal(context.Context, <-chan os.Signal, func(context.Context) error) {}

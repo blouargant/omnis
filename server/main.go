@@ -143,6 +143,10 @@ the OMNIS_* environment variables (see the package doc).
 }
 
 func run() error {
+	// Catch SIGHUP before anything else: `omnis mcp` may signal this pid
+	// while it boots (see catchReloadSignal); it is served once the manager
+	// exists.
+	reloadSignals := catchReloadSignal()
 	var noBrowser bool
 	flag.BoolVar(&noBrowser, "no-browser", false, "disable automatic browser launch at startup")
 	flag.Parse()
@@ -607,17 +611,15 @@ func run() error {
 	}
 
 	// `omnis mcp add/remove` (internal/runreg) finds this server through its
-	// run file and asks it to reload with SIGHUP. Catch the signal BEFORE the
-	// run file exists: SIGHUP's default action would terminate the server.
-	reloadReady := make(chan struct{})
-	go watchReloadSignal(rootCtx, func(ctx context.Context) error {
+	// run file and asks it to reload with SIGHUP (caught since boot, see
+	// catchReloadSignal).
+	go serveReloadSignal(rootCtx, reloadSignals, func(ctx context.Context) error {
 		if _, err := manager.Reload(ctx, agentOpts); err != nil {
 			return err
 		}
 		log.Printf("server: SIGHUP reload complete (generation=%d)", manager.CurrentGeneration())
 		return nil
-	}, reloadReady)
-	<-reloadReady
+	})
 	if exe, xerr := os.Executable(); xerr == nil {
 		unregister, rerr := runreg.Register(paths.Home(), runreg.Info{
 			PID: os.Getpid(), Exe: exe, Addr: addr, BasePath: basePath, Started: time.Now(),

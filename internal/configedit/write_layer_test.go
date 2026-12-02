@@ -85,3 +85,12 @@ func TestWriteSectionToLayerRejectsSystem(t *testing.T) {
 		t.Fatal("expected an error for the system layer")
 	}
 }
+
+// I3: a layer outside the configured search chain would never be read.
+func TestWriteSectionToLayerRefusesLayerOutsideChain(t *testing.T) {
+	sys, _, _ := layerEnv(t)
+	t.Setenv("OMNIS_CONFIG_DIRS", sys)
+	if _, err := WriteSectionToLayer("mcp", map[string]any{"servers": map[string]any{}}, "user"); err == nil {
+		t.Fatal("expected an error: $OMNIS_HOME is not in OMNIS_CONFIG_DIRS")
+	}
+}
