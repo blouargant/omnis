@@ -1240,5 +1240,12 @@
   "chat.app.sandboxed": "aislada (sandbox)",
   "chat.app.isolated": "origen aislado",
   "chat.app.domains": "Esta aplicación puede contactar: {domains}",
-  "chat.app.noDomains": "Esta aplicación no declara ningún dominio externo."
+  "chat.app.noDomains": "Esta aplicación no declara ningún dominio externo.",
+  "set.list.attention": "Requiere atención",
+  "set.list.active": "Activos",
+  "set.list.inactive": "Inactivos",
+  "set.list.empty": "Aún no hay nada",
+  "set.list.filter": "Filtrar…",
+  "set.list.more": "Más",
+  "set.toast.undo": "Deshacer"
 }

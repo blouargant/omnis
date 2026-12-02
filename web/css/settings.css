@@ -17,6 +17,9 @@
 /* The settings dialog (backdrop, frame, grouped section nav) hosting the panel. */
 @import "settings/modal.css";
 
+/* Shared page widgets: grouped lists, rows, detail pages, ⋯ menu, toast. */
+@import "settings/shell.css";
+
 /* Cross-panel pieces. */
 @import "settings/permissions.css";
 @import "settings/hooks.css";

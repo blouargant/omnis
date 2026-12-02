@@ -94,6 +94,7 @@ same colour/size in multiple partials.
 | `status.css` | Restart-required banner, reload spinner, generation pill, full-page restart overlay |
 | `sidebar.css` | Settings **sidebar chrome**: section labels, the hidden in-panel category tabs, and the client-only (no Save/Discard, no Form/Raw toolbar) rules |
 | `modal.css` | The **settings dialog**: `#settings-modal` backdrop (z-index 150, below the confirm/prompt dialogs), the dialog frame + header, and the grouped, searchable section nav (`.settings-nav-*`); full-screen below 820px |
+| `shell.css` | Shared **page widgets** of the redesigned Settings (built by `web/settings/ui.js`): grouped list (`.sx-list`, `.sx-row`, `.sx-badge--*`), detail page (`.sx-detail`, `.sx-crumbs`), the ⋯ menu (`.sx-menu`, items reuse `.folder-ctx-item`) and the toast (`.sx-toast`) |
 | `theme.css` | Theme picker |
 | `skills.css` | Skills panel |
 | `registries.css` | Remote registries split-panel list + browse view + cards |
