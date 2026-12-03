@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -371,6 +372,7 @@ func registerRemoteRegistryCRUD(rg *gin.RouterGroup, readPath func() string, wri
 			c.JSON(http.StatusNotFound, skillsErr("NOT_FOUND", "registry not found"))
 			return
 		}
+		orig := *reg
 		if newURL := strings.TrimSpace(req.URL); newURL != "" {
 			if _, err := registries.ParseRepoRef(newURL, strings.TrimSpace(req.Provider)); err != nil {
 				c.JSON(http.StatusBadRequest, skillsErr("BAD_URL", err.Error()))
@@ -396,6 +398,13 @@ func registerRemoteRegistryCRUD(rg *gin.RouterGroup, readPath func() string, wri
 		}
 		if newToken := strings.TrimSpace(req.Token); newToken != "" {
 			reg.Token = newToken
+		}
+		// Nothing changed (legacy `kind` and the equivalent `kinds` count as
+		// equal): write nothing, so a layered install is not forked.
+		if reg.Name == orig.Name && reg.URL == orig.URL && reg.Provider == orig.Provider &&
+			reg.Token == orig.Token && reflect.DeepEqual(reg.EffectiveKinds(), orig.EffectiveKinds()) {
+			c.Status(http.StatusNoContent)
+			return
 		}
 		if err := registries.SaveRegistries(writePath, list); err != nil {
 			c.JSON(http.StatusInternalServerError, skillsErr("FS_ERROR", err.Error()))

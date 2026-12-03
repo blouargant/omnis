@@ -9,6 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/blouargant/omnis/internal/configedit"
 	"github.com/blouargant/omnis/internal/registries"
 )
 
@@ -59,6 +60,9 @@ func assertTreeUnchanged(t *testing.T, label string, before, after map[string]st
 // the settings history journal included).
 func TestEverySectionNoOpRoundTripWritesNothing(t *testing.T) {
 	sys, home := shippedSystemLayer(t)
+	hist := filepath.Join(t.TempDir(), "history.json")
+	configedit.EnableHistory(hist, 100)
+	t.Cleanup(func() { configedit.EnableHistory("", 0) })
 	r := newTestEngine(t, editorFiles())
 
 	roundTrip := func(label string) {
@@ -76,17 +80,25 @@ func TestEverySectionNoOpRoundTripWritesNothing(t *testing.T) {
 	}
 	roundTrip("shipped")
 
-	// A user layer holding one agent overlay: still no write. The overlay is
-	// seeded in the writer's canonical form (indented, trailing newline): an
-	// existing overlay is deliberately rewritten in that form on save.
+	// A user layer holding one agent overlay, hand-formatted (compact) and then
+	// in canonical form: still no write either way.
 	overlay := filepath.Join(home, "registry/agents/coder")
 	if err := os.MkdirAll(overlay, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(overlay, "agent.json"), []byte("{\n  \"description\": \"Custom coder\"\n}\n"), 0o644); err != nil {
-		t.Fatal(err)
+	for label, content := range map[string]string{
+		"overlay-compact":   `{"description":"Custom coder"}`,
+		"overlay-canonical": "{\n  \"description\": \"Custom coder\"\n}\n",
+	} {
+		if err := os.WriteFile(filepath.Join(overlay, "agent.json"), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		roundTrip(label)
 	}
-	roundTrip("overlay")
+	// The journal was on, so "nothing journaled" is not vacuous.
+	if _, err := os.Stat(hist); err == nil {
+		t.Errorf("history journal written by a no-op save")
+	}
 }
 
 func TestRegistriesNoOpPutWritesNothing(t *testing.T) {
@@ -117,4 +129,35 @@ func TestRegistriesNoOpPutWritesNothing(t *testing.T) {
 		}
 	}
 	assertTreeUnchanged(t, "registries", before, snapshotTree(t, home))
+}
+
+// The shipped remote_registries.json (legacy `kind`) as the system layer, the
+// user file elsewhere: a PUT of an unchanged entry forks nothing.
+func TestShippedRegistriesNoOpPutForksNothing(t *testing.T) {
+	sys, home := shippedSystemLayer(t)
+	sysFile := filepath.Join(sys, "remote_registries.json")
+	if _, err := os.Stat(sysFile); err != nil {
+		t.Fatalf("shipped config has no remote_registries.json: %v", err)
+	}
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	registerRemoteRegistryCRUD(r.Group("/api/registries"), func() string { return sysFile }, filepath.Join(home, "remote_registries.json"), "")
+
+	sysBefore, homeBefore := snapshotTree(t, sys), snapshotTree(t, home)
+	w := do(t, r, http.MethodGet, "/api/registries", nil)
+	list := remotesOf(t, w.Body.Bytes())
+	if len(list) == 0 {
+		t.Fatal("no shipped registries")
+	}
+	for _, e := range list {
+		body := map[string]any{"name": e["name"], "url": e["url"], "kinds": e["kinds"]}
+		if p, ok := e["provider"]; ok {
+			body["provider"] = p
+		}
+		if w := do(t, r, http.MethodPut, "/api/registries/"+e["id"].(string), body); w.Code != http.StatusNoContent {
+			t.Fatalf("put %v: %d %s", e["id"], w.Code, w.Body.String())
+		}
+	}
+	assertTreeUnchanged(t, "shipped registries home", homeBefore, snapshotTree(t, home))
+	assertTreeUnchanged(t, "shipped registries system", sysBefore, snapshotTree(t, sys))
 }

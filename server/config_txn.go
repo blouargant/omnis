@@ -1,8 +1,11 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 
 	"github.com/blouargant/omnis/internal/configedit"
 )
@@ -39,6 +42,9 @@ func (t *configTxn) mkdirAll(dir string) error {
 }
 
 func (t *configTxn) write(path string, data []byte) error {
+	if sameFileContent(path, data) {
+		return nil // an unchanged save writes nothing (no mtime, journal or etag churn)
+	}
 	t.snapshot(path)
 	return configedit.WriteFileNoHistory(path, data)
 }
@@ -63,4 +69,24 @@ func (t *configTxn) rollback() {
 	for i := len(t.newDirs) - 1; i >= 0; i-- {
 		_ = os.Remove(t.newDirs[i]) // only when empty again
 	}
+}
+
+// sameFileContent reports whether path already holds data: identical bytes, or
+// (for a JSON file) the same JSON value, whatever its formatting.
+func sameFileContent(path string, data []byte) bool {
+	old, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	if bytes.Equal(old, data) {
+		return true
+	}
+	if filepath.Ext(path) != ".json" {
+		return false
+	}
+	var a, b any
+	if json.Unmarshal(old, &a) != nil || json.Unmarshal(data, &b) != nil {
+		return false
+	}
+	return reflect.DeepEqual(a, b)
 }
