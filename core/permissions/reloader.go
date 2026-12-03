@@ -12,6 +12,24 @@ import (
 	"time"
 )
 
+// One reloader is built per squad, all loading the same files at the same
+// moment: the same message from them is logged once.
+var removedLog struct {
+	sync.Mutex
+	msg string
+	at  time.Time
+}
+
+func logRemovedOnce(msg string) {
+	removedLog.Lock()
+	defer removedLog.Unlock()
+	if msg == removedLog.msg && time.Since(removedLog.at) < 5*time.Second {
+		return
+	}
+	removedLog.msg, removedLog.at = msg, time.Now()
+	log.Print(msg)
+}
+
 // RemovedBaseDenies lists (quoted patterns) the base layer's deny rules that
 // merged no longer holds — a higher layer's deny_removed tombstone dropped
 // them. The base is the lowest (shipped) layer. Tombstones written by the old
@@ -156,8 +174,8 @@ func (r *Reloader) reload(force bool) error {
 
 	merged := Merge(base, overlays...)
 	if gone := RemovedBaseDenies(base, merged); len(gone) > 0 {
-		log.Printf("permissions: shipped deny rules removed by a higher layer (%s): %s",
-			r.basePath, strings.Join(gone, ", "))
+		logRemovedOnce(fmt.Sprintf("permissions: shipped deny rules removed by a higher layer (%s): %s",
+			r.basePath, strings.Join(gone, ", ")))
 	}
 	r.rules.Store(merged)
 	for _, fn := range r.onChange {
