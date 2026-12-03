@@ -567,7 +567,7 @@
       pagesReady = true;
       OS.agentsPages.init({
         OS, M, el, go, crumbs, chipsField, withSelected, changedValues, invalid, gone, keyed, lockBlock,
-        paintKeeping, nameError, afterWrite, togglePlugin, deleteSquad, squadBadges, fetchAll,
+        paintKeeping, subscribe, nameError, afterWrite, togglePlugin, deleteSquad, squadBadges, fetchAll,
         handle, docOf, asArr, agentOf, squadOf, routerName, editableSquad, src, str,
         icons: ICONS,
         enter: () => { current = null; jsonPage = null; detail = null; return ++renderSeq; },

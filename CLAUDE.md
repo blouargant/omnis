@@ -9200,10 +9200,7 @@ in later plans.
   plugin page `plugin:<name>` and fleet page `fleet` live in
   [agents-pages.js](web/settings/agents-pages.js) (handed shared helpers by
   `agents.js` through `init(kit)`). A squad with no leader is read-only except
-  Hidden (choosing None asks first); squad names are lower-cased by the server
-  but the authored GET keeps shipped ones capitalised (`Coding`, `Skill Editor`),
-  so ids/`system` checks are case-insensitive and a save only renames when the
-  lower-cased name differs. Fleet keys (`serper_key`, `serpapi_key`
+  Hidden (choosing None asks first); squad names stay as authored (the GET keeps shipped ones capitalised: `Coding`, `Skill Editor`), `system`/router checks and uniqueness are case-insensitive, and any different typed name (a case change included) is a rename. Fleet keys (`serper_key`, `serpapi_key`
   with Test, then `bash_timeout_seconds`, config paths) are edit blocks; saving
   the keys asks for confirmation. The plugin API carries no skills/hooks counts.
   The instruction drafting assistant moved to

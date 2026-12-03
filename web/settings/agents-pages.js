@@ -41,6 +41,7 @@
   }
 
   async function render(host, route, kind, name) {
+    K.subscribe();
     const seq = K.enter();
     const p = { host, kind, name, loading: true, renaming: null };
     page = p;
@@ -101,11 +102,10 @@
 
   async function saveSquadGeneral(p, init, v, canRename) {
     const name = p.name;
-    // The server lower-cases squad names: a shipped "Coding" is not renamed by
-    // saving its description, only a different name is a rename.
-    const typed = canRename ? str(v.name).trim().toLowerCase() : name.toLowerCase();
-    const renamed = typed !== name.toLowerCase();
-    const newName = renamed ? typed : name;
+    // Names stay as authored: any different name (a case change included) is a rename.
+    const typed = canRename ? str(v.name).trim() : name;
+    const renamed = typed !== name;
+    const newName = typed;
     if (renamed) {
       const e = K.nameError(newName, K.asArr(K.docOf().squads).filter((x) => x && x.name !== name));
       if (e) return K.invalid(e);
