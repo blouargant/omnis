@@ -838,6 +838,17 @@ func registerConfigRoutes(rg *gin.RouterGroup, files configFiles, restart *resta
 		// Track which layers we wrote per-agent files into so we can sweep
 		// orphans from each layer after the agents list shrinks.
 		touchedAgentLayers := map[string]bool{}
+		// Every file this PUT writes or removes goes through txn, so a write
+		// the resolve check below refuses can be put back exactly as it was.
+		txn := newConfigTxn()
+		// sweepOrphans removes the user-layer dirs of agents the list dropped;
+		// it runs only once the write is kept (it deletes whole directories,
+		// which the transaction does not snapshot).
+		var sweepOrphans func()
+		// resolvedBefore: whether the agent configuration resolves before this
+		// write. Only a configuration that worked is protected by the check: on
+		// a broken one, a save may be the repair.
+		resolvedBefore := false
 
 		// Special handling for agent config: extract agents and write them
 		// to registry/agents/{name}/agent.json instead of inline.
@@ -847,7 +858,8 @@ func registerConfigRoutes(rg *gin.RouterGroup, files configFiles, restart *resta
 					// Make the plugin catalogue reflect current disk state before
 					// IsPluginAgent is consulted (a resolve failure just leaves the
 					// previous catalogue; the save proceeds as before).
-					_, _ = agent.ResolveRuntimeSettings(agent.Options{ConfigPathStrict: true})
+					_, preErr := agent.ResolveRuntimeSettings(agent.Options{ConfigPathStrict: true})
+					resolvedBefore = preErr == nil
 					agentNames := make([]string, 0, len(agentsList))
 					processed := 0
 
@@ -1002,26 +1014,29 @@ func registerConfigRoutes(rg *gin.RouterGroup, files configFiles, restart *resta
 						instructionPath := filepath.Join(agentDir, "instruction.md")
 
 						if writeAgentJSON || writeInstruction {
-							if err := os.MkdirAll(agentDir, 0o755); err != nil {
+							if err := txn.mkdirAll(agentDir); err != nil {
+								txn.rollback()
 								c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("mkdir registry agent: %v", err)})
 								return
 							}
 						}
 						if writeAgentJSON {
-							if err := atomicWriteFile(agentPath, agentJSON); err != nil {
+							if err := txn.write(agentPath, agentJSON); err != nil {
+								txn.rollback()
 								c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("write agent: %v", err)})
 								return
 							}
 						} else {
-							_ = os.Remove(agentPath) // restore-to-system: drop the overlay
+							txn.remove(agentPath) // restore-to-system: drop the overlay
 						}
 						if writeInstruction {
-							if err := atomicWriteFile(instructionPath, []byte(instruction)); err != nil {
+							if err := txn.write(instructionPath, []byte(instruction)); err != nil {
+								txn.rollback()
 								c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("write instruction: %v", err)})
 								return
 							}
 						} else {
-							_ = os.Remove(instructionPath) // restore-to-system: drop the shadow
+							txn.remove(instructionPath) // restore-to-system: drop the shadow
 						}
 						// Drop a now-empty override dir so the user layer carries nothing for
 						// a package agent left at (or restored to) its shipped defaults.
@@ -1045,6 +1060,7 @@ func registerConfigRoutes(rg *gin.RouterGroup, files configFiles, restart *resta
 					// intentional "remove every agent" save carries an empty list, not
 					// a list of strings.
 					if len(agentsList) > 0 && processed == 0 {
+						txn.rollback()
 						c.JSON(http.StatusBadRequest, gin.H{"error": "agents list contains no agent objects — refusing to save (reload the page and retry)"})
 						return
 					}
@@ -1080,17 +1096,19 @@ func registerConfigRoutes(rg *gin.RouterGroup, files configFiles, restart *resta
 					for l := range touchedAgentLayers {
 						sweepLayers[l] = true
 					}
-					for layer := range sweepLayers {
-						dir := paths.AgentsRegistryWriteDirForLayer(layer)
-						entries, err := os.ReadDir(dir)
-						if err != nil {
-							continue
-						}
-						for _, entry := range entries {
-							if !entry.IsDir() || agentSet[entry.Name()] {
+					sweepOrphans = func() {
+						for layer := range sweepLayers {
+							dir := paths.AgentsRegistryWriteDirForLayer(layer)
+							entries, err := os.ReadDir(dir)
+							if err != nil {
 								continue
 							}
-							_ = os.RemoveAll(filepath.Join(dir, entry.Name()))
+							for _, entry := range entries {
+								if !entry.IsDir() || agentSet[entry.Name()] {
+									continue
+								}
+								_ = os.RemoveAll(filepath.Join(dir, entry.Name()))
+							}
 						}
 					}
 				}
@@ -1099,6 +1117,7 @@ func registerConfigRoutes(rg *gin.RouterGroup, files configFiles, restart *resta
 
 		full, err := json.MarshalIndent(req.Data, "", "  ")
 		if err != nil {
+			txn.rollback()
 			c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("cannot serialize to JSON: %v", err)})
 			return
 		}
@@ -1116,11 +1135,13 @@ func registerConfigRoutes(rg *gin.RouterGroup, files configFiles, restart *resta
 			if delta, derr := configedit.OverlayBytes(filename, desired, writePath); derr == nil {
 				out = delta
 			} else {
+				txn.rollback()
 				c.JSON(http.StatusInternalServerError, gin.H{"error": derr.Error()})
 				return
 			}
 		}
 		if status, body := checkMtime(effectiveMtimePath(readPath, writePath), req.MTime); status != 0 {
+			txn.rollback()
 			c.JSON(status, body)
 			return
 		}
@@ -1130,14 +1151,38 @@ func registerConfigRoutes(rg *gin.RouterGroup, files configFiles, restart *resta
 		_, statErr := os.Stat(writePath)
 		skipWrite := os.IsNotExist(statErr) && strings.TrimSpace(string(out)) == "{}"
 		if !skipWrite {
-			if err := os.MkdirAll(filepath.Dir(writePath), 0o755); err != nil {
+			if err := txn.mkdirAll(filepath.Dir(writePath)); err != nil {
+				txn.rollback()
 				c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 				return
 			}
-			if err := atomicWriteFile(writePath, out); err != nil {
+			if err := txn.write(writePath, out); err != nil {
+				txn.rollback()
 				c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 				return
 			}
+		}
+		// Pre-write resolve check (agent section). The resolver reads the whole
+		// layered configuration from disk (agents.json across layers, every
+		// registry/agents/<name>/agent.json, models.json…), so the only faithful
+		// way to know whether the configuration still resolves after this write
+		// is to resolve it with the write in place. The write above is therefore
+		// STAGED: every file went through txn, and a configuration that no longer
+		// resolves is rolled back file by file before answering 422 — the net
+		// effect on disk is nothing written (and nothing journaled). The section
+		// lock is held throughout; another reader may glimpse the staged files
+		// for the instant between write and rollback, but no generation is
+		// rebuilt from them (the client reloads only after a 200).
+		if name == "agent" && resolvedBefore {
+			if _, rerr := agent.ResolveRuntimeSettings(agent.Options{ConfigPathStrict: true}); rerr != nil {
+				txn.rollback()
+				c.JSON(http.StatusUnprocessableEntity, gin.H{"error": rerr.Error()})
+				return
+			}
+		}
+		txn.commit()
+		if sweepOrphans != nil {
+			sweepOrphans()
 		}
 		st, _ := os.Stat(writePath)
 		var mtime time.Time
@@ -1176,6 +1221,49 @@ func describeConfigFile(name, path string) configFileInfo {
 // implementation.
 func atomicWriteFile(path string, data []byte) error {
 	return configedit.AtomicWriteFile(path, data)
+}
+
+// declaredAgentKeys returns the keys set by any layer's
+// registry/agents/<name>/agent.json (the authored entry, before resolution).
+func declaredAgentKeys(name string) map[string]bool {
+	out := map[string]bool{}
+	for _, dir := range paths.AgentsRegistrySearchDirs() {
+		b, err := os.ReadFile(filepath.Join(dir, name, "agent.json"))
+		if err != nil {
+			continue
+		}
+		var m map[string]any
+		if json.Unmarshal(b, &m) != nil {
+			continue
+		}
+		for k, v := range m {
+			if v != nil { // an explicit null declares nothing
+				out[k] = true
+			}
+		}
+	}
+	return out
+}
+
+// agentShipped reports whether a system-layer registry (the package's
+// /etc/omnis or the shared Agent-Skills registry) ships the agent.
+func agentShipped(name string) bool {
+	for _, dir := range paths.AgentsRegistrySearchDirs() {
+		if paths.Layer(dir) != "system" {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(dir, name, "agent.json")); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+func nonNilStrings(l []string) []string {
+	if l == nil {
+		return []string{}
+	}
+	return l
 }
 
 // isEmptyOverlayValue reports whether a per-agent field carries no override
@@ -1247,12 +1335,16 @@ func parsedView(files *configFiles, name string) (data any, warnings []string, s
 						}
 					}
 					agentMap := map[string]any{
-						"name":                    a.Name,
-						"description":             a.Description,
-						"enabled":                 a.Enabled,
-						"leader":                  a.Leader,
-						"builtin":                 a.BuiltIn,
-						"source":                  agentSourceLayer(a.Name),
+						"name":        a.Name,
+						"description": a.Description,
+						"enabled":     a.Enabled,
+						"leader":      a.Leader,
+						"builtin":     a.BuiltIn,
+						"source":      agentSourceLayer(a.Name),
+						// Display-only (absent from the PUT allowlist): a layer
+						// below the user's ships this agent, so the editor offers
+						// no Delete/Rename (it would come back, or fork).
+						"shipped":                 agentShipped(a.Name),
 						"model_ref":               a.ConfiguredModelRef,
 						"model":                   a.Model,
 						"recommended_model":       recommendedModel,
@@ -1265,17 +1357,33 @@ func parsedView(files *configFiles, name string) (data any, warnings []string, s
 						"a2a_agents":              a.A2AAgents,
 						"instruction":             agent.ReadAgentInstruction(a.Name),
 					}
+					// declared: the keys some layer's agent.json of this agent sets.
+					// A key a layer declares is always surfaced, default value
+					// included: the editor PUTs back what it got, and a key missing
+					// from the PUT drops the user's override — so an override that
+					// sets a shipped value BACK to its default (web_agent
+					// max_instances 10→1, an emptied subagents list) would be lost on
+					// the next unrelated save. Undeclared keys keep the "surface only
+					// when set" discipline below (no noisy defaults on save).
+					declared := declaredAgentKeys(a.Name)
+					for _, k := range []string{"tools", "skills", "mcp_servers", "a2a_agents"} {
+						if declared[k] {
+							if l, ok := agentMap[k].([]string); ok && l == nil {
+								agentMap[k] = []string{}
+							}
+						}
+					}
 					// Only surface max_instances when it opts into parallelism, so
 					// default agents don't grow a noisy "max_instances": 1 on save.
-					if a.MaxInstances > 1 {
+					if a.MaxInstances > 1 || declared["max_instances"] {
 						agentMap["max_instances"] = a.MaxInstances
 					}
 					// Resumable sessions are opt-out (ON by default), so only surface
 					// the flag when explicitly disabled — an absent flag means enabled,
 					// keeping agent.json clean for the common case. The editor reads
 					// `resumable_sessions !== false`, so an omitted key shows as checked.
-					if !a.ResumableSessions {
-						agentMap["resumable_sessions"] = false
+					if !a.ResumableSessions || declared["resumable_sessions"] {
+						agentMap["resumable_sessions"] = a.ResumableSessions
 					}
 					// Same discipline for the agent's own team and its per-turn
 					// tool-call cap: surface them only when set, so an agent that has
@@ -1283,28 +1391,28 @@ func parsedView(files *configFiles, name string) (data any, warnings []string, s
 					// the editor — a `subagents` list silently dropped on save would
 					// strip a specialist's gatherer and hand its retrieval back to the
 					// expensive model.
-					if len(a.SubAgents) > 0 {
-						agentMap["subagents"] = a.SubAgents
+					if len(a.SubAgents) > 0 || declared["subagents"] {
+						agentMap["subagents"] = nonNilStrings(a.SubAgents)
 					}
-					if a.MaxToolCalls > 0 {
+					if a.MaxToolCalls > 0 || declared["max_tool_calls"] {
 						agentMap["max_tool_calls"] = a.MaxToolCalls
 					}
-					if a.MaxToolCallsPerCall > 0 {
+					if a.MaxToolCallsPerCall > 0 || declared["max_tool_calls_per_call"] {
 						agentMap["max_tool_calls_per_call"] = a.MaxToolCallsPerCall
 					}
-					if len(a.DeferredTools) > 0 {
-						agentMap["deferred_tools"] = a.DeferredTools
+					if len(a.DeferredTools) > 0 || declared["deferred_tools"] {
+						agentMap["deferred_tools"] = nonNilStrings(a.DeferredTools)
 					}
 					if a.TurnReminder != "" {
 						agentMap["turn_reminder"] = a.TurnReminder
 					}
-					if a.ReadOnly {
-						agentMap["read_only"] = true
+					if a.ReadOnly || declared["read_only"] {
+						agentMap["read_only"] = a.ReadOnly
 					}
 					// Lessons are opt-out (on by default): surface the flag only when
 					// off, so an untouched save writes no `lessons` key.
-					if !a.Lessons {
-						agentMap["lessons"] = false
+					if !a.Lessons || declared["lessons"] {
+						agentMap["lessons"] = a.Lessons
 					}
 					// Display-only (absent from the PUT allowlist): marks an agent
 					// that comes from a Claude Code plugin so the UI can badge it.

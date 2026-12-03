@@ -396,6 +396,9 @@ func TestLayerAwareWrite_ParsedAgentRoutesPerAgent(t *testing.T) {
 	w := do(t, r, http.MethodPut, "/api/config/parsed/agent", map[string]any{
 		"data": map[string]any{
 			"agents": []any{
+				// The configuration must still resolve after the save (the
+				// PUT refuses one that does not): keep the mandatory leader.
+				map[string]any{"name": "leader", "leader": true, "enabled": true},
 				map[string]any{
 					"name":        "new-agent",
 					"description": "uses local skill",

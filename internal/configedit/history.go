@@ -319,3 +319,57 @@ func labelForPath(path string) string {
 	}
 	return base
 }
+
+// FileChange is the pre-change state of one file written by a caller that
+// staged its writes with WriteFileNoHistory (see RecordChanges).
+type FileChange struct {
+	Path    string
+	Existed bool
+	Before  []byte
+}
+
+// WriteFileNoHistory is AtomicWriteFile without the journal snapshot. A caller
+// that may have to undo its writes (a refused multi-file save) writes with it,
+// then journals the files that really changed with RecordChanges once the
+// write is kept — so a refused write never appears in the undo history.
+func WriteFileNoHistory(path string, data []byte) error {
+	return atomicWriteRaw(path, data)
+}
+
+// RecordChanges journals the given files as ONE logical change (one batch),
+// skipping a file whose current content equals its prior content. A no-op when
+// journaling is disabled.
+func RecordChanges(changes []FileChange) {
+	h := hist
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	batch := h.newIDLocked()
+	added := false
+	for _, c := range changes {
+		cur, rerr := os.ReadFile(c.Path)
+		exists := rerr == nil
+		if exists == c.Existed && (!exists || bytes.Equal(cur, c.Before)) {
+			continue
+		}
+		e := HistoryEntry{
+			ID:      h.newIDLocked(),
+			BatchID: batch,
+			Time:    time.Now(),
+			Path:    c.Path,
+			Label:   labelForPath(c.Path),
+			Existed: c.Existed,
+		}
+		if c.Existed {
+			e.Before = c.Before
+		}
+		h.entries = append(h.entries, e)
+		added = true
+	}
+	if added {
+		h.capLocked()
+		h.saveLocked()
+	}
+}
