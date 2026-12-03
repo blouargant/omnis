@@ -81,16 +81,25 @@
       if (v.kind === "list") { paintList(v.host); return; }
       if (v.kind === "json") { jsonChanged(v); return; }
       if (v.kind === "hook") {
-        if (!itemOf(v.event, v.key)) {
-          OS.ui.toast(T("set.hooks.gone"));
-          go({ section: "hooks" });
-          return;
-        }
+        if (!itemOf(v.event, v.key)) { leaveGone(v); return; }
         const blk = v.host.querySelector(".sx-edit-block");
         if (blk && isDirtyBlock(blk)) return; // keep unsaved text
         paintHook(v);
       }
     }, 0);
+  }
+  // renamedFrom remembers a save that changed a hook's key ("<event>:<new
+  // key>" -> old key): when Undo restores the old entry, the page follows it
+  // instead of saying the hook is gone.
+  const renamedFrom = new Map();
+  function leaveGone(v) {
+    const old = renamedFrom.get(v.event + ":" + v.key);
+    if (old && itemOf(v.event, old)) {
+      go({ section: "hooks", item: "hook:" + v.event + ":" + old });
+      return;
+    }
+    OS.ui.toast(T("set.hooks.gone"));
+    go({ section: "hooks" });
   }
   // A refused write fires no onChange (a declined confirm): repaint from the doc.
   const afterWrite = (res) => { if (!res || !res.ok) changed(); return res; };
@@ -194,6 +203,7 @@
       // Route once the block has taken its saved values (no leave prompt).
       setTimeout(() => {
         v.saving = false;
+        if (res && res.ok && newKey !== key) renamedFrom.set(event + ":" + newKey, key);
         if (res && res.ok && newKey !== key && view === v) go({ section: "hooks", item: "hook:" + event + ":" + newKey });
         else changed();
       }, 0);
@@ -450,7 +460,7 @@
 
   function paintHook(v) {
     const it = itemOf(v.event, v.key);
-    if (!it) { OS.ui.toast(T("set.hooks.gone")); go({ section: "hooks" }); return; }
+    if (!it) { leaveGone(v); return; }
     const commands = it.commands.map((c, i) => ({
       command: cmdLine(c),
       timeout: isObj(c) && c.timeout != null ? str(c.timeout) : "",

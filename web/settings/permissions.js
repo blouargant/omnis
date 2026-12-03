@@ -104,16 +104,25 @@
       if (v.kind === "list") { paintList(v.host); return; }
       if (v.kind === "json") { jsonChanged(v); return; }
       if (v.kind === "rule") {
-        if (!itemOf(v.tier, v.key)) {
-          OS.ui.toast(T("set.perms.gone"));
-          go({ section: "permissions" });
-          return;
-        }
+        if (!itemOf(v.tier, v.key)) { leaveGone(v); return; }
         const blk = v.host.querySelector(".sx-edit-block");
         if (blk && isDirtyBlock(blk)) return; // keep unsaved text
         paintRule(v);
       }
     }, 0);
+  }
+  // renamedFrom remembers a save that changed a rule's key ("<tier>:<new
+  // key>" -> old key): when Undo restores the old rule, the page follows it
+  // instead of saying the rule is gone.
+  const renamedFrom = new Map();
+  function leaveGone(v) {
+    const old = renamedFrom.get(v.tier + ":" + v.key);
+    if (old && itemOf(v.tier, old)) {
+      go({ section: "permissions", item: "rule:" + v.tier + ":" + old });
+      return;
+    }
+    OS.ui.toast(T("set.perms.gone"));
+    go({ section: "permissions" });
   }
   // A refused write fires no onChange (a declined confirm): repaint from the doc.
   const afterWrite = (res) => { if (!res || !res.ok) changed(); return res; };
@@ -228,6 +237,7 @@
       // Route once the block has taken its saved values (no leave prompt).
       setTimeout(() => {
         v.saving = false;
+        if (res && res.ok && newKey !== key) renamedFrom.set(tier + ":" + newKey, key);
         if (res && res.ok && newKey !== key && view === v) go({ section: "permissions", item: "rule:" + tier + ":" + newKey });
         else changed();
       }, 0);
@@ -422,7 +432,7 @@
 
   function paintRule(v) {
     const it = itemOf(v.tier, v.key);
-    if (!it) { OS.ui.toast(T("set.perms.gone")); go({ section: "permissions" }); return; }
+    if (!it) { leaveGone(v); return; }
     const blk = OS.ui.editBlock({
       fields: ruleFields({ pattern: it.text, reason: it.reason, tools: it.tools.map(str), cwd: it.cwd }),
       onSave: (val) => saveRule(v, val),
