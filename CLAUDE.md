@@ -8717,13 +8717,10 @@ registry item is a directory holding a `permissions.json` (same
 `permissions.{allow,ask,deny}` shape as the local file; old `always_*` files
 auto-convert); installing **merges** its rules into the user's
 `permissions.json` deduped by pattern (`registries.MergePermissionsFile`),
-rather than copying a file. The Settings → Registries hub exposes a
-**Permissions** kind alongside the others.
-The Settings → Skills/Agents/MCP/A2A/Commands → Remotes tabs each list only the
-registries whose kind set **includes** that tab's kind, so a multi-kind registry
-shows up in every matching tab (with a "+ other-kinds" badge). The add/edit
-dialog's **"Content types"** field (formerly "Hosts") is a **multi-select of
-checkboxes** — tick every kind the registry provides. Server-side
+rather than copying a file. Settings → Registries offers a **Permissions** kind
+alongside the others. In Settings a multi-kind registry shows under every kind
+it serves (`kind:<kind>` lists); its page has one **Content kinds** checkbox per
+kind (at least one) and one tab per served kind. Server-side
 ([server/remote_registry.go](server/remote_registry.go)): the POST/PUT accept a
 `kinds` array (plus the legacy single `kind`), `normalizeKinds` validates/expands
 them; **adding an already-present URL unions the requested kinds into the
@@ -8736,26 +8733,20 @@ first served kind).
 
 `/api/registries` (`GET`/`POST`, `PUT`/`DELETE /:id`) is the **all-kinds** CRUD over the same file used by Settings → Registries: `registerRemoteRegistryCRUD` with `defaultKind == ""` (every registry listed, POST requires `kinds`, DELETE removes the whole entry); the per-kind `/remotes` routes stay scoped. It sits beside the static `/api/registries/reindex`.
 
-There is also a consolidated **Settings → Registries** section (top-level
-sidebar entry, between Commands and Appearance) that concentrates every remote
-registry grouped by kind in a left nav (Skills / Agents / Squads / MCP / A2A /
-Commands), with the same Add / Edit / Remove / Browse / Install flows as the
-per-kind Remotes tabs — it *reuses* those per-kind renderers
-([web/settings.js](web/settings.js) `renderRegistriesHub`), it does not
-duplicate them. Two nav-context indirections let the reused renderers re-render
-into the hub's right panel: `registriesHubRefresh` for the form-based kinds
-(skills/mcp/a2a/commands) and the pre-existing `refreshRemotesRightFn` for
-agents/squads; both are cleared at the top of each per-kind form renderer so the
-standalone tabs are unchanged. A single **Reindex** button rebuilds the semantic
+The **Settings → Registries** section ([web/settings/registries.js](web/settings/registries.js),
+see "Settings dialog") lists every registry over `/api/registries` and browses /
+installs through each kind's `/remotes` routes. (The legacy hub,
+`renderRegistriesHub` in [web/settings.js](web/settings.js), is unreachable and
+goes with that file.) Its section-menu **Reindex** rebuilds the semantic
 registry index via `POST /api/registries/reindex`
 ([server/server.go](server/server.go)), which calls
 `Infrastructure.RegistryIndex(...).Reindex(ctx)` and returns the indexed-item
 count (or `400` with a clear message when no embedding model is configured, in
 which case the index is absent and recall falls back to glob/browse). Because
 reindexing is a no-op without an embedder, the button is **hidden** when none is
-configured: `renderRegistriesHub` first probes `GET /api/registries/reindex`
-(`{available}` = whether `RegistryIndex(...)` resolves non-nil) and only renders
-the button when available.
+configured: the section first probes `GET /api/registries/reindex`
+(`{available}` = whether `RegistryIndex(...)` resolves non-nil) and only offers
+it when available.
 
 Remote layout — agents:
 
@@ -9098,6 +9089,8 @@ in later plans.
 | [permissions.js](web/settings/permissions.js) | The **Permissions** section: see "Permissions" below. |
 | [hooks-model.js](web/settings/hooks-model.js) | Pure, node-tested model of Hooks: `EVENTS`, `matcherMeaning(event)` (tool / trigger / agent / null), `hookItems(doc, origins)` (rows per event; key = canonical JSON, origin looked up by that key in `origins["hooks.<Event>"]`, `shipped` = origin `system`, `failClosed`), `findHook`, `applyHookEdit(entry, {matcher, commands})` (keeps unshown keys; each command's optional `from` = its index in the entry, so a removed or reordered row keeps its own unknown keys; `from:null` = a new row; `fail_closed` deleted when off), `replaceHook`/`removeHook`/`addHook`, `hooksSearchEntries`. |
 | [hooks.js](web/settings/hooks.js) | The **Hooks** section: see "Hooks" below. |
+| [registries-model.js](web/settings/registries-model.js) | Pure, node-tested model of Registries: `KINDS` (id, label key, `/remotes` base, browse list key, detail segment, content type), `kindOf`, `browseUrl`/`detailUrl`/`installUrl` (each path segment encoded), `registryItems`, `browseItems` (grouped by `group`, ungrouped first, per-kind `extra`), `renderContent` (markdown ONLY through `skillsModel.renderSafeMarkdown`, the rest pretty JSON text), `installBody` (agents: `{enable}`), `installResult` (warnings, `enable_error`, toast key), `needsReload` (all but skills), `registriesSearchEntries`. Loaded after skills-model.js. |
+| [registries.js](web/settings/registries.js) | The **Registries** section: see "Registries" below. |
 | [assistant.js](web/settings/assistant.js) | The Helper chat (see "Settings Assistant"). |
 | [web/settings.js](web/settings.js) | The **legacy editors**, now an IIFE that only exposes **`window.SettingsLegacy`** `{mount(host, id), hasUnsaved(id?), invalidate(id), onDialogToggle(open), restart, refreshSchedules, refreshMcpAuth, refreshEventSubs}` — it no longer owns the dialog or `window.Settings`. |
 
@@ -9404,8 +9397,32 @@ in later plans.
   A server 422 (matcher that does not compile, command with no command line)
   shows inline. Empty command lines and non-integer timeouts are refused in the
   block. Old id `hooks` is the section's own (`legacy: []`).
-- **Not done yet (later plans)**: Registries is still the old editor behind the
-  bridge; it gets rewritten (and contributes search entries) in turn.
+- **Registries** ([registries.js](web/settings/registries.js)): routes `kind:<kind>`
+  (the list filtered to registries serving it; page title "Registries · <kind>",
+  an **All registries** footer link), `registry:<id>[:<kind>]` (an edit block —
+  Name, URL, Provider auto/github/gitlab/gitea, Content kinds checkboxes (≥ 1),
+  Token as a password field: empty keeps the stored one, never shown, `has_token`
+  is a badge — then one tab per served kind; switching tabs is local, so the
+  block keeps its edits; a tab GETs the kind's browse route and shows its error
+  in place), `item:<id>:<kind>:<dir_path>` (facts from the browse list, content
+  from the detail route through `renderContent`; a YAML front matter shows as
+  text above the markdown), `new:registry[:<kind>]` (kind preset). **No section
+  store, no Undo**: Save = `PUT /api/registries/:id`, add = `POST`, Delete (row ⋯
+  or page ⋯, confirm names the kinds) = `DELETE`, a 400/409 (`BAD_URL`, no kinds,
+  `DUPLICATE`) shows inline. **Install** always confirms (agent: "Enable it now"
+  checkbox → `{enable}`; the message names what may come with it, and that a
+  rule-set merges into `permissions.json`), then the toast from `installResult`;
+  except for skills it `POST /api/config/reload`s and force-loads the store
+  sections `agent`, `mcp`, `a2a`, `permissions`; then the tab is browsed again.
+  The warnings of the last install of an item stay listed on its page (process
+  memory), and an item installed from the page counts as installed even when the
+  skills browse still says otherwise (its `installed` check reads the skill dir
+  resolved at boot, so a skill installed into a user dir created since is not
+  seen until restart). Visits send only GETs (`/api/registries`,
+  `/api/registries/reindex`, browse, detail). Footer links: Connectors →
+  `kind:mcp`, Agents & squads → `kind:agents`, Skills & commands →
+  `kind:skills`/`kind:commands` (current tab), Permissions → `kind:permissions`.
+  Old id `registries` is the section's own (`legacy: []`).
 
 ### Account menu (sidebar footer)
 

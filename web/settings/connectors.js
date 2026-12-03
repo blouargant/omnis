@@ -429,7 +429,7 @@
       sectionMenu: sectionMenu(),
       footerLink: {
         label: T("set.conn.browse"),
-        onClick: () => window.Settings && window.Settings.openSection("registries"),
+        onClick: () => OS.shell.go({ section: "registries", item: "kind:mcp" }),
       },
     });
     const page = host.querySelector(".sx-list");

@@ -392,7 +392,7 @@
         .concat([{ label: T("set.hdr.fromSkills"), items: skills }]),
       renderRow,
       sectionMenu: sectionMenu(),
-      footerLink: { label: T("set.perms.browseRegistries"), onClick: () => go({ section: "registries" }) },
+      footerLink: { label: T("set.perms.browseRegistries"), onClick: () => go({ section: "registries", item: "kind:permissions" }) },
     });
     const page = host.querySelector(".sx-list");
     page.insertBefore(modeBlock(), page.firstChild);

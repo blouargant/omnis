@@ -95,7 +95,7 @@ Key points:
   reference.
 - **Squads** — named groups `{ leader, members[] }` (see below).
 - **Registries** — browse and install agent definitions from remote Git
-  repositories under Settings → Registries.
+  repositories under Settings → Registries (see [Registries](#registries)).
 - **Models** — providers and model profiles (provider, model ID, context
   length, pricing, streaming/cache/vision), the single-model override and the
   embedding and `/goal` evaluator models. See [Providers & Models](15-providers.md).
@@ -281,3 +281,40 @@ One list with **Skills** and **Commands** tabs; each row opens its own page. See
 settings above, these pages have no Undo: every Save and Delete is a deliberate
 action, and Delete asks first.
 
+## Registries
+
+A registry is a GitHub, GitLab or Gitea repository (or one folder of it) that
+serves skills, agents, squads, MCP servers, A2A peers, commands or permission
+rule-sets. The Registries page lists every registry with its kinds and a
+**Token** badge when an access token is stored. The **Browse registries** link
+at the bottom of Connectors, Agents & squads, Skills & commands and Permissions
+opens the same list filtered to that kind.
+
+- **Add registry** (section menu, or the button of an empty list): name, URL,
+  provider (auto-detected from the URL, or GitHub / GitLab / Gitea), the kinds
+  it serves (at least one) and an optional access token. A URL omnis cannot
+  read is refused under the form.
+- **A registry's page**: the same settings, then one tab per kind it serves.
+  A tab lists the remote items, grouped by folder, with an **Installed** badge
+  and an **Install** (or **Reinstall**) button. A registry that cannot be read
+  (private, removed, bad token) shows the error inside the tab; its settings
+  stay editable.
+- **The token is never shown.** Leave the field empty to keep the stored one;
+  type a new one to replace it.
+- **An item's page** shows its facts (path, tools, skills, members…) and its
+  content. Markdown from a registry is rendered without its HTML or script
+  links; JSON is shown as text.
+- **Every install asks first**, naming the item and the registry, and what may
+  come with it: an agent's skills, MCP servers and sub-agents (and an **Enable
+  it now** box), a squad's agents, a skill's commands and permission rule-sets.
+  Installing a permission rule-set merges its rules into `permissions.json`.
+  Installing anything but a skill reloads the configuration, so the new item
+  shows in its section at once. Warnings (a dependency not found) are listed on
+  the item's page.
+- **Delete** removes the registry for every kind it serves; items already
+  installed from it stay installed.
+- **Reindex** (section menu) rebuilds the semantic index of every registry; it
+  is offered only when an embedding model is configured.
+
+Nothing is written when you only look: opening a list, a registry, a tab or an
+item only reads.

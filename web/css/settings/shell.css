@@ -432,3 +432,30 @@ textarea.sx-input.sx-skill-md-input {
 .sx-hook-cmd .sx-hook-cmd-line { flex: 1 1 260px; min-width: 0; font-size: 12px; }
 .sx-hook-cmd .sx-hook-cmd-timeout { flex: 0 0 90px; width: 90px; }
 .sx-hook-cmd-fc { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--text); cursor: pointer; }
+
+/* Registries (settings/registries.js): the kind checkboxes of the edit block,
+   a registry's kind tabs and browse rows, and the remote item page. Remote
+   content renders in .sx-skill-preview (markdown) or .sx-reg-pre (text). */
+.sx-reg-kinds { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--text); }
+.sx-reg-kind { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.sx-reg-error { margin: 8px 0; font-size: 13px; color: var(--danger-fg); overflow-wrap: anywhere; white-space: pre-wrap; }
+.sx-reg-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 8px 0; }
+.sx-reg-browse { display: flex; flex-direction: column; gap: 10px; }
+.sx-reg-count { margin-bottom: 2px; }
+.sx-reg-browse-group { display: flex; flex-direction: column; }
+.sx-reg-group-title { margin: 8px 0 4px; font-size: 12px; font-weight: 600; color: var(--text-muted); overflow-wrap: anywhere; }
+.sx-reg-browse .sx-name, .sx-reg-browse .sx-meta { overflow-wrap: anywhere; word-break: break-word; }
+.sx-reg-browse .sx-main { min-width: 0; }
+.sx-reg-about { display: flex; flex-direction: column; gap: 8px; }
+.sx-reg-desc { margin: 0; color: var(--text); overflow-wrap: anywhere; }
+.sx-reg-info { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 13px; }
+.sx-reg-info-label { flex: 0 0 auto; min-width: 110px; color: var(--text-muted); }
+.sx-reg-info-value { flex: 1 1 200px; min-width: 0; color: var(--text); overflow-wrap: anywhere; }
+.sx-reg-actions { display: flex; gap: 8px; align-items: center; }
+.sx-reg-pre {
+  margin: 0; padding: 8px 12px; max-height: 60vh; overflow: auto;
+  border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); color: var(--text);
+  font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.sx-reg-warn-list { margin: 0; padding-left: 18px; font-size: 13px; color: var(--text); overflow-wrap: anywhere; }
+.sx-reg-fm { margin-bottom: 8px; max-height: 30vh; color: var(--text-muted); }

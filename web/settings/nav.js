@@ -26,7 +26,7 @@
       { id: "models", icon: "models", legacy: [] }, // rewritten: the old id "models" is its own
       { id: "permissions", icon: "permissions", legacy: [] }, // rewritten: the old id "permissions" is its own
       { id: "hooks", icon: "hooks", legacy: [] }, // rewritten: the old id "hooks" is its own
-      { id: "registries", icon: "registries", legacy: ["registries"] },
+      { id: "registries", icon: "registries", legacy: [] }, // rewritten: the old id "registries" is its own
     ] },
     { key: "help", items: [
       { id: "documentation", icon: "documentation", legacy: ["documentation"] },

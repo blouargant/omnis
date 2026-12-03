@@ -546,7 +546,7 @@
       sectionMenu: sectionMenu(),
       footerLink: {
         label: T("set.agents.browse"),
-        onClick: () => window.Settings && window.Settings.openSection("registries"),
+        onClick: () => OS.shell.go({ section: "registries", item: "kind:agents" }),
       },
     });
     const page = host.querySelector(".sx-list");

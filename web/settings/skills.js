@@ -385,7 +385,7 @@
       { label: T("set.skills.newSkill"), onClick: newSkill },
       { label: T("set.skills.uploadArchive"), onClick: pickArchive },
       { label: T("set.skills.newCommand"), onClick: () => { setTab("commands"); go({ section: "skills", item: "command:" }); } },
-      { label: T("set.skills.browse"), onClick: () => window.Settings && window.Settings.openSection("registries") },
+      { label: T("set.skills.browse"), onClick: () => go({ section: "registries", item: "kind:" + getTab() }) },
     ];
   }
 
@@ -405,7 +405,7 @@
       sectionMenu: sectionMenu(),
       footerLink: {
         label: T("set.skills.browse"),
-        onClick: () => window.Settings && window.Settings.openSection("registries"),
+        onClick: () => go({ section: "registries", item: "kind:" + tab }),
       },
     };
     if (tab === "commands") {
