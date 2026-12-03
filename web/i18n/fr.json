@@ -2033,5 +2033,7 @@
   "set.regs.tokenHint": "Facultatif, pour un dépôt privé. Il n'est plus jamais affiché.",
   "set.regs.tokenKeepHint": "Un jeton est enregistré. Laissez vide pour le garder ; saisissez-en un nouveau pour le remplacer.",
   "set.regs.tokenPlaceholder": "Jeton d'accès",
-  "set.regs.urlHint": "GitHub, GitLab ou Gitea (cloud ou auto-hébergé) ; une URL tree/<branche>/<chemin> pointe vers un dossier."
+  "set.regs.urlHint": "GitHub, GitLab ou Gitea (cloud ou auto-hébergé) ; une URL tree/<branche>/<chemin> pointe vers un dossier.",
+  "set.regs.reloadFailedWarn": "La configuration n'a pas été rechargée : {error}",
+  "set.regs.warnCount": "{count} avertissement(s)"
 }

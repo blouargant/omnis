@@ -2033,5 +2033,7 @@
   "set.regs.tokenHint": "Optional, for a private repository. It is never shown again.",
   "set.regs.tokenKeepHint": "A token is stored. Leave empty to keep it; type a new one to replace it.",
   "set.regs.tokenPlaceholder": "Access token",
-  "set.regs.urlHint": "GitHub, GitLab or Gitea (cloud or self-hosted); a tree/<branch>/<path> URL points at one folder."
+  "set.regs.urlHint": "GitHub, GitLab or Gitea (cloud or self-hosted); a tree/<branch>/<path> URL points at one folder.",
+  "set.regs.reloadFailedWarn": "The configuration was not reloaded: {error}",
+  "set.regs.warnCount": "{count} warning(s)"
 }

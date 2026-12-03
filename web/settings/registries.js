@@ -122,18 +122,22 @@
   // from this page counts as installed.
   const isInstalled = (regId, kind, it) => !!(it.installed || lastInstall.has(itemKey(regId, kind, it.dirPath)));
 
+  // reloadConfig reloads the configuration and the store sections an install
+  // may change; it resolves the error message when the reload failed (null
+  // otherwise). The caller reports it: a toast of its own would be replaced by
+  // the install toast right after.
   async function reloadConfig() {
     try {
       const r = await apiFetch("/api/config/reload", { method: "POST" });
       if (!r.ok) throw new Error((await readError(r)).message);
     } catch (e) {
-      OS.ui.toast(T("set.regs.reloadFailed", { error: errMsg(e) }), { timeoutMs: 15000 });
-      return;
+      return errMsg(e);
     }
     const st = OS.store && OS.store.default;
     if (!st) return;
     await Promise.all(["agent", "mcp", "a2a", "permissions"].map((n) =>
       Promise.resolve().then(() => st.section(n).load({ force: true })).catch(() => {})));
+    return null;
   }
 
   // install asks, posts, reports; resolves true when the item was installed.
@@ -169,9 +173,18 @@
     }
     const out = M.installResult(kind, res, { t: T });
     lastInstall.set(itemKey(reg.id, kind, it.dirPath), out);
-    if (M.needsReload(kind)) await reloadConfig();
-    OS.ui.toast((out.name || it.name) + ": " + T(out.message, { count: out.warnings.length }),
-      { timeoutMs: out.warnings.length ? 15000 : 6000 });
+    const reloadErr = M.needsReload(kind) ? await reloadConfig() : null;
+    const name = out.name || it.name;
+    if (reloadErr) {
+      // Listed with the install warnings on the item page too.
+      const n = out.warnings.length;
+      out.warnings.push(T("set.regs.reloadFailedWarn", { error: reloadErr }));
+      OS.ui.toast(name + ": " + T("set.regs.reloadFailed", { error: reloadErr }) +
+        (n ? " · " + T("set.regs.warnCount", { count: n }) : ""), { timeoutMs: 20000 });
+    } else {
+      OS.ui.toast(name + ": " + T(out.message, { count: out.warnings.length }),
+        { timeoutMs: out.warnings.length ? 15000 : 6000 });
+    }
     return true;
   }
 
@@ -384,16 +397,25 @@
   function itemRow(reg, kind, it, rebrowse) {
     it = Object.assign({}, it, { installed: isInstalled(reg.id, kind, it) });
     const open = () => go({ section: "registries", item: "item:" + reg.id + ":" + kind + ":" + it.dirPath });
-    return OS.ui.rowEl({
+    let btn = null;
+    const row = OS.ui.rowEl({
       name: it.name,
       badges: it.installed ? [{ text: T("set.reg.installed"), tone: "info" }] : [],
       meta: it.description || it.dirPath,
       action: {
         label: T(it.installed ? "set.regs.reinstall" : "set.regs.install"),
-        onClick: async () => { if (await install(reg, kind, it)) rebrowse(); },
+        onClick: async () => {
+          if (btn && btn.disabled) return;
+          if (btn) btn.disabled = true;
+          let done = false;
+          try { done = await install(reg, kind, it); } finally { if (btn) btn.disabled = false; }
+          if (done) rebrowse();
+        },
       },
       onOpen: open,
     });
+    btn = row.querySelector(".sx-action");
+    return row;
   }
 
   function tabsBlock(p) {

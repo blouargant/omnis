@@ -2033,5 +2033,7 @@
   "set.regs.tokenHint": "Opcional, para un repositorio privado. No se vuelve a mostrar.",
   "set.regs.tokenKeepHint": "Hay un token guardado. Déjelo vacío para conservarlo; escriba uno nuevo para reemplazarlo.",
   "set.regs.tokenPlaceholder": "Token de acceso",
-  "set.regs.urlHint": "GitHub, GitLab o Gitea (nube o autoalojado); una URL tree/<rama>/<ruta> apunta a una carpeta."
+  "set.regs.urlHint": "GitHub, GitLab o Gitea (nube o autoalojado); una URL tree/<rama>/<ruta> apunta a una carpeta.",
+  "set.regs.reloadFailedWarn": "La configuración no se recargó: {error}",
+  "set.regs.warnCount": "{count} aviso(s)"
 }
