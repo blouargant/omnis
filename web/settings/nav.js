@@ -23,7 +23,7 @@
       { id: "automations", icon: "automations", legacy: ["automation"] },
     ] },
     { key: "admin", items: [
-      { id: "models", icon: "models", legacy: ["models"] },
+      { id: "models", icon: "models", legacy: [] }, // rewritten: the old id "models" is its own
       { id: "permissions", icon: "permissions", legacy: ["permissions"] },
       { id: "hooks", icon: "hooks", legacy: ["hooks"] },
       { id: "registries", icon: "registries", legacy: ["registries"] },

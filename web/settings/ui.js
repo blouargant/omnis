@@ -53,6 +53,7 @@
       const b = el("button", "folder-ctx-item", it.label);
       b.type = "button";
       if (it.danger) b.classList.add("sx-danger");
+      if (it.tip) b.setAttribute("data-tip", it.tip);
       if (it.disabled) b.disabled = true;
       else b.addEventListener("click", () => { closeMenu(); if (it.onClick) it.onClick(); });
       m.appendChild(b);

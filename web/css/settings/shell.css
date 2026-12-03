@@ -311,3 +311,7 @@ textarea.sx-input.sx-instr-input { font-family: var(--font-mono, ui-monospace, m
 .sx-test-status.is-ok { color: var(--success-fg, var(--accent)); }
 .sx-test-status.is-fail { color: var(--danger-fg); }
 .sx-rows-list .sx-row { border-bottom: 1px solid var(--border); }
+
+/* Models section */
+.sx-models-used { display: flex; flex-wrap: wrap; gap: 6px; }
+.sx-detail-desc.is-error { color: var(--danger-fg); overflow-wrap: anywhere; }

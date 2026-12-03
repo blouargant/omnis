@@ -61,7 +61,7 @@
         title: T("set.overview.att.provider", { provider: p.ref }, "Provider {provider} is unreachable"),
         detail: p.error || "",
         actionLabel: T("set.overview.act.open", null, "Open"),
-        route: { section: "models", item: p.ref },
+        route: { section: "models", item: "provider:" + p.ref },
       });
     }
     if (src.update && src.update.available) {
