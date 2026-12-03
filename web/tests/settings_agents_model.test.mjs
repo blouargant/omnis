@@ -1,0 +1,100 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const M = require("../settings/agents-model.js");
+
+const doc = () => ({
+  agents: [
+    { name: "lead", enabled: true, leader: true, model_ref: "premium", tools: ["fs", "bg"], subagents: ["w"] },
+    { name: "w", enabled: true, tools: [] },
+    { name: "b", enabled: true, subagents: ["a"] },
+    { name: "a", enabled: true },
+    { name: "off", enabled: false },
+  ],
+  squads: [
+    { name: "s1", leader: "lead", members: ["w", "a"] },
+    { name: "s2", leader: "none", members: ["w"], hidden: true },
+  ],
+});
+
+test("applyAgentEdit deletes empties, keeps unknown keys", () => {
+  assert.deepEqual(M.applyAgentEdit({ name: "a" }, { skills: [] }), { name: "a" });
+  assert.deepEqual(
+    M.applyAgentEdit({ name: "a", subagents: ["w"], turn_reminder: "r", x: 1 }, { description: "d" }),
+    { name: "a", subagents: ["w"], turn_reminder: "r", x: 1, description: "d" });
+  assert.deepEqual(M.applyAgentEdit({ name: "a", lessons: false }, { lessons: true }), { name: "a" });
+  assert.deepEqual(M.applyAgentEdit({ name: "a", max_instances: 3 }, { max_instances: 1 }), { name: "a" });
+  assert.deepEqual(M.applyAgentEdit({ name: "a", max_tool_calls: 5 }, { max_tool_calls: 0 }), { name: "a" });
+  assert.equal(M.applyAgentEdit({ name: "a" }, { enabled: true }).enabled, true);
+  assert.equal(M.applyAgentEdit({ name: "a" }, { enabled: false }).enabled, false);
+});
+
+test("applySquadEdit keeps hidden", () => {
+  const r = M.applySquadEdit({ name: "s", leader: "l", hidden: true }, { description: "d" });
+  assert.deepEqual(r, { name: "s", leader: "l", hidden: true, description: "d" });
+});
+
+test("renameAgent rewrites references and does not mutate", () => {
+  const d = doc();
+  const before = JSON.stringify(d);
+  const r = M.renameAgent(d, "w", "worker");
+  assert.equal(JSON.stringify(d), before);
+  assert.ok(!/"w"/.test(JSON.stringify(r)));
+  assert.deepEqual(r.agents[0].subagents, ["worker"]);
+  assert.deepEqual(r.squads[0].members, ["worker", "a"]);
+  const r2 = M.renameAgent(d, "lead", "boss");
+  assert.equal(r2.squads[0].leader, "boss");
+  assert.ok(!JSON.stringify(r2).includes('"lead"'));
+});
+
+test("renameAgent / renameSquad reject bad names", () => {
+  assert.throws(() => M.renameAgent(doc(), "w", "a"));
+  assert.throws(() => M.renameAgent(doc(), "w", "Bad Name"));
+  assert.throws(() => M.renameSquad(doc(), "s1", "s2"));
+  assert.equal(M.renameSquad(doc(), "s1", "alpha").squads[0].name, "alpha");
+});
+
+test("teamCandidates excludes transitive dependents", () => {
+  const c = M.teamCandidates(doc(), "a");
+  assert.ok(!c.includes("b") && !c.includes("a") && !c.includes("off"));
+  assert.ok(c.includes("w"));
+});
+
+test("referencers", () => {
+  assert.deepEqual(M.referencers(doc(), "w").sort(), ["lead", "squad s1", "squad s2"]);
+});
+
+test("agentItems", () => {
+  const items = M.agentItems({ doc: doc(), warnings: [] });
+  const by = (id) => items.find((i) => i.id === id);
+  assert.equal(by("agent:off").state, "inactive");
+  assert.equal(by("agent:lead").state, "active");
+  assert.equal(by("agent:lead").meta, "premium · 2 tools · leader");
+  assert.equal(by("agent:w").meta, "inherits · 0 tools");
+  const g = M.agentItems({
+    doc: { agents: [{ name: "ghost", enabled: true }, { name: "ghostly", enabled: true }] },
+    warnings: ['squad "x" leader "ghost" is not an enabled agent'],
+  });
+  assert.equal(g[0].state, "attention");
+  assert.equal(g[1].state, "active");
+});
+
+test("squadItems and pluginItems", () => {
+  const s = M.squadItems({ doc: doc(), warnings: [] });
+  assert.equal(s[1].state, "inactive");
+  assert.equal(s[1].meta, "leaderless · 1 members");
+  assert.equal(s[0].meta, "leader lead · 2 members");
+  const p = M.pluginItems([{ name: "iaparc", version: "1.0", enabled: false, agents: ["x", "y"] }]);
+  assert.equal(p[0].id, "plugin:iaparc");
+  assert.equal(p[0].state, "inactive");
+  assert.equal(p[0].meta, "1.0 · 2 agents");
+});
+
+test("new*, search entries", () => {
+  assert.deepEqual(M.newAgent("n"), { name: "n", enabled: true });
+  assert.deepEqual(M.newSquad("s", "none"), { name: "s", leader: "none" });
+  const e = M.agentsSearchEntries(M.agentItems({ doc: doc(), warnings: [] }));
+  assert.equal(e[0].route.section, "agents");
+});
