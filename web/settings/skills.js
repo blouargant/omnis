@@ -285,12 +285,14 @@
       cancelText: T("common.cancel"),
       danger: true,
     });
-    if (!ok) return;
+    if (!ok) return false;
     try {
       await UC().remove(it.name); // fires onChanged, which repaints
       OS.ui.toast(T("set.skills.commandDeleted", { name: it.name }));
+      return true;
     } catch (e) {
       OS.ui.toast(T("set.skills.actionFailed", { error: (e && e.message) || String(e) }));
+      return false;
     }
   }
 
@@ -663,6 +665,101 @@
     });
   }
 
+  // ---- command page (also the new-command page: name "") ----
+  // Opening and leaving write nothing; the only write is the block's Save.
+  let cmdPage = null;
+
+  async function saveCommand(p, v) {
+    const name = String(v.name || "").trim();
+    const bare = name.replace(/^\//, "").toLowerCase();
+    if (commandList().some((x) => x.kind === "builtin" && x.name.toLowerCase() === bare)) {
+      return { ok: false, reason: "invalid", message: T("set.skills.cmd.err.builtin", { name: bare }) };
+    }
+    const body = JSON.stringify({ name, description: v.description, args: v.args, prompt: v.prompt });
+    let r;
+    try {
+      r = await apiFetch(p.name ? "/api/user-commands/" + enc(p.name) : "/api/user-commands", { method: p.name ? "PUT" : "POST", body });
+    } catch (e) {
+      OS.ui.toast(T("set.skills.saveFailed", { error: (e && e.message) || String(e) }));
+      return { ok: false };
+    }
+    if (!r.ok) return { ok: false, reason: "invalid", message: (await readError(r)).message };
+    await fetchCommands();
+    OS.ui.toast(T("set.skills.cmd.saved", { name: bare }));
+    if (bare !== p.name) {
+      // Leave after the block took the saved values, or the leave guard asks.
+      setTimeout(() => { if (cmdPage === p) go({ section: "skills", item: "command:" + bare }); }, 0);
+    }
+    return { ok: true };
+  }
+
+  function commandBlock(p, c) {
+    const box = el("div", "sx-skill-md");
+    box.appendChild(OS.ui.editBlock({
+      fields: [
+        { key: "name", kind: "text", label: T("set.skills.field.name"), hint: T("set.skills.cmd.nameHint"), placeholder: "my-command", value: c.name },
+        { key: "description", kind: "text", label: T("set.skills.cmd.description"), value: c.description || "" },
+        { key: "args", kind: "text", label: T("set.skills.cmd.args"), hint: T("set.skills.cmd.argsHint"), placeholder: "<file> [message]", value: c.args || "" },
+        { key: "prompt", kind: "textarea", label: T("set.skills.cmd.prompt"), hint: T("set.skills.cmd.promptHint"), rows: 10, inputClass: "sx-skill-md-input", value: c.prompt || "" },
+      ],
+      onSave: (v) => saveCommand(p, v),
+    }));
+    return box;
+  }
+
+  function notFoundPage(host, name) {
+    OS.ui.detailPage(host, {
+      crumbs: crumbs([{ label: "/" + name }]),
+      title: "/" + name,
+      description: T("set.skills.cmd.notFound", { name }),
+    });
+    const desc = host.querySelector(".sx-detail-desc");
+    if (desc) desc.classList.add("is-error");
+  }
+
+  async function renderCommandPage(host, name, seq) {
+    const p = { host, name };
+    cmdPage = p;
+    host.innerHTML = "";
+    host.appendChild(el("div", "sx-meta", T("set.overview.loading")));
+    await fetchCommands();
+    if (seq !== renderSeq || cmdPage !== p || !host.isConnected) return;
+    const c = name ? (UC() ? UC().list() : []).find((x) => x && x.name === name) : { name: "", description: "", args: "", prompt: "" };
+    if (!c) return notFoundPage(host, name);
+    const menu = name ? [
+      { label: T("set.skills.duplicate"), onClick: () => duplicateCommand({ name }) },
+      { label: T("set.skills.delete"), danger: true, onClick: async () => { if (await deleteCommand({ name })) go({ section: "skills" }); } },
+    ] : [];
+    const title = name ? "/" + name : T("set.skills.newCommand");
+    OS.ui.detailPage(host, {
+      crumbs: crumbs([{ label: title }]),
+      title,
+      menu,
+      description: name ? T("set.skills.cmd.runHint", { name }) : T("set.skills.cmd.newHint"),
+      blocks: [{ title: T("set.skills.cmd.definition"), el: commandBlock(p, c) }],
+    });
+    return undefined;
+  }
+
+  function renderBuiltinPage(host, name) {
+    const b = commandList().find((x) => x.kind === "builtin" && x.name === name);
+    if (!b) return notFoundPage(host, name);
+    const box = el("div", "sx-skill-about");
+    box.appendChild(infoLine(T("set.skills.field.name"), "/" + b.name));
+    const secKey = "set.skills.cmd.sec." + b.section;
+    const sec = b.section ? T(secKey) : "";
+    box.appendChild(infoLine(T("set.skills.cmd.section"), sec && sec !== secKey ? sec : b.section || "-"));
+    box.appendChild(infoLine(T("set.skills.cmd.description"), b.meta || T("set.skills.noDescription")));
+    box.appendChild(el("p", "settings-hint sx-conn-line", T("set.skills.cmd.builtinReadonly")));
+    OS.ui.detailPage(host, {
+      crumbs: crumbs([{ label: "/" + b.name }]),
+      title: "/" + b.name,
+      description: T("set.skills.cmd.runHint", { name: b.name }),
+      blocks: [{ title: T("set.skills.cmd.builtinTitle"), el: box }],
+    });
+    return undefined;
+  }
+
   function renderItem(host, route) {
     current = null;
     ++renderSeq;
@@ -673,12 +770,8 @@
     const name = i < 0 ? "" : item.slice(i + 1);
     if (!["skill", "command", "builtin"].includes(kind)) return go({ section: "skills" });
     if (kind === "skill") return renderSkillPage(host, name, renderSeq);
-    OS.ui.detailPage(host, {
-      crumbs: crumbs([{ label: name || T("set.skills.newCommand") }]),
-      title: kind === "skill" ? name : "/" + (name || "…"),
-      description: T("set.skills.pageSoon"),
-    });
-    return undefined;
+    if (kind === "command") return renderCommandPage(host, name, renderSeq);
+    return renderBuiltinPage(host, name);
   }
 
   function render(host, route) {
