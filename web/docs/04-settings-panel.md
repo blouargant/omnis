@@ -184,14 +184,17 @@ The section menu offers **Add MCP server**, **Add A2A peer**, **Import MCP JSON*
 
 Opening a row shows its page:
 
-- **General** — enable/disable, when its tools load (always / on demand), apps,
-  skills sync: choices saved at once.
+- **General** — **Type** (stdio or http), **Load tools** (automatic, always on
+  demand, always declared) and **Apps** (automatic or off): choices saved at
+  once. Read-only lines show when the server is marked read-only or requires a
+  program; change those in the JSON.
 - **Connection** — command, args, env (or URL and headers) with **Save** /
   **Cancel**. You can rename a connector; the page warns when agents still use
   the old name.
-- **Authentication** — for OAuth servers, **Connect** / **Sign out** for your own
-  account.
-- **Skills** — the skills the server publishes, with **Sync**.
+- **Authentication** — for HTTP servers, static headers or OAuth (client id,
+  scopes); for OAuth servers, **Connect** / **Sign out** for your own account.
+- **Skills** (HTTP servers) — whether to sync the skills the server publishes
+  (automatic or off), the skills it has, the last sync, and **Sync**.
 - **A2A peers** — URL, description, default squad, session name, "create session
   if missing", and headers (values support `${input:id}`).
 

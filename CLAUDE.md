@@ -9055,15 +9055,15 @@ in later plans.
 | File | Role |
 |---|---|
 | [nav.js](web/settings/nav.js) | Menu model: `NAV_GROUPS` (Overview · Preferences · Connectors/Agents & squads/Skills & commands/Automations · Models/Permissions/Hooks/Registries · Documentation), `resolveSection(id)` mapping every **old flat-menu id** (`mcp`, `a2a`, `agent`, `user-commands`, `automation`…) and the extra alias `appearance` → `preferences` onto `{section, legacy}`. Pure; node-tested. |
-| [ui.js](web/settings/ui.js) | Shared widgets: list/row/detail helpers and `toast`. |
-| [shell.js](web/settings/shell.js) | Owns `#settings-modal` and **`window.Settings`**; routes; hosts registered sections; bridges the others (below). Pure, node-tested: `nextEscapeAction`, `isDetailRoute`, `menuEntries`. |
+| [ui.js](web/settings/ui.js) | Shared widgets: list/row/detail helpers, `toast`, the field widgets (`selectField`, `toggleField`, `cleanList`/`cleanMap`), `editBlock` (Save/Cancel block of text/list/map/select/toggle fields; the values sent become the saved ones, so text typed during a save stays dirty; `blk.sxReset()` drops its edits) and the page-level dirty set: `pageDirty()` and `confirmLeave()` (Keep editing / Discard, one pending confirm). Pure, node-tested: `groupItems`, `filterItems`. |
+| [shell.js](web/settings/shell.js) | Owns `#settings-modal` and **`window.Settings`**; routes; hosts registered sections; bridges the others (below). Pure, node-tested: `nextEscapeAction`, `isDetailRoute`, `menuEntries`, `allowLeave`. |
 | [search.js](web/settings/search.js) | Pure, case- and diacritic-insensitive ranked search over section/entry labels, paths and keywords. |
 | [overview.js](web/settings/overview.js) | The Overview page; `collectAttention` and `tiles` are pure and node-tested. |
 | [prefs.js](web/settings/prefs.js) | Preference core moved out of the old settings.js: theme catalogue + `applyTheme`, `saveNotifications`, `savePromptSuggestions`, `syncThemeFromServer`, the `prefsReady` promise (server `preferences.json` ⇄ localStorage cache). `editCount` counts the user's own changes: a server sync that started before one skips its reconcile, so it never reverts a click. |
 | [preferences.js](web/settings/preferences.js) | The **Preferences** section (theme, language, prompt suggestions, desktop notifications); contributes its own search entries. |
 | [store.js](web/settings/store.js) | The per-section **store** (load, change/save, Undo, ETag) — see "Saving (store)". |
-| [connectors-model.js](web/settings/connectors-model.js) | Pure, node-tested model of the Connectors page: merges MCP servers + A2A peers into list rows (tabs, groups, "Used by …"), ignores malformed entries. |
-| [connectors.js](web/settings/connectors.js) | The **Connectors** section: list, detail pages, inputs pages, JSON pages. |
+| [connectors-model.js](web/settings/connectors-model.js) | Pure, node-tested model of the Connectors page: `connectorItems` (MCP servers + A2A peers as list rows: kind, meta, "Used by …", state; malformed entries ignored), `newMcpServer`, `renameKey` (keeps key order), `applyMcpEdit`/`applyA2AEdit` (set the touched keys, delete an emptied one, keep every other key), `mergeImport` (an mcp.json snippet: a server name in use gets `-2`; Ruling R3 — an input identical to an existing one with the same id is reused, a different one is renamed `id-2` and the `${input:…}` references of the imported servers follow; reports `added`, `renamed`, `inputs`, `reused`, `inputRenames`), `connectorSearchEntries`. |
+| [connectors.js](web/settings/connectors.js) | The **Connectors** section: list, detail pages, inputs pages, JSON pages. Each visit (and `refreshMcpAuth`, and the assistant's re-render) force-loads the `mcp`/`a2a` docs and refetches agents/status/OAuth, so changes made elsewhere show; within a visit repaints use the store's copy. |
 | [assistant.js](web/settings/assistant.js) | The Helper chat (see "Settings Assistant"). |
 | [web/settings.js](web/settings.js) | The **legacy editors**, now an IIFE that only exposes **`window.SettingsLegacy`** `{mount(host, id), hasUnsaved(id?), invalidate(id), onDialogToggle(open), restart, refreshSchedules, refreshMcpAuth, refreshEventSubs}` — it no longer owns the dialog or `window.Settings`. |
 
@@ -9127,10 +9127,15 @@ in later plans.
   (`NESTED_DIALOGS`, Monaco…) and an **open dropdown** (`[aria-expanded="true"]`)
   keep the key; then the **assistant drawer** closes; a **non-empty search**
   clears; a **detail page** goes back to its list; only then the dialog closes.
-  **Unsaved edits are kept with no prompt**: closing leaves the legacy editor
-  state untouched (`SettingsLegacy.hasUnsaved`), so reopening shows it and Save
-  still saves it; `beforeunload` guards a reload. Code-driven closes
-  (`selectSession`, `newChat`) stay synchronous.
+  **Unsaved edits of a rewritten section ask first**: leaving the page (`go()` to
+  another route) or closing it from ✕/Escape (`requestClose()`) with a dirty edit
+  block asks **Keep editing / Discard** (`ui.confirmLeave`). **Bridged editors**
+  keep their edits with no prompt (closing leaves the legacy state untouched,
+  `SettingsLegacy.hasUnsaved`, so reopening shows it and Save still saves it), and
+  so does a **code-driven `close()`** (`selectSession`, `newChat`), which stays
+  synchronous; `beforeunload` guards a reload. The assistant's `hasUnsaved` is
+  `ui.pageDirty()` on a rewritten section, so a Helper change never re-renders
+  over unsaved text (it shows its "unsaved edits" note instead).
 - **Reload/restart banner**: the legacy editor's `placeBanner` puts
   `#restart-banner` at the top of `.settings-modal-page` while the dialog is open
   (back at the top of `#chat-area` when it closes); the Overview's restart action
@@ -9147,7 +9152,15 @@ in later plans.
   (an edit block, incl. rename with a "still used by" note), Authentication/OAuth
   (Connect / Sign out), Skills (Sync), A2A fields. Section menu: Add MCP server /
   Add A2A peer / Import MCP JSON (Undo kept) / inputs / Edit as JSON; "Browse
-  registries" opens the Registries section. The legacy MCP/A2A renderers in
+  registries" opens the Registries section. **Per-visit forced load:** opening
+  the list or a detail page (navigation, the assistant's re-render) and
+  `refreshMcpAuth` call `fetchAll(true)` — the docs are reloaded from the server
+  (a failed reload keeps the copy loaded earlier) and agents/status/OAuth are
+  refetched; the store events of that load do not paint until the visit's first
+  paint. A reload under a kept dirty block: field blocks write only touched keys;
+  the **JSON page** flags its block ("The file changed since you started
+  editing…", **Reload text**) and asks before a Save replaces the newer version.
+  The store drops a GET that answers after a write it started before. The legacy MCP/A2A renderers in
   `web/settings.js` are unreachable and go with the file in plan 9.
 - **Saving (store)** ([store.js](web/settings/store.js)): one store per config
   section. `load` is cached; **selects/toggles call `change()`** (grouped in 600 ms
@@ -9156,7 +9169,8 @@ in later plans.
   failed reload toasts "saved but not applied") and calls
   `SettingsLegacy.invalidate(name)`. **Undo** re-sends the previous document with
   the write's ETag — never `/api/settings/rollback`. A 409 shows "Changed
-  elsewhere · Reload". Option `{message}` sets the toast; a null document is
+  elsewhere · Reload"; a 409 on an Undo shows "Can't undo: this section changed
+  since (perhaps by you)" (`set.store.undoStale`) with the same Reload. Option `{message}` sets the toast; a null document is
   edited from `{}`. Text fields use `editBlock` (Save/Cancel) from
   [ui.js](web/settings/ui.js), which also has `selectField`, `toggleField`,
   `cleanList`/`cleanMap` and the **leave guard** (`confirmLeave`: one pending
@@ -9167,7 +9181,10 @@ in later plans.
   [server/config.go](server/config.go)): `GET /api/config/parsed/:name` returns an
   `ETag` header and body `etag` (sha256 of the returned `data`); `PUT` honours
   `If-Match` (mismatch → 409 `{error:"changed elsewhere", etag}`, nothing written;
-  no header ⇒ old behaviour) and returns the new etag. **GOTCHA:** for section
+  no header ⇒ old behaviour) and returns the new etag. Each section's PUTs are
+  serialised (`sectionLock`), so the If-Match check and the write are one step.
+  `TestShippedConnectorsConfigRoundTrip` round-trips the shipped
+  `mcp_config.json`/`a2a_config.json` as a system layer. **GOTCHA:** for section
   `agent` the hash covers the *resolved* runtime view (model, source, plugin…), so
   it can change without a file edit — the Agents section must not use it until
   plan 3 hashes the authored view.
