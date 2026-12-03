@@ -189,6 +189,8 @@
   "app.provider.stillBad": "Aún no se puede conectar: {providers}. Comprueba los valores e inténtalo de nuevo.",
   "app.provider.connected": "Conectado — agente recargado.",
   "app.provider.failed": "Error: {error}",
+  "app.provider.conflictRetry": "Modificado en otro lugar — guarde de nuevo para aplicar sus valores sobre la nueva versión.",
+  "app.provider.noStore": "La configuración aún no está cargada: recargue la página e inténtelo de nuevo.",
   "app.toast.openSession": "Abrir la sesión",
   "app.folder.createFailed": "error al crear",
   "app.folder.renameFailed": "error al renombrar",

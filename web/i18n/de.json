@@ -189,6 +189,8 @@
   "app.provider.stillBad": "Verbindung immer noch nicht möglich: {providers}. Überprüfen Sie die Werte und versuchen Sie es erneut.",
   "app.provider.connected": "Verbunden — Agent neu geladen.",
   "app.provider.failed": "Fehlgeschlagen: {error}",
+  "app.provider.conflictRetry": "Anderswo geändert — erneut speichern, um Ihre Werte auf die neue Version anzuwenden.",
+  "app.provider.noStore": "Die Einstellungen sind noch nicht geladen: Seite neu laden und erneut versuchen.",
   "app.toast.openSession": "Sitzung öffnen",
   "app.folder.createFailed": "Erstellen fehlgeschlagen",
   "app.folder.renameFailed": "Umbenennen fehlgeschlagen",

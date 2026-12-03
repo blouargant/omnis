@@ -15857,7 +15857,7 @@ async function openProviderHealthModal() {
   };
 
   ok.addEventListener("click", async () => {
-    if (!models) { setStatus(tr("app.provider.failed", { error: "settings store not loaded" }), "is-error"); return; }
+    if (!models) { setStatus(tr("app.provider.noStore"), "is-error"); return; }
     const edits = fields.map((f) => ({ rk: f.rk, base: f.baseEl.value.trim(), key: f.keyEl.value.trim() }));
     ok.disabled = true;
     setStatus(tr("app.provider.saving"));
@@ -15874,8 +15874,12 @@ async function openProviderHealthModal() {
       }, { quietError: true });
       if (!res || !res.ok) {
         ok.disabled = false;
-        if (res && res.reason === "conflict") setStatus(tr("set.store.conflict"), "is-error");
-        else setStatus(tr("app.provider.failed", { error: (res && res.message) || "" }), "is-error");
+        if (res && res.reason === "conflict") {
+          // Take the new version: the next Save applies the typed values
+          // (base URL, a non-blank key) over it.
+          await models.load({ force: true }).catch(() => {});
+          setStatus(tr("app.provider.conflictRetry"), "is-error");
+        } else setStatus(tr("app.provider.failed", { error: (res && res.message) || "" }), "is-error");
         return;
       }
       window.dispatchEvent(new CustomEvent("omnis:config-reloaded", { detail: {} }));

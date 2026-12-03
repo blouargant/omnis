@@ -187,6 +187,13 @@ button.sx-crumb:hover { color: var(--text); text-decoration: underline; }
   font-size: 13px;
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.3);
 }
+/* Toast raised outside the Settings dialog: fixed on the page, above the
+   ui-modal overlays (z 1100) so its action stays clickable. */
+.sx-toast--page {
+  position: fixed;
+  bottom: 24px;
+  z-index: 1200;
+}
 .sx-toast-action {
   padding: 0;
   border: none;

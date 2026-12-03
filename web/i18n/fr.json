@@ -189,6 +189,8 @@
   "app.provider.stillBad": "Toujours impossible de se connecter : {providers}. Vérifiez les valeurs et réessayez.",
   "app.provider.connected": "Connecté — agent rechargé.",
   "app.provider.failed": "Échec : {error}",
+  "app.provider.conflictRetry": "Modifié ailleurs — enregistrez à nouveau pour appliquer vos valeurs sur la nouvelle version.",
+  "app.provider.noStore": "Les paramètres ne sont pas encore chargés : rechargez la page et réessayez.",
   "app.toast.openSession": "Ouvrir la session",
   "app.folder.createFailed": "échec de la création",
   "app.folder.renameFailed": "échec du renommage",

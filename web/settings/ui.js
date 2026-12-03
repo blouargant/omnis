@@ -256,8 +256,12 @@
       a.addEventListener("click", () => { dismiss(); if (o.onAction) o.onAction(); });
       t.appendChild(a);
     }
-    const host = document.querySelector(".settings-modal-dialog") || document.body;
-    host.appendChild(t);
+    // In the Settings dialog while it is shown; otherwise (a store write from
+    // the chat, e.g. the provider-health modal) on the page, above modals.
+    const modal = document.getElementById("settings-modal");
+    const dialog = modal && !modal.hidden ? modal.querySelector(".settings-modal-dialog") : null;
+    if (!dialog) t.classList.add("sx-toast--page");
+    (dialog || document.body).appendChild(t);
     toastEl = t;
     toastTimer = setTimeout(dismiss, o.timeoutMs == null ? 6000 : o.timeoutMs);
     return t;

@@ -189,6 +189,8 @@
   "app.provider.stillBad": "Still can't connect: {providers}. Check the values and try again.",
   "app.provider.connected": "Connected — agent reloaded.",
   "app.provider.failed": "Failed: {error}",
+  "app.provider.conflictRetry": "Changed elsewhere — Save again to apply your values over the new version.",
+  "app.provider.noStore": "Settings are not loaded yet: reload the page and try again.",
   "app.toast.openSession": "Open the session",
   "app.folder.createFailed": "create failed",
   "app.folder.renameFailed": "rename failed",
