@@ -73,8 +73,16 @@
     }
     return out;
   }
+  // An agent that HAS a non-empty list and gets it emptied keeps an explicit
+  // []: deleting the key would let a lower config layer's list come back
+  // (the delta writer sees no override). An agent with no list stays without.
   const applyAgentEdit = (agent, values) => {
     const out = applyEdit(agent, values);
+    for (const k of Object.keys(values || {})) {
+      const v = values[k];
+      const had = isObj(agent) && Array.isArray(agent[k]) && agent[k].length > 0;
+      if (had && (v === undefined || v === null || (Array.isArray(v) && v.length === 0))) out[k] = [];
+    }
     if (values && values.enabled === true) out.enabled = true;
     return out;
   };

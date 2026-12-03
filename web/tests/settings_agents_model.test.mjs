@@ -19,6 +19,14 @@ const doc = () => ({
   ],
 });
 
+test("applyAgentEdit keeps [] when a list is emptied, nothing when there was none", () => {
+  assert.deepEqual(M.applyAgentEdit({ name: "a", subagents: ["w"] }, { subagents: [] }), { name: "a", subagents: [] });
+  assert.deepEqual(M.applyAgentEdit({ name: "a", skills: ["s"] }, { skills: undefined }), { name: "a", skills: [] });
+  assert.deepEqual(M.applyAgentEdit({ name: "a", deferred_tools: ["lsp_*"] }, { deferred_tools: [] }), { name: "a", deferred_tools: [] });
+  assert.deepEqual(M.applyAgentEdit({ name: "a", tools: [] }, { tools: [] }), { name: "a" });
+  assert.deepEqual(M.applyAgentEdit({ name: "a" }, { subagents: [] }), { name: "a" });
+});
+
 test("applyAgentEdit deletes empties, keeps unknown keys", () => {
   assert.deepEqual(M.applyAgentEdit({ name: "a" }, { skills: [] }), { name: "a" });
   assert.deepEqual(
