@@ -20,7 +20,7 @@
       { id: "connectors", icon: "connectors", legacy: ["mcp", "a2a"] },
       { id: "agents", icon: "agents", legacy: ["agent"] },
       { id: "skills", icon: "skills", legacy: [] }, // rewritten: the old id "skills" is its own
-      { id: "automations", icon: "automations", legacy: ["automation"] },
+      { id: "automations", icon: "automations", legacy: [] }, // rewritten: the old id "automation" is an alias
     ] },
     { key: "admin", items: [
       { id: "models", icon: "models", legacy: [] }, // rewritten: the old id "models" is its own
@@ -40,6 +40,7 @@
   const EXTRA_ALIASES = {
     appearance: "preferences", squads: "agents", plugins: "agents",
     "user-commands": { section: "skills", tab: "commands" },
+    automation: "automations",
   };
 
   const FALLBACK_SECTION = "overview";

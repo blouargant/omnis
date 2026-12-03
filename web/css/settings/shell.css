@@ -354,3 +354,8 @@ textarea.sx-input.sx-skill-md-input {
 .sx-skill-preview { padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); color: var(--text); overflow-wrap: anywhere; max-height: 60vh; overflow-y: auto; }
 .sx-skill-preview[hidden] { display: none; }
 .sx-skill-md .sx-field-label:empty { display: none; }
+
+/* Automations page (web/settings/automations.js): a load error above the list,
+   the chat-commands hint under it. */
+.sx-conn-note.is-error { color: var(--danger-fg); overflow-wrap: anywhere; }
+.sx-auto-hint { margin: 14px 0 0; font-size: 12px; color: var(--text-muted); overflow-wrap: anywhere; }

@@ -25,6 +25,7 @@ test("collectAttention lists oauth, provider, then subscription problems", () =>
   assert.equal(items[1].detail, "timeout");
   assert.deepEqual(items[1].route, { section: "models", item: "provider:scw" });
   assert.equal(items[2].action, "retrySub");
+  assert.deepEqual(items[2].route, { section: "automations", item: "event:s1" });
 });
 
 test("collectAttention covers update, skills errors, warnings and restart", () => {

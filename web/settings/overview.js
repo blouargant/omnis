@@ -82,7 +82,7 @@
         title: T("set.overview.att.sub", { server: s.server, event: s.event }, "Event subscription {server}/{event} is stuck"),
         detail: s.last_error || s.status,
         actionLabel: T("set.overview.act.retry", null, "Retry"),
-        route: { section: "automations", item: s.id },
+        route: { section: "automations", item: "event:" + s.id },
         action: "retrySub",
         id: s.id,
       });

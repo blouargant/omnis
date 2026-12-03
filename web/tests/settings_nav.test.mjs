@@ -47,6 +47,11 @@ test("the old squads and plugins ids land on the agents section", () => {
   assert.deepEqual(resolveSection("plugins"), { section: "agents", legacy: null });
 });
 
+test("the old automation id lands on the rewritten automations section", () => {
+  assert.deepEqual(resolveSection("automation"), { section: "automations", legacy: null });
+  assert.deepEqual(resolveSection("automations"), { section: "automations", legacy: null });
+});
+
 test("an unknown id falls back to overview", () => {
   assert.deepEqual(resolveSection("nope"), { section: "overview", legacy: null });
 });

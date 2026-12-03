@@ -467,17 +467,35 @@
     if (!st.open) open(); // already open: stay on the current section
   });
 
+  // refreshSection calls the refresh() of a registered section when it is on
+  // screen; false when it is not (the caller then falls back to legacy).
+  function refreshSection(id) {
+    const def = sections.get(id);
+    if (!st.open || st.route.section !== id || !def || typeof def.refresh !== "function") return false;
+    const fail = (err) => console.error("settings refresh:", id, err);
+    try { Promise.resolve(def.refresh()).catch(fail); } catch (err) { fail(err); }
+    return true;
+  }
+
   window.Settings = {
     open, close, isOpen, openSection,
     prefsReady: OS.prefs ? OS.prefs.prefsReady : Promise.resolve(null),
     saveNotifications: (enabled) => (OS.prefs ? OS.prefs.saveNotifications(enabled) : Promise.resolve()),
-    refreshSchedules: () => { if (L()) L().refreshSchedules(); },
+    // On the rewritten Automations section the section refreshes itself;
+    // anywhere else the legacy editor decides (it refreshes only its own panel).
+    refreshSchedules: () => {
+      if (refreshSection("automations")) return;
+      if (L()) L().refreshSchedules();
+    },
     refreshMcpAuth: () => {
       if (L()) L().refreshMcpAuth();
       if (st.open && st.route.section === "overview" && OS.overview) OS.overview.refresh();
       if (st.open && st.route.section === "connectors" && OS.connectors) OS.connectors.refresh();
     },
-    refreshEventSubs: () => (L() ? L().refreshEventSubs() : undefined),
+    refreshEventSubs: () => {
+      if (refreshSection("automations")) return;
+      if (L()) L().refreshEventSubs();
+    },
   };
   OS.shell = { registerSection, go, route: () => Object.assign({}, st.route), nextEscapeAction, isDetailRoute,
     requireRestart: () => requireRestart(window.localStorage, window.SettingsLegacy) };
