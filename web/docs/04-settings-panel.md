@@ -2,11 +2,15 @@
 
 Open Settings from the **account button** at the bottom of the sidebar
 (**Settings**, or press `Ctrl+,` / `⌘,`). Settings open in a **dialog over the
-chat**, which stays as it was behind it. Close the dialog with **✕** or
-**Escape**; edits you haven't saved are kept until you save or discard them.
-The account menu's **Preferences**, **Language** and **Documentation** entries
-open the dialog directly on those sections. **Escape** closes the dialog (after
-closing an open assistant drawer or clearing the search).
+chat**, which stays as it was behind it. The account menu's **Preferences**,
+**Language** and **Documentation** entries open the dialog directly on those
+sections.
+
+Close the dialog with **✕** or **Escape**. **Escape** first closes what is on
+top: the assistant drawer, then the search, then a detail page (back to its
+list), and only then the dialog. If a text field holds changes you have not
+saved, leaving the page or closing the dialog asks **Keep editing** or
+**Discard**; reloading or closing the browser tab asks too.
 
 ## Sections
 
@@ -15,12 +19,26 @@ The dialog opens on **Overview**. The left column lists the sections, grouped
 Automations; Models, Permissions, Hooks, Registries; Documentation), with a
 **search box** at the top.
 
+| Section | What it edits |
+|---|---|
+| **Preferences** | Your theme, language, prompt suggestions and desktop notifications (`preferences.json`). |
+| **Connectors** | MCP servers and remote A2A agents, in one list (`mcp_config.json`, `a2a_config.json`). |
+| **Agents & squads** | Agents, squads, Claude Code plugins and fleet-wide settings (`agents.json` + `registry/agents/`). |
+| **Skills & commands** | Skill playbooks and your own slash commands (`registry/skills/`, `user_commands.json`). |
+| **Automations** | Schedules, loops and event subscriptions. |
+| **Models** | Providers, model profiles, the single-model override, the embedding and `/goal` evaluator models (`models.json`). |
+| **Permissions** | The default permission mode and the deny / ask / allow rules (`permissions.json`). |
+| **Hooks** | Shell commands fired at lifecycle moments (`hooks.json`). |
+| **Registries** | Git repositories to browse and install items from (`remote_registries.json`). |
+| **Documentation** | These pages. |
+
 ### Search
 
 Type in the search box and the menu is replaced by ranked results: section names
-and the individual settings they contain (a theme, the language,
-notifications…). Matching ignores case and accents. Pick a result to jump to it;
-the setting is briefly highlighted. **Escape** clears the search.
+and the things they contain (a theme, the language, an MCP server, an agent, a
+model, a skill, a rule, a hook, a registry, a documentation page…). Matching
+ignores case and accents. Pick a result to jump to it; the setting is briefly
+highlighted. **Escape** clears the search.
 
 ### Overview
 
@@ -28,57 +46,69 @@ The landing page shows what needs your attention — an MCP server you must sign
 in to, a model provider that is unreachable, an available update, a pending
 restart, a failing event subscription, a skills sync error or a configuration
 warning — each with a button to fix it or go to the right section. Below, one
-tile per area (Connectors, Agents, Models, Security…) summarises its state in a
-line and opens it.
+tile per area (Agents & squads, Connectors, Models, Security) summarises its
+state in a line and opens it.
 
-### Preferences
+### Lists and pages
 
-Personal settings: **Theme** (see [Appearance & Themes](05-themes.md)),
-**Language**, **Prompt suggestions** and **Desktop notifications**. They apply
-immediately — there is no Save button. The account menu's **Preferences** and
-**Language** entries open this section.
+Most sections open on a **list**: tabs when the section holds several kinds of
+things (Connectors: All / MCP / A2A; Agents & squads: Agents / Squads / Plugins;
+Skills & commands: Skills / Commands…), a filter box, and rows grouped as
+**Needs attention**, **Active** and **Inactive**. A row's **⋯** menu holds its
+actions; the **⋯** menu next to the section title holds the section's own
+(add, import, **Edit as JSON**…).
 
-### Other sections
+Opening a row shows its **page**, made of blocks. The path above the title
+(e.g. *Agents & squads › coder*) leads back to the list; so does **Escape**.
+**Edit as JSON** opens the raw text of a whole file or of one item, for anything
+the page does not cover.
 
-Some sections still use their original editors, shown inside the new dialog; more
-will move to the new layout in upcoming releases. Each maps either to a file on
-disk or to a client-only view:
+## Saving
 
-| Section        | Backing file                  | Purpose |
-|---|---|---|
-| **Skills & commands** | `registry/skills/`, `user_commands.json` | Playbooks the agent can load on demand, and your own slash commands (see [Skills](11-skills.md) and [Commands](18-commands.md)). |
-| **Agents & squads** | `agents.json` + `registry/agents/` | Roles, model profiles, tool wiring, global env. Per-agent details live in `registry/agents/<name>/`. |
-| **Hooks**      | `hooks.json`           | Shell commands fired at lifecycle moments (before/after a tool, on prompt/session/compaction). |
-| **Connectors** | `mcp_config.json`, `a2a_config.json` | External tool servers (MCP) and remote A2A agents, in one list. |
-| **Documentation** | (client only)              | This page. |
+There is no global Save button.
 
-Sections that have not been redesigned yet show a **Form / Raw JSON** toggle
-above their content; Raw JSON switches it to a text editor.
+- **Choices** (selects, toggles, chips) are saved **at once**; a few quick
+  clicks in a row are saved together.
+- **Text fields** sit in a block with its own **Save** and **Cancel**.
+- After each save the agent configuration reloads on its own — no Reload click
+  — and a toast says **Saved** with an **Undo** button that puts the previous
+  version back. If the reload fails, the toast says the change was saved but not
+  applied.
+- Some changes ask first: a change to a credential (an API key, a base URL, an
+  MCP server's environment or headers), every change in **Permissions** and
+  **Hooks**, deleting anything.
+- **Skills & commands**, **Automations** (except Pause / Resume),
+  **Registries** and the plugin switch save only when you act (Save, Run,
+  Install, Delete) and have no Undo.
 
-## Save flow
+### When the file changed elsewhere
 
-In the redesigned sections (**Connectors**, **Agents & squads**, **Models**,
-Preferences) there is no global Save button. Choices (selects, toggles) are saved **immediately**; text fields have
-their own **Save** / **Cancel** buttons. After each save the agent reloads on its
-own and a toast appears with an **Undo** button that restores the previous
-value. If you try to leave a page with unsaved text, you are asked first. If the
-file was changed elsewhere (another tab, a hand edit), the page shows **Changed
-elsewhere · Reload** instead of overwriting it.
+Every save checks that the file is still the version the page loaded. If it was
+changed meanwhile (another tab, the Helper, a hand edit), nothing is written and
+the toast says **Changed elsewhere** with a **Reload** button: reload the
+section, then make your change again. An **Undo** that comes after another
+change to the same section is refused the same way. A JSON page warns you when
+the file changed since you started typing.
 
-**Skills & commands** is redesigned too, but it saves differently: each skill
-and command page has its own **Save**, and Delete asks first. Every write is
-deliberate, so there is no Undo. Unsaved text still asks before you leave, and a
-skill changed elsewhere is never overwritten.
+### Restart required
 
-The other sections:
+Most changes apply as soon as they are saved. Changing the **embedding model**
+(in Models) needs a server restart: a **Restart required** banner appears, at
+the top of the Settings page while the dialog is open and above the chat
+otherwise. It stays across reloads until you click **Restart server**; **×**
+hides it until the next such change.
 
-JSON sections show **Discard** and **Save** at the top right. Saving runs a
-server-side validation pass; on success a non-intrusive banner offers to
-**Reload** the agent (no downtime) or **Restart server** (for env/binary
-changes).
+## Settings assistant
 
-If you save the same file twice from different tabs, the second save will
-fail with a stale-mtime error — reload the panel and retry.
+The button at the bottom right of every page opens a drawer with the **Helper**:
+ask it about the settings of the page you are on, or ask it to change one. When
+it changes something the page refreshes, unless you have unsaved text, in which
+case it tells you to save or discard first.
+
+## Preferences
+
+**Theme** (see [Appearance & Themes](05-themes.md)), **Language**, **Prompt
+suggestions** and **Desktop notifications**. They apply immediately.
 
 ## Editing Agents
 
@@ -87,24 +117,18 @@ tabs; each row opens its own page, and the section menu holds **Fleet
 settings** and **Edit as JSON**. See the dedicated
 [Agents Settings](19-agents.md) page for full field-by-field reference.
 
-Key points:
-
-- **Agents** — fleet list split into **Built-in Agents** (`leader`,
-  `skill_editor`, `helper`, `summariser`, …) and **Custom Agents**. Each
-  agent's detail panel exposes its tool set, skill/MCP/A2A wiring, system instruction, and model
-  reference.
-- **Squads** — named groups `{ leader, members[] }` (see below).
-- **Registries** — browse and install agent definitions from remote Git
-  repositories under Settings → Registries (see [Registries](#registries)).
-- **Models** — providers and model profiles (provider, model ID, context
-  length, pricing, streaming/cache/vision), the single-model override and the
-  embedding and `/goal` evaluator models. See [Providers & Models](15-providers.md).
-- **Fleet settings** — fleet-wide settings, in order: the web-search API
-  keys (`serper_key`, `serpapi_key`, each with a **Test** button), then
-  `bash_timeout_seconds`, and path overrides.
-
-The defaults are baked into the binary; the form highlights any field that
-diverges from the built-in baseline.
+- **Agents** — an agent's page has General, Instruction, Tools, Sub-agents,
+  Skills, Connectors, Behaviour, Lessons and Advanced blocks. A built-in agent
+  is read-only except **Enabled** (the `leader` agent always runs). A custom
+  agent can be duplicated; only agents you created can be renamed or deleted. A custom agent's Instruction
+  block has an **✦ Assistant** that drafts the instruction and description
+  with you; nothing is saved until you click the block's **Save**.
+- **Plugins** — Claude Code plugins installed on this machine, each with an
+  **Enable** / **Disable** button and a page listing its agents and squad.
+- **Fleet settings** — the web-search API keys (`serper_key`, `serpapi_key`,
+  each with a **Test** button), `bash_timeout_seconds`, and path overrides.
+- **Registries** — install agent definitions from remote Git repositories
+  (see [Registries](#registries)).
 
 ### Squads
 
@@ -116,30 +140,34 @@ the same shared agent definitions.
 
 Each squad has its own page:
 
-- **Name** — case-insensitive, unique within the file. The `default`
-  squad is always present and its name is read-only.
-- **Description** — surfaced as the picker tooltip.
-- **Leader** — dropdown over the enabled agents, plus a **`(none — run single agent directly)`** option that
-  makes the squad **leaderless**: it then needs exactly one member, which
-  runs directly with no coordinator (the shape used by `helper` and the
-  Omnis router).
-- **Members** — checkbox grid over the enabled agents. The squad's
-  current leader is disabled in the grid (a squad can never list its
-  own leader as a member). A leaderless squad switches this to single-select.
-- **Delete squad** — bottom-right; the `default` squad cannot be
-  deleted.
-
-The editor always shows a `default` squad; if none is declared it shows the
-resolved one and writes nothing until you change it. Saving any change
-triggers the standard **Reload** banner.
+- **Name** and **Description** — the description is the picker tooltip. The
+  name is unique (ignoring case); the `system` squad's name cannot change.
+- **Hidden** — keeps the squad out of the New Chat picker and out of routing.
+- **Leader** — a select over the leader agents, plus **None**, which makes the
+  squad **leaderless** after a confirmation: it then has exactly one member,
+  which runs directly with no coordinator (the shape used by `helper` and the
+  Omnis router). A leaderless squad is read-only except **Hidden**.
+- **Members** — chips over the enabled agents (never the squad's own leader).
+- **Delete** — in the page's **⋯** menu; the `system` squad and the router squad
+  cannot be deleted.
 
 **Omnis router.** New chats start on the **Omnis router** squad rather than
-`default` — it routes each request to the best squad and hands over (see
+the `system` squad — it routes each request to the best squad and hands over (see
 [Architecture](10-architecture.md#omnis-router-default-chat-routing)). The
 router squad (`omnis` by default) is auto-injected when absent and is **not**
 listed in the New Chat picker. Choose the router squad — or disable routing —
 with the top-level `router_squad` key in `agents.json` (`"none"` disables;
 absent ⇒ `omnis`), also overridable via `OMNIS_ROUTER_SQUAD`.
+
+## Models
+
+Two tabs, **Providers** and **Models**, and a **General** page (section menu)
+for the single-model override, the `/goal` evaluator, the embedding model and
+the Claude model map. A provider page has **Test connection** (with the values
+you typed); a model page has **List models** (prefills empty fields from the
+provider) and **Detect** for an embedding model's dimension. A model an agent
+uses, or a provider a model uses, cannot be deleted. See
+[Providers & Models](15-providers.md).
 
 ## Editing Permissions
 

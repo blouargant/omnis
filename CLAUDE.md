@@ -137,8 +137,8 @@ preference pattern (localStorage cache + server `preferences.json` +
 | [server/preferences.go](server/preferences.go) | `preferences.Locale *string` — persists the chosen locale (merged PUT, like theme/notifications). |
 
 **Load order** ([web/index.html](web/index.html)): `locales.js` → `i18n.js` →
-`app.js` → `settings.js`, all `defer` (defer runs in document order after parse),
-so `tr()`/`I18N` exist before app/settings render. `app.js` also installs an
+`app.js` → the `settings/*.js` modules, all `defer` (defer runs in document order
+after parse), so `tr()`/`I18N` exist before app/settings render. `app.js` also installs an
 **i18n safety shim** at the top (if `window.tr` is missing it stubs `tr`/`trN`/
 `I18N`) so a failed `i18n.js` degrades to English keys instead of crashing.
 
@@ -152,7 +152,8 @@ so `tr()`/`I18N` exist before app/settings render. `app.js` also installs an
 - **Dynamic JS strings** — `tr("area.key"[, vars])`; interpolate `{placeholder}`
   from `vars`; pluralise with `trN("area.key", count)` (catalogue holds
   `key.one`/`key.other`). The function is named **`tr`, not `t`** (`t` is a loop
-  variable throughout settings.js). Date/number formatting passes `I18N.locale`
+  variable in many places, and the settings modules bind their own `T`/`t`
+  wrapper around `tr`). Date/number formatting passes `I18N.locale`
   to `toLocale*` where localised output matters.
 - **Language picker** — Settings → Preferences has a Language section
   ([web/settings/preferences.js](web/settings/preferences.js)); selecting a locale calls `I18N.setLocale(id)`, which
@@ -205,17 +206,21 @@ once paired a new `index.html` (showing the "Tab ⇥" badge) with a stale
 **Coverage status:** the **entire Web UI** is translated (en/fr/es/de at full key
 parity — ~1600 keys/locale) — all static markup, the whole **chat surface**
 (`app.js`: status, dialogs, ask-user wizard, folder/session/turn context menus,
-update + provider-health modals, toasts, errors) **and all of `settings.js`**
-(navigation + every panel: Agents/Squads/Globals, Models & Providers, Permissions,
-MCP, A2A, Hooks, Skills, Commands, Registries hub + remote browse/detail views, the
-banner/reload/restart flow, and all confirm/prompt/status messages). Untranslated
+update + provider-health modals, toasts, errors) **and the whole Settings dialog**
+(`web/settings/*.js`: navigation, search, the Overview and every section's list
+and detail pages, the restart banner and overlay, and all
+confirm/prompt/status/toast messages). `web/tests/i18n_keys.test.mjs` fails when a
+key asked for is missing, when an `en.json` key is no longer used (keys built
+from a prefix at run time are listed in its `DYNAMIC_PREFIXES`), or when the
+four locales differ. Untranslated
 **data** is intentional: theme proper-names, doc-page titles in the Documentation
 TOC, tool/config-key identifiers, and `${input:id}`/code snippets. **Not extracted
 (graceful English fallback):** the `web/docs/*.md` documentation *content* and Go
 server-emitted strings. Extending is mechanical: same `tr()` + `en.json` +
 translate + `make i18n` pattern. **Gotcha:** `t` and `tr` appear as local/loop
-variable names in `settings.js` (e.g. a trash-button `const`); never shadow the
-global `tr()` — the i18n pass renamed one such `const tr` to `delBtn`.
+variable names in the web UI scripts; never shadow the global `tr()` — the i18n
+pass renamed one such `const tr` (a trash button of the old settings editor) to
+`delBtn`.
 
 ## Distribution / packaging
 
@@ -550,9 +555,10 @@ the helper's `install_remote_item`) and `server/install_helpers.go`
 **enabled**; and the config GET/PUT **must round-trip the `subagents` key**
 ([server/config.go](server/config.go) — a key missing from the PUT whitelist is
 DROPPED, so editing any unrelated field would silently strip a specialist's team).
-Settings → Agent exposes a **Team** picker (`renderAgentTeamBlock` in
-[web/settings.js](web/settings.js)) which excludes candidates that already
-(transitively) depend on this agent, so a cycle cannot be saved from the UI.
+Settings → Agents & squads → an agent → **Sub-agents** offers only
+`agentsModel.teamCandidates` ([web/settings/agents-model.js](web/settings/agents-model.js)),
+which excludes candidates that already (transitively) depend on this agent, so a
+cycle cannot be saved from the UI.
 
 **Everything else composes for free**, because each layer is attached PER AGENT in
 the same build loop: the turn budget + per-agent `max_tool_calls`, the output shaper,
@@ -992,10 +998,10 @@ counts:** each parallel call is now its own charged tool call, where one batch c
 (carrying up to `max_instances` tasks) used to cost **1**. So a cap must be sized in
 **fan-out waves**, not calls (`research_critic` × `web_fetcher` ×10 ⇒ one wave = 10
 calls); a cap that fires on honest work just gets ignored or removed.
-The web UI Settings → Agent panel exposes it as a **Max parallel instances**
-numeric field (a `Parallelism` section, hidden for the leader, which is
-excluded from fan-out); the value round-trips through the
-editor save and the GET only surfaces it when `> 1` to keep agent.json clean.
+Settings → Agents & squads → an agent → **Behaviour** exposes it as a
+**Max parallel instances** select (1–10); `1` is the default and is not written
+(`applyAgentEdit` deletes the key, or sends `1` when a lower layer set another
+value).
 
 **Durable / re-attachable sub-agent sessions (`resumable_sessions`)** —
 **opt-out, ON by default.** Each sub-agent's inner agenttool is swapped for
@@ -1021,11 +1027,9 @@ on each call; handles are generation-scoped (a hot-reload drops them, and a stal
 handle silently falls back to a fresh session — the same retention boundary the
 leader's own sessions have). This is what lets the leader **resume** a sub-agent
 it stopped for mid-turn steering (see "Mid-turn steering") rather than re-running
-it from scratch. The web UI Settings → Agent panel exposes it as a **Resumable
-sessions** toggle (a `Sessions` section beside `Parallelism`, hidden for the
-leader, which is excluded from fan-out); the toggle round-trips
-through the editor save and the GET only surfaces the flag when **disabled** (an
-absent key reads as on), keeping agent.json clean for the default case.
+it from scratch. Settings → Agents & squads → an agent → **Behaviour** exposes it
+as a **Resumable sessions** toggle beside Max parallel instances; on is the
+default and is not written (an absent key reads as on).
 
 **Handles are short and forgiving** (2026-11-07). A call returns
 `session: "<agent>-<n>"` (e.g. `reviewer-1`), mapped internally to the ADK
@@ -2317,8 +2321,7 @@ Automations / with `/watch` and each batch of events runs instructions in a
   `subscriptionSummary`, `argumentFields`, tested by
   `web/tests/event_subs.test.mjs`; i18n `set.evsub.*` / `watch.*`, `set.auto.*`).
   Subscriptions live on the **Events** tab of Settings → Automations (see
-  "Settings dialog"; the old one-page Automation editor and its `renderEventSubs`
-  are legacy, unreachable): the list (kind badge, status, last event; Retry on
+  "Settings dialog"): the list (kind badge, status, last event; Retry on
   `needs_sign_in`/`needs_input`/`error` = `PATCH {paused:false}`, Pause/Resume,
   Delete, Open chat for a chat one), an `event:<id>` page (status with Retry /
   Connect, read-only arguments + filter, standing-only edit of instructions /
@@ -2471,7 +2474,7 @@ skills). Design:
 - **`skills` per server** (`mcp_config.json`, `*bool`): absent = auto, `false`
   = never synced and no cache dir is created for it (a cache already synced
   before the switch stays on disk, unused: `mountedSkillServers` skips the
-  server, so nothing mounts it). Settings → MCP → an HTTP server → **Skills**
+  server, so nothing mounts it). Settings → Connectors → an HTTP MCP server → **Skills**
   select Auto / Off writes `skills: false` or removes the key (the save keeps
   only `false`); below it the server's skills, last sync (tooltip), last error
   and a **Sync** button ([web/mcp-skills.js](web/mcp-skills.js)
@@ -2507,8 +2510,8 @@ self-written test apps** (no third-party app, no ext-apps SDK download).
   (parent messages only from the host origin, upward posts targeted at it).
   Spec parity; apps keep storage, but **all apps share the one apps origin**
   (per-app `_meta.ui.domain` ignored). `GET /api/mcp/apps` → `{mode:
-  "proxy"|"sealed", apps_origin}`; Settings → MCP shows it in a line above the
-  server list (`paintMCPAppsMode`).
+  "proxy"|"sealed", apps_origin}`; Settings → Connectors shows it in a note above
+  the list (MCP and All tabs).
 - **`apps_origin` rules** (`resolveApps` [server/main.go](server/main.go),
   `checkAppsOrigin` [server/mcp_apps.go](server/mcp_apps.go), startup errors):
   an http(s) origin, no path; **requires `public_url`** (omnis's origin feeds
@@ -2666,8 +2669,8 @@ self-written test apps** (no third-party app, no ext-apps SDK download).
   visible View.
 - **`apps` per server** (`mcp_config.json`, `*bool`, any transport): absent =
   on, `false` = no `ui` key and app-only tools not callable; part of the pool's
-  `configKey`. Settings → MCP → a server → **Apps** select Auto / Off (General
-  Settings; the save keeps only `false`; `TestMCPConfigRoundTripKeepsApps`).
+  `configKey`. Settings → Connectors → an MCP server → **Apps** select Auto / Off
+  (General block; the save keeps only `false`; `TestMCPConfigRoundTripKeepsApps`).
 - **Known limits:** a sealed View that navigates its own frame runs the new
   document without its injected CSP (web platform limit). The card detects it
   — a second `load` of the same frame window (`MCPApps.frameLoad`; a
@@ -2816,8 +2819,8 @@ tool.
   call. The per-agent `deferredSet` keeps agents apart. `mcp.DeferredLoaderNote`
   appends `Some tools of these MCP servers may be loaded on demand: <a, b>. If a
   tool you need from them is not in your tool list, call tool_search with a
-  keyword or the server name.` to the agent's instruction. Settings → MCP →
-  a server → **Load tools** (Auto / Always on demand / Always declared) edits the
+  keyword or the server name.` to the agent's instruction. Settings → Connectors →
+  an MCP server → **Load tools** (Auto / Always on demand / Always declared) edits the
   key (the save keeps `deferred`, `read_only` and `requires`). **GOTCHA:** the
   `tool_search` description and the loader note name every server that MAY be
   deferred (fixed at build time from the config: forced-true, or automatic under
@@ -3579,7 +3582,8 @@ before it runs. `hooks.DecisionAllow` is therefore no longer dead code; see the
 "Before-tool chain order" bullet under the permissions section.
 
 **Settings round trip** ([server/plugins.go](server/plugins.go),
-[server/config.go](server/config.go), [web/settings.js](web/settings.js)):
+[server/config.go](server/config.go), [web/settings/agents.js](web/settings/agents.js),
+[web/settings/agents-pages.js](web/settings/agents-pages.js)):
 - `GET /api/plugins` → `{plugins: [PluginInfo…]}` (resolves and republishes plugin state, so a
   freshly installed plugin shows up without a reload — outside a reload, hence the
   known limit below). `PUT /api/plugins/:name {enabled}` writes
@@ -3595,10 +3599,12 @@ before it runs. `hooks.DecisionAllow` is therefore no longer dead code; see the
   plugins, so re-enabling later does not lose the user's edits. Editing a plugin
   agent in Settings therefore writes a normal overlay (`model_ref`, instruction,
   tools…) into the user layer; it keeps tracking the plugin for untouched fields.
-- Web: plugin agents are grouped per plugin (groups sorted by name) with a
-  **`plugin` badge**, **no delete control**, and a **Plugins** block with an
-  enable/disable toggle (a confirm precedes it when it would discard unsaved
-  Agents-form edits; `reload_error` is surfaced). User docs:
+- Web (Settings → Agents & squads): a plugin agent's row carries its plugin's
+  name as a badge and has **no Delete/Rename** (`ownAgent` is false); the
+  **Plugins** tab lists each plugin with an Enable/Disable action, and its
+  `plugin:<name>` page shows version, squad, agents and mapped MCP servers. The
+  switch is a `PUT /api/plugins/:name` (no Undo); a confirm precedes it when an
+  edit block holds unsaved text, and `reload_error` is toasted. User docs:
   [web/docs/23-plugins.md](web/docs/23-plugins.md).
 - Test hygiene: the `server` and `agent` test packages have a `TestMain` that
   blanks `OMNIS_AGENTSKILLS_DIR`, so a developer's real `/etc/agentskills` plugins
@@ -3762,9 +3768,9 @@ per-user `agents.json` no longer freezes the whole config. The engine lives in
   (`agent.normalizeNames` returns `nil` for a zero-length input), and Go's
   `encoding/json` marshals a nil slice as `null`, not `[]` — verified directly
   (`json.Marshal(map[string]any{"skills": []string(nil)})` → `{"skills":null}`).
-  The manufactured `[]` came from the **web UI client**: `renderSkillBlockContent`
-  / `renderAgentTeamBlock` / `renderAgentMCPBlockContent`
-  ([web/settings.js](web/settings.js)) used to coerce `agent.skills`/
+  The manufactured `[]` came from the **web UI client**: the skills / team /
+  MCP renderers of the old one-file Settings editor (since removed) used to
+  coerce `agent.skills`/
   `agent.subagents`/`agent.mcp_servers` to `[]` the moment an agent's detail
   view rendered — merely to have an array to seed a checkbox `Set` from —
   **regardless of whether the user touched that section**. Because the
@@ -3784,13 +3790,11 @@ per-user `agents.json` no longer freezes the whole config. The engine lives in
   comment warns about, just from a different direction. **Fixed on both
   sides, because the client fix alone cannot be trusted as the only guard
   (nothing stops a future rendering helper from doing the same thing):**
-  - **Client** ([web/settings.js](web/settings.js)): all three renderers now
-    read a **local, non-mutating** fallback (`const currentSkills =
-    Array.isArray(agent.skills) ? agent.skills : [];`) to seed the `Set`,
-    mirroring the pattern the A2A picker (`renderAgentA2ABlockContent`) already
-    used correctly. `agent.skills`/`agent.subagents`/`agent.mcp_servers` are
-    now mutated **only** inside the click handlers — a genuine user action —
-    never merely by rendering.
+  - **Client** ([web/settings/agents-model.js](web/settings/agents-model.js)
+    `applyAgentEdit`): today's agents page never renders into the document;
+    a write carries only the keys an edit touched, and an emptied list is sent
+    as `[]` only when the entry HAD a non-empty value (so a shipped list can be
+    cleared), else the key stays absent.
   - **Server** ([internal/configedit/overlay.go](internal/configedit/overlay.go)
     `DiffGeneric`): an empty-array `desired` value for a key the base does
     **not** declare at all (absent, or explicit JSON `null` — both decode to a
@@ -3920,8 +3924,8 @@ server restart to take effect.
 
 **Evaluator model selection (`/goal`).** A sibling top-level field
 `"eval_model_ref"` names the chat model used by the `/goal` completion evaluator
-(see "Goals (`/goal`)"). The Settings → Models panel exposes it as a **"/goal
-evaluator model"** dropdown (`renderEvalSelector` in [web/settings.js](web/settings.js),
+(see "Goals (`/goal`)"). Settings → Models → **General** exposes it as a
+**"/goal evaluator model"** select ([web/settings/models.js](web/settings/models.js),
 beside the embedding selector, listing the non-embedding chat models). Unlike the
 embedder it is **hot-reloadable** (resolved per call from the pinned generation's
 `RuntimeSettings`), so a config Reload applies it — no restart. It is overridden
@@ -3933,11 +3937,11 @@ model fields from the provider instead of asking the user to type them. Two
 server helper routes back this (both resolve credentials via `provider_ref` —
 no secrets cross the wire — or explicit `provider`/`api_key`/`base_url`
 overrides; see [server/provider_models.go](server/provider_models.go)):
-`POST /api/providers/models` lists the provider's models (the model combobox's
-⟳ button) and `POST /api/providers/embedding-dim` (`{model}` in the body) probes
-the embeddings endpoint with one tiny request and returns the vector length,
-filling the DIM field via the ⟳ button beside it ([web/settings.js](web/settings.js)
-`dimField`). Dimension detection requires both a provider and a model id and
+`POST /api/providers/models` lists the provider's models (the model page's
+**List models** button) and `POST /api/providers/embedding-dim` (`{model}` in the
+body) probes the embeddings endpoint with one tiny request and returns the vector
+length, filling the dim field via **Detect**
+([web/settings/models.js](web/settings/models.js)). Dimension detection requires both a provider and a model id and
 reports the model's native dimension. **These are POST (not GET) so a typed,
 not-yet-saved `api_key` travels in the request body, never the URL query string
 (which would leak into browser history and upstream proxy/ingress access logs) —
@@ -3992,8 +3996,8 @@ are LiteLLM): `fetchOpenAIStyleModels` first tries `GET {base}/v1/model/info`
 and, when present, maps each model's `model_info` — `max_input_tokens` →
 `context_length`, `input/output/cache_read cost_per_token` → the per-million
 prices, `output_vector_size` → `dim`, and `mode == "embedding"` → the embedding
-flag. Selecting such a model in the combobox prefills all of these (without
-overwriting fields the user already set) and re-renders the card. Plain OpenAI /
+flag. Picking such a model from the **List models** picker prefills all of these
+(without overwriting fields the user already set). Plain OpenAI /
 Ollama / vLLM endpoints (no `/model/info`) fall back to `GET /v1/models`, which
 returns ids only.
 
@@ -4564,10 +4568,10 @@ project". `Bash` keeps an **exact-command** match via the regex escape hatch (a
 blanket persisted shell allow is a footgun; use the ephemeral "Allow all Bash
 this session" grant for command bursts instead). Any other tool, MCP tools included,
 persists an exact-probe regex — for an MCP tool under its qualified name
-(`^mcp__<server>__<tool> <args>$`). The web UI Permissions form
-([web/settings.js](web/settings.js) `renderPermissionsForm`/`renderPermRule`)
-edits the `deny`/`ask`/`allow` tiers + `defaultMode`, preserving `cwd`/`tools`
-on edited rules.
+(`^mcp__<server>__<tool> <args>$`). Settings → Permissions
+([web/settings/permissions.js](web/settings/permissions.js), see "Settings
+dialog") edits the `deny`/`ask`/`allow` tiers + `defaultMode`, keeping the keys a
+rule page does not show (`permissionsModel.applyRuleEdit`).
 
 ### Per-session permission mode (`ModeStore`, `auto` classifier)
 
@@ -5699,8 +5703,8 @@ where prose can be skipped — not its offline replay of tasks.
   that turns lessons off silences sessions draining on an older generation,
   without taking the Manager's mutex on every tool and model call. The router's
   agent has the toggle but lessons never apply there.
-- **Settings and routes**: Settings → Agents → an agent → **Lessons**
-  ([web/settings.js](web/settings.js)): read-only list (state badge, tool,
+- **Settings and routes**: Settings → Agents & squads → an agent → **Lessons**
+  ([web/settings/agents.js](web/settings/agents.js) `lessonsBlock`): read-only list (state badge, tool,
   cue → text, counters in the tooltip) + a delete button per lesson + the
   "Learn from errors" toggle. The Lessons list appears only once the agent has
   at least one lesson; the toggle is always there. `GET /api/agents/:name/lessons` → `{lessons}`
@@ -6087,8 +6091,7 @@ so an existing Claude Code config is portable.
   `DELETE /api/sessions/:id` ([server/server.go](server/server.go)), both async.
 - **Web UI**: the **Settings → Hooks** section
   ([web/settings/hooks.js](web/settings/hooks.js), see "Settings dialog")
-  replaces the old form (`renderHooksForm` in [web/settings.js](web/settings.js),
-  now unreachable). It writes through the section store and the generic
+  writes through the section store and the generic
   config routes (`GET/PUT /api/config/parsed/hooks`); a command's `fail_closed`
   is deleted when unticked, never written `false`, and a command keeps the keys
   the page does not show (`applyHookEdit`'s `from` index per row).
@@ -6685,7 +6688,7 @@ styled `.ui-modal-check` in [web/css/features/dialogs.css](web/css/features/dial
 Per-job run history is capped at `maxHistory` (50). The `schedule_run` SSE
 appends the injected turn **and calls `window.Settings.refreshSchedules`**
 (`schedule_changed` too), which refreshes the Automations section when it is on
-screen (else the legacy editor), so a background-tab run updates the list live.
+screen (and does nothing otherwise), so a background-tab run updates the list live.
 `loop`/`schedule` are reserved in `usercommands.ReservedNames`. The spec grammar
 (quoted multi-word spec or first token, then prompt) is `scheduler.SplitSpecPrompt`,
 mirrored in JS.
@@ -7232,7 +7235,7 @@ notified while backgrounded. Closing that needs a service worker + Web Push
   /api/preferences`. The PUT **merges** (load → `ShouldBindJSON` onto the loaded
   struct → save) so a theme-only PUT no longer wipes notifications and vice-versa.
   `localStorage["agent_toolkit_os_notify"]` is a **synchronous read-cache** the fire
-  path reads; [web/settings.js](web/settings.js) `syncThemeFromServer` seeds it from
+  path reads; [web/settings/prefs.js](web/settings/prefs.js) `syncThemeFromServer` seeds it from
   the server prefs on boot and `saveNotifications(enabled)` writes both.
 - **First-run opt-in.** When `preferences.json` has **no** `notifications` value
   (pointer is nil ⇒ omitted from JSON), `maybePromptNotifications` (run once at the
@@ -7516,7 +7519,7 @@ the sidebar. Server-only (CLI/TUI are single-session surfaces).
   !leaderless` — so it's on a **coordinating leader** only (never the leaderless
   router or a single-specialist root) and only when the surface can materialise
   sessions. The user disables it by removing `"spawn"` from the leader's
-  `tools` (Settings → Agent, or the `set_agent` settings tool). Shipped enabled on
+  `tools` (Settings → Agents & squads → an agent → Tools, or the `set_agent` settings tool). Shipped enabled on
   `leader` + `coder` ([registry/agents/leader/agent.json](registry/agents/leader/agent.json),
   [registry/agents/coder/agent.json](registry/agents/coder/agent.json)). The
   `spawn_session` tool is normally **permissioned** (not exempted like the routing
@@ -8045,21 +8048,19 @@ server restarts just that server.
 refcounts so the web UI can render a "n sessions draining on previous
 version" pill.
 
-The Settings editor's post-save banner ([web/settings.js](web/settings.js))
-picks **one** action by mode, decided at save time:
-- **reload** (default) — offers only **Reload** (hot-reload, no downtime).
-- **restart** — offers only **Restart server**. Entered when a save changes
-  the **embedder identity** in `models.json` (the `embed_model_ref`, or the
-  referenced model's id/dim/provider connection — see `embedderFingerprint`),
-  because the embedder is process-wide on `Infrastructure` and survives
-  hot-reload, so only a full restart applies it. The mode is a sticky
-  `localStorage` flag (`agent_toolkit_restart_required`) so a later
-  hot-reloadable save can't downgrade a still-pending embedder restart back to
-  Reload; it clears only on an actual Reload/Restart. The "Restart server"
-  option is therefore **proposed only when an embedder change is pending** —
-  every other edit shows Reload. (Restart remains the conceptual escape hatch
-  for env/binary updates, but those are applied out-of-band, not via this
-  banner.)
+Settings saves need no Reload click: every write of the section store is
+followed by `POST /api/config/reload` (see "Settings dialog" → "Saving
+(store)"). The one exception is a save that changes the **embedder identity**
+in `models.json` (the `embed_model_ref`, or the referenced model's
+id/dim/provider connection — see `embedderFingerprint`): the embedder is
+process-wide on `Infrastructure` and survives hot-reload, so only a full
+restart applies it. Such a save arms the **Restart required** banner
+([web/settings/restart.js](web/settings/restart.js)): a sticky `localStorage`
+flag (`agent_toolkit_restart_required`) that survives closing the dialog and
+reloading the page, cleared by an actual restart; × hides the banner
+(`agent_toolkit_restart_dismissed`) until the next embedder change. (Restart
+remains the conceptual escape hatch for env/binary updates, but those are
+applied out-of-band, not via this banner.)
 
 ### Adding a new sub-agent
 
@@ -8141,16 +8142,18 @@ Rules enforced at resolution time:
   squad (bad leader, empty/duplicate name, leaderless without exactly one
   enabled member) or just the offending member, logs it, and records it in
   `RuntimeSettings.ConfigWarnings`; `GET /api/config/parsed/agent` returns them
-  as `warnings` and Settings → Agents shows them in a banner. Typical case: a
+  as `warnings` and Settings → Agents & squads shows them (on the named agent's or squad's
+  row, or as a note above the list). Typical case: a
   user overlay still naming the agents of a Claude Code plugin since
   uninstalled (`squad "iaparc" leader "iaparc_lead" is not an enabled agent`
   used to stop the server at boot). Other resolution errors (subagent graph,
   inline `models`) stay fatal.
 
-The web UI exposes a Squads sub-tab under Settings → Agent with a leader
-dropdown (including a `(none — run single agent directly)` option that
-switches the member picker to single-select), member checkboxes, and
-add/delete. Hot-reload picks up squad edits without a process restart.
+Settings → Agents & squads has a **Squads** tab; a squad page
+([web/settings/agents-pages.js](web/settings/agents-pages.js)) has a leader
+select (including a **None** option that makes the squad leaderless, after a
+confirm), member chips (one only on a leaderless squad), and add/delete. Every
+save reloads the agent, so squad edits apply without a process restart.
 
 ### Tool dependency enforcement (`requires`)
 
@@ -8603,19 +8606,17 @@ states").
   `.settings-page-frame` — the positioned, non-scrolling wrapper of
   `.settings-page-body` — so the **`.settings-assistant-fab`** and the
   **`.settings-assistant-panel`** drawer sit beside the page body (which the shell
-  empties on every route and which scrolls) and show on **every** section,
-  rewritten or bridged. The FAB toggles the drawer; while it is open the FAB
+  empties on every route and which scrolls) and show on **every** section. The FAB toggles the drawer; while it is open the FAB
   hides (`.is-open`) and the drawer's `×` closes it — as does a **click outside
   the drawer** (a capture-phase document handler that bails while the drawer is
   hidden) and **Escape**, before anything else the shell does with it
-  (`nextEscapeAction`'s `drawer` step via `isDrawerOpen`/`hide`). On a bridged
-  section the drawer covers the legacy panel's Save/Discard header while open.
+  (`nextEscapeAction`'s `drawer` step via `isDrawerOpen`/`hide`).
 - **Hidden, reusable Helper session:** `ensureSession` lazily creates
   `POST /api/sessions {squad:"helper", hidden:true}`, caches the id in
   `localStorage["agent_toolkit_settings_session"]`, and recreates it on a 404. The
   Helper squad is leaderless, so turns run the Helper directly — no router.
-- **Section context:** the shell's `context()` hook gives the section title (plus
-  the editor picked in its switch, e.g. "Connectors › MCP"); each send prepends a
+- **Section context:** the shell's `context()` hook gives the section's page
+  title (`assistantContext`); each send prepends a
   one-line context preamble (`set.assistant.contextPreamble`, that label
   interpolated) to the prompt so the Helper scopes its `get_settings`/`set_*`
   to that section. The box shows only the user's text.
@@ -8632,12 +8633,11 @@ states").
 - **Refresh on change:** after a `done` whose turn called a settings-writing tool
   (`isSettingsWriteTool`), the assistant awaits
   `OmnisSettings.prefs.syncThemeFromServer()` (a theme/locale change applies at
-  once), then — unless `hasUnsaved()` (a bridged editor with unsaved edits:
-  `SettingsLegacy.hasUnsaved(id)`), which leaves the `set.assistant.changedDirty`
-  note under the transcript — calls `onChanged()`: the shell re-renders a
-  rewritten section (`go(route)`, so Preferences marks the new theme), or for a
-  bridged one calls `SettingsLegacy.invalidate(id)` (drops `state.parsed/raw`;
-  false for client-only editors, left as they are) and re-mounts it.
+  once), then — unless `hasUnsaved()` (`OS.ui.pageDirty()`: an edit block holds
+  unsaved text), which leaves the `set.assistant.changedDirty` note under the
+  transcript — calls `onChanged()`: the shell re-renders the section
+  (`refreshAfterAssistant` → `go(route)`; its render reloads its docs from the
+  server, so the change shows, and Preferences marks the new theme).
 - **Kept out of app.js's reactive paths:** the id is published as
   `window.__omnisSettingsSessionId`; [web/app.js](web/app.js) `subscribeGlobalEvents`
   early-`continue`s for that sid, so the hidden session never spawns a pane
@@ -8650,21 +8650,21 @@ states").
 ### Agent-instruction drafting assistant (Settings → Agents)
 
 A Helper-backed **drafting** chat for a **custom** agent's **System Instruction**
-+ public **Description**, reached from the agent detail's **Instruction Set**
-section. It is the agent-side analogue of the **collection-context drafting
++ public **Description**, reached from the agent page's **Instruction** block
+(Settings → Agents & squads → an agent). It is the agent-side analogue of the **collection-context drafting
 assistant** (see "Drafting assistant (web UI)" under Collection context) — same
 propose-then-commit contract — but tuned for agent authoring. Entirely in
 [web/settings/agent-assistant.js](web/settings/agent-assistant.js)
-(`OmnisSettings.agentAssistant.open`; the new agent page and the legacy
-`openAgentInstructionAssistant` delegate both call it); **no server
+(`OmnisSettings.agentAssistant.open(agent, {instruction, description})`, the two
+arguments being the Instruction block's textareas); **no server
 changes** (reuses the Helper squad + `POST /api/sessions[/:id/messages]` + the
 `hidden` session flag).
 
-- **Trigger + gating**: a `✦ Assistant` button in the Instruction Set section
-  header (`renderAgentDetail`), rendered **only for editable agents**
-  (`!isBuiltin && !readOnly` — the same condition that makes the instruction
-  textarea editable, so a built-in/read-only agent shows no button and nothing to
-  apply). The click `stopPropagation`s so it doesn't toggle the section fold.
+- **Trigger + gating**: a `✦ Assistant` button at the top of the Instruction
+  block (`instructionBlock` in [web/settings/agents.js](web/settings/agents.js),
+  `.sx-instr-bar`), rendered **only for a custom, editable agent** (`isCustom`
+  and not built-in — the condition that makes the textareas editable, so a
+  built-in agent shows no button and nothing to apply).
 - **Modal**: `uiModalShell` + an `agent-instr-modal` class, laid out `[fields |
   chat]` via the collection assistant's **unscoped** `.cc-asst*` / `.cc-field*`
   chat classes (shared, see the CSS note below) plus an agent-specific
@@ -8677,11 +8677,11 @@ changes** (reuses the Helper squad + `POST /api/sessions[/:id/messages]` + the
   buttons (`Apply to instruction` / `Apply to description`), mirroring
   `extractCollectionDrafts`.
 - **Apply / persistence (propose-then-commit)**: the modal's editors are the
-  drafting surface; editing them — manually or via **Apply** — dispatches an
-  `input` event on the **inline** settings field, reusing its existing handler
-  (sets `a.instruction` / `a.description`, updates the token count, marks the form
-  dirty). The modal **never writes to disk** — the Settings top-bar **Save**
-  persists and **Discard** reverts, exactly like any inline edit.
+  drafting surface; editing them — manually or via **Apply** — copies the text
+  into the Instruction block's textareas and dispatches an `input` event there
+  (updates the token count, marks the edit block dirty). The modal **never
+  writes to disk** — the block's **Save** persists and **Cancel** reverts,
+  exactly like a typed edit.
 - **Capability-aware preamble**: each turn prepends the agent's tools / skills /
   model / team (`agentCapabilitySummary`) plus the current field values, so drafts
   are grounded in what the agent can actually do (an improvement over the
@@ -8695,8 +8695,9 @@ changes** (reuses the Helper squad + `POST /api/sessions[/:id/messages]` + the
   session and retries once.
 - **CSS note**: the `.cc-asst*` / `.cc-field*` chat classes in `dialogs.css` are
   now **shared** by the collection-context and agent-instruction assistants; only
-  the `.agent-instr-modal` split scaffolding + `.aia-*` field editors +
-  `.agent-instr-asst-btn` header button are agent-specific. i18n keys under
+  the `.agent-instr-modal` split scaffolding + `.aia-*` field editors are
+  agent-specific (the button's bar is `.sx-instr-bar` in
+  [web/css/settings/shell.css](web/css/settings/shell.css)). i18n keys under
   `set.agent.asst*` (en/fr/es/de).
 - **No-op contract**: built-in agents and every non-Settings surface are
   byte-identical; the feature is purely additive in the web UI.
@@ -8742,9 +8743,7 @@ first served kind).
 
 The **Settings → Registries** section ([web/settings/registries.js](web/settings/registries.js),
 see "Settings dialog") lists every registry over `/api/registries` and browses /
-installs through each kind's `/remotes` routes. (The legacy hub,
-`renderRegistriesHub` in [web/settings.js](web/settings.js), is unreachable and
-goes with that file.) Its section-menu **Reindex** rebuilds the semantic
+installs through each kind's `/remotes` routes. Its section-menu **Reindex** rebuilds the semantic
 registry index via `POST /api/registries/reindex`
 ([server/server.go](server/server.go)), which calls
 `Infrastructure.RegistryIndex(...).Reindex(ctx)` and returns the indexed-item
@@ -8858,9 +8857,9 @@ MCP resolution is shared by every surface via `registries.ResolveMCPServer` +
 which handle both `mcp.md` (YAML frontmatter) and JSON manifests — so the helper
 agent's `InstallMCP` ([agent/agent.go](agent/agent.go) `buildRegistriesDeps`) and
 the web UI route stay in lock-step. Anything not found in any registry
-comes back as a `warnings[]` entry, surfaced by `showInstallResult`
-([web/settings.js](web/settings.js)) for the web UI or in the tool result for the
-helper. Resolution is best-effort and never rolls back the agent install.
+comes back as a `warnings[]` entry, surfaced by `registriesModel.installResult`
+([web/settings/registries-model.js](web/settings/registries-model.js)) on the
+item page for the web UI, or in the tool result for the helper. Resolution is best-effort and never rolls back the agent install.
 
 **Dependency resolution searches every registry, not just kind-matched ones.**
 The cascade loops (`resolveAgentDeps`/`resolveSkillDeps` in
@@ -9085,26 +9084,25 @@ heavy parser produces the authoritative final HTML at block flush / finalize.
 ### Settings dialog (modal over the chat)
 
 Settings open in a **modal dialog** over the chat, like Claude Desktop's — the chat
-panes stay mounted behind it. The dialog is being **rewritten section by section**
-(design: [docs/superpowers/specs/2026-12-02-settings-redesign-design.md](docs/superpowers/specs/2026-12-02-settings-redesign-design.md));
-this is the state after the **Registries + Documentation plan**: a new shell and
-**every section** (Overview, Preferences, Connectors, Agents & squads, Skills &
-commands, Automations, Models, Permissions, Hooks, Registries, Documentation) is
-rewritten; no section is bridged any more. Plan 9 removes the bridge
-(`web/settings.js` and its legacy editors).
+panes stay mounted behind it. Every section is its own module with list and
+detail pages (design: [docs/superpowers/specs/2026-12-02-settings-redesign-design.md](docs/superpowers/specs/2026-12-02-settings-redesign-design.md)):
+Overview, Preferences, Connectors, Agents & squads, Skills & commands,
+Automations, Models, Permissions, Hooks, Registries, Documentation. The old
+one-file editor (`web/settings.js`, `window.SettingsLegacy`) is gone.
 
 **Modules** (all `defer` scripts in [web/index.html](web/index.html), under
 [web/settings/](web/settings/), styles in [web/css/settings/](web/css/settings/)
-— `modal.css`, `shell.css`, `status.css`, `theme.css`, `docs.css`, `assistant.css`; bump each `?v=` when its file changes):
+— `modal.css`, `shell.css`, `status.css`, `sidebar.css`, `theme.css`, `docs.css`, `assistant.css`, imported by [web/css/settings.css](web/css/settings.css); bump each `?v=` when its file changes):
 
 | File | Role |
 |---|---|
-| [nav.js](web/settings/nav.js) | Menu model: `NAV_GROUPS` (Overview · Preferences · Connectors/Agents & squads/Skills & commands/Automations · Models/Permissions/Hooks/Registries · Documentation), `resolveSection(id)` mapping every **old flat-menu id** (`mcp`, `a2a`, `agent`, `user-commands`, `automation`…) and the extra alias `appearance` → `preferences` onto `{section, legacy}`. Pure; node-tested. |
+| [nav.js](web/settings/nav.js) | Menu model: `NAV_GROUPS` (Overview · Preferences · Connectors/Agents & squads/Skills & commands/Automations · Models/Permissions/Hooks/Registries · Documentation), `resolveSection(id)` mapping a section id, or an **old flat-menu id** through the flat `ALIASES` table (`mcp`/`a2a` → `connectors`, `agent`/`squads`/`plugins` → `agents`, `appearance` → `preferences`, `user-commands` → `{section: "skills", tab: "commands"}`, `automation` → `automations`), onto `{section, tab?}`; an unknown id lands on the Overview. Pure; node-tested (one assertion per old id). |
 | [ui.js](web/settings/ui.js) | Shared widgets: list/row/detail helpers, `toast`, the field widgets (`selectField`, `toggleField`, `cleanList`/`cleanMap`), `editBlock` (Save/Cancel block of text/list/map/select/toggle fields; the values sent become the saved ones, so text typed during a save stays dirty; `blk.sxReset()` drops its edits) and the page-level dirty set: `pageDirty()` and `confirmLeave()` (Keep editing / Discard, one pending confirm). Pure, node-tested: `groupItems`, `filterItems`. |
-| [shell.js](web/settings/shell.js) | Owns `#settings-modal` and **`window.Settings`**; routes; hosts registered sections; bridges the others (below). Pure, node-tested: `nextEscapeAction`, `isDetailRoute`, `menuEntries`, `allowLeave`. |
+| [shell.js](web/settings/shell.js) | Owns `#settings-modal` and **`window.Settings`**; routes; hosts the registered sections; asks before a tab reload/close while an edit block is dirty (`beforeunload`). Pure, node-tested: `nextEscapeAction`, `isDetailRoute`, `menuEntries`, `allowLeave`, `requireRestart`, `shouldWarnOnUnload`. |
+| [restart.js](web/settings/restart.js) | The **Restart required** banner (shown only for a pending restart: sticky `agent_toolkit_restart_required`, × sets `agent_toolkit_restart_dismissed` until the next embedder change; placed at the top of the settings page while the dialog is open, else above the chat), the restart overlay (`restartServer`: confirm, `POST /api/server/restart`, poll `/api/health`, reload), and the draining-generation pill (`/api/config/status`). Removes the old `agent_toolkit_needs_restart` flag at boot. Pure, node-tested: `bannerState`, `requireRestart`, `dismiss`, `cleanupLegacy`. Loaded before shell.js. |
 | [search.js](web/settings/search.js) | Pure, case- and diacritic-insensitive ranked search over section/entry labels, paths and keywords. |
 | [overview.js](web/settings/overview.js) | The Overview page; `collectAttention` and `tiles` are pure and node-tested. |
-| [prefs.js](web/settings/prefs.js) | Preference core moved out of the old settings.js: theme catalogue + `applyTheme`, `saveNotifications`, `savePromptSuggestions`, `syncThemeFromServer`, the `prefsReady` promise (server `preferences.json` ⇄ localStorage cache). `editCount` counts the user's own changes: a server sync that started before one skips its reconcile, so it never reverts a click. |
+| [prefs.js](web/settings/prefs.js) | Preference core: theme catalogue + `applyTheme`, `saveNotifications`, `savePromptSuggestions`, `syncThemeFromServer`, the `prefsReady` promise (server `preferences.json` ⇄ localStorage cache). `editCount` counts the user's own changes: a server sync that started before one skips its reconcile, so it never reverts a click. |
 | [preferences.js](web/settings/preferences.js) | The **Preferences** section (theme, language, prompt suggestions, desktop notifications); contributes its own search entries. |
 | [store.js](web/settings/store.js) | The per-section **store** (load, change/save, Undo, ETag) — see "Saving (store)". |
 | [connectors-model.js](web/settings/connectors-model.js) | Pure, node-tested model of the Connectors page: `connectorItems` (MCP servers + A2A peers as list rows: kind, meta, "Used by …", state; malformed entries ignored), `newMcpServer`, `renameKey` (keeps key order), `applyMcpEdit`/`applyA2AEdit` (set the touched keys, delete an emptied one, keep every other key), `mergeImport` (an mcp.json snippet: a server name in use gets `-2`; Ruling R3 — an input identical to an existing one with the same id is reused, a different one is renamed `id-2` and the `${input:…}` references of the imported servers follow; reports `added`, `renamed`, `inputs`, `reused`, `inputRenames`), `connectorSearchEntries`. |
@@ -9112,11 +9110,11 @@ rewritten; no section is bridged any more. Plan 9 removes the bridge
 | [agents-model.js](web/settings/agents-model.js) | Pure, node-tested model of Agents & squads: list items, `applyAgentEdit`/`applySquadEdit` (an emptied value deletes the key, except a list that WAS non-empty, sent as `[]` so a shipped value can be cleared; defaults `lessons:true`, `resumable_sessions:true`, `max_instances:1` and caps `0` delete the key), `renameAgent`/`renameSquad` (update every reference, `router_squad`/`start_squad` included), `removeAgent`, `teamCandidates` (no cycle), `referencers`. |
 | [agents.js](web/settings/agents.js) | The **Agents & squads** section: list, agent page, JSON pages. |
 | [agents-pages.js](web/settings/agents-pages.js) | Squad, plugin and fleet-settings pages. |
-| [agent-assistant.js](web/settings/agent-assistant.js) | The agent-instruction drafting assistant, moved out of settings.js (same contract; settings.js keeps a delegate). |
+| [agent-assistant.js](web/settings/agent-assistant.js) | The agent-instruction drafting assistant (`OmnisSettings.agentAssistant.open`), opened from the agent page's Instruction block (see "Agent-instruction drafting assistant"). |
 | [models-model.js](web/settings/models-model.js) | Pure, node-tested model of Models: `providerItems`/`modelItems`, `applyProviderEdit`/`applyModelEdit(model, values, providerKind)` (a key that HAD a value is sent explicitly, even false/empty; false/empty is never added to an absent key; an unchanged explicit `false` is kept), `promptCacheDefault`, `embedderFingerprint`, `referencers`, `agentReferencers`. |
 | [models.js](web/settings/models.js) | The **Models** section: Providers/Models tabs, provider page (Test connection with the typed values; a credential change asks first), General page (override, `/goal` evaluator, embedder, `claude_model_map`; clearing a ref sends `""`), model page (List models prefill of empty fields, Detect dim, used-by), JSON pages (`json:models`, `json:models:<name>`; a save changing an `api_key`/`base_url` asks). Delete is disabled for a model an agent uses and a provider a model uses. Routes `provider:<n>`, `model:<n>`, `general`. Models are not renamable (Duplicate + Delete). |
 | [skills-model.js](web/settings/skills-model.js) | Pure, node-tested model of Skills & commands: `skillUsers` (agents using a skill, including agents with no explicit `skills` list, which use "all skills"), `skillItems`, `commandItems`, `skillActions` (`canDelete` = `deletable` and not `shadows`; `canRevert` = `deletable` and `shadows`), `skillsSearchEntries`. |
-| [skills.js](web/settings/skills.js) | The **Skills & commands** section: Skills/Commands tabs (remembered in `sessionStorage`), archive upload (button + drop zone over the Skills tab), new skill/command, skill page (SKILL.md textarea + preview, mtime conflict, requires, used-by agents), command page, read-only built-in page. Routes `skill:<name>`, `command:<name>`, `builtin:<name>`; old ids `skills` and `user-commands` (opens the Commands tab, via `{section, tab}` in `nav.js`' `EXTRA_ALIASES` and an optional `route.tab` in the shell's `go()`). Uses `OS.ui.renderListPage`'s new `extraGroups`. **Does not use the section store**: skills and commands have their own routes (`/api/skills/registry…`, `/api/user-commands…`), every write is a deliberate Save/Delete (Delete asks first), so there is no Undo. No "Add to agent" on the skill page (linking edits the agent: the Agents section's job). MCP-server skills stay on Connectors. |
+| [skills.js](web/settings/skills.js) | The **Skills & commands** section: Skills/Commands tabs (remembered in `sessionStorage`), archive upload (button + drop zone over the Skills tab), new skill/command, skill page (SKILL.md textarea + preview, mtime conflict, requires, used-by agents), command page, read-only built-in page. Routes `skill:<name>`, `command:<name>`, `builtin:<name>`; old ids `skills` and `user-commands` (opens the Commands tab, via `{section, tab}` in `nav.js`' `ALIASES` and an optional `route.tab` in the shell's `go()`). Uses `OS.ui.renderListPage`'s new `extraGroups`. **Does not use the section store**: skills and commands have their own routes (`/api/skills/registry…`, `/api/user-commands…`), every write is a deliberate Save/Delete (Delete asks first), so there is no Undo. No "Add to agent" on the skill page (linking edits the agent: the Agents section's job). MCP-server skills stay on Connectors. |
 | [automations-model.js](web/settings/automations-model.js) | Pure, node-tested model of Automations: `scheduleItems`/`loopItems`/`subscriptionItems` (list rows; meta labels come from an injected `opts.t` so they are translated), `deleteChoices` (the result-sessions checkbox only for a schedule with a run whose session differs from the job's own), `runDeletesSession`, `runsNewestFirst`, `relativeTime(iso, now, {locale})` (Go's zero time = none), `automationsSearchEntries`. |
 | [automations.js](web/settings/automations.js) | The **Automations** section (old id `automation` aliased): see "Automations" below. |
 | [permissions-model.js](web/settings/permissions-model.js) | Pure, node-tested model of Permissions: `TIERS`, `MODES`, `canonical` (sorted-key JSON = a rule's identity and route key), `ruleText`, `originOf(map, key)` (absent ⇒ `"user"`), `ruleItems(doc, origins)` (rows; origin looked up by canonical JSON in `origins["permissions.<tier>"]`; `shipped` = origin `system`), `findRule`, `applyRuleEdit` (keeps unshown keys; a string rule stays a string when it gains nothing), `setRules`/`removeRule`/`moveRule`/`addRule`, `permissionsSearchEntries`. |
@@ -9128,38 +9126,31 @@ rewritten; no section is bridged any more. Plan 9 removes the bridge
 | [docs-model.js](web/settings/docs-model.js) | Pure, node-tested model of Documentation: `PAGES` (id, file, group, `labelKey` `set.docs.page.<id>`; the old `DOC_PAGES`), `pageById` (first page when unknown), `groups({t})`, `linkTarget(href)` (a relative `*.md` href naming a page file, with optional `./` and `#anchor`; null for a scheme, `//`, `#only` or an unknown file), `docsSearchEntries` (one per page, routed `doc:<id>`). |
 | [docs.js](web/settings/docs.js) | The **Documentation** section: see "Documentation" below. |
 | [assistant.js](web/settings/assistant.js) | The Helper chat (see "Settings Assistant"). |
-| [web/settings.js](web/settings.js) | The **legacy editors**, now an IIFE that only exposes **`window.SettingsLegacy`** `{mount(host, id), hasUnsaved(id?), invalidate(id), onDialogToggle(open), restart, refreshSchedules, refreshMcpAuth, refreshEventSubs}` — it no longer owns the dialog or `window.Settings`. |
 
-- **DOM**: `#settings-modal` (backdrop, `z-index: 150` — below `.app-dialog-overlay`
-  200, context menus 1000 and `.ui-modal-overlay` 1100) > `.settings-modal-dialog`
+- **DOM**: `#settings-modal` (backdrop, `z-index: 150` — below context menus 1000
+  and `.ui-modal-overlay` 1100) > `.settings-modal-dialog`
   (`min(1560px, 96vw) × min(960px, 92vh)`; full-screen below 820px, nav as a
   horizontal scroller that keeps the active item in view; while a query is typed
   the nav gets `.is-searching` and the results take their own full-width row,
   at most `50dvh`, the page staying visible below) > `.settings-modal-head` (title + ✕) + `.settings-modal-main` >
   `nav.settings-modal-nav` (search input, `.settings-nav-list` menu,
   `.settings-nav-results`, empty note) + `section.settings-modal-page` >
-  `.settings-page-head` (title + `.settings-page-switch`) + `.settings-page-frame`
+  `.settings-page-head` (title) + `.settings-page-frame`
   (positioned, non-scrolling; also hosts the assistant FAB/drawer) >
   `.settings-page-body` (emptied and refilled on every route; the scroller).
-- **Routing, rewritten vs bridged sections**: a section calls
-  `shell.registerSection(id, {render, search?, title})` and renders itself into
-  the page body; **any other section is bridged**: the shell calls
-  `SettingsLegacy.mount(host, legacyId)`, which mounts the old editor panel
-  (its own Save/Discard, banner and Form/Raw toggle) inside the page. Merged
-  sections show a **segmented switch** in the page head (none left today: Connectors
-  and Skills & commands are rewritten and use their own tabs). A **seq guard** drops a stale async render when the user navigates
-  again mid-render. Registered (rewritten) sections today: Overview, Preferences, Connectors, Agents, Models, Skills & commands, Automations, Permissions, Hooks.
-  A route is `{section, item?, legacy?}`; `item` (a detail page) is kept only on
-  a registered section (`isDetailRoute`) — a bridged one drops it, so a row of
-  the Overview that names a server lands on the editor and one Escape closes
-  the dialog.
+- **Routing**: each section calls `shell.registerSection(id, {render, search?,
+  refresh?, title})` and renders itself into a fresh host in the page body (a
+  slower, superseded render paints into a detached host). A **seq guard** drops
+  a stale async render when the user navigates again mid-render. A route is
+  `{section, item?, tab?}`; `item` is a detail page (Escape goes back to the
+  list), `tab` a list tab hint (the old `user-commands` id). A section that is
+  not registered (never the case in a shipped build) shows an empty page.
 - **Search**: typing in `#settings-nav-search` replaces the menu with ranked
   results (`.settings-nav-results`, from `search.js` over `menuEntries` — one per
-  menu item plus one per old editor of a grouped item still bridged, routed to
-  that switch tab — and the entries rewritten sections contribute via `search`:
-  Connectors' servers, Agents, Models, and Skills & commands' skills and
-  commands with their own Skills / Commands tab, translated); picking one routes
-  to it and **flashes the anchor**; no match shows the empty note.
+  menu item plus one per sub-entry, e.g. Connectors → MCP / A2A — and the entries
+  each section contributes via `search`: servers, agents, squads, models, skills
+  and commands, rules, hooks, registries, doc pages, translated); picking one
+  routes to it and **flashes the anchor**; no match shows the empty note.
 - **Overview** ([overview.js](web/settings/overview.js)): the landing page. It
   fetches its **sources in parallel**, a failed one just dropping out —
   `GET /api/mcp/oauth`, `/api/update/status`, `/api/event-subscriptions`,
@@ -9190,19 +9181,22 @@ rewritten; no section is bridged any more. Plan 9 removes the bridge
   (`NESTED_DIALOGS`, Monaco…) and an **open dropdown** (`[aria-expanded="true"]`)
   keep the key; then the **assistant drawer** closes; a **non-empty search**
   clears; a **detail page** goes back to its list; only then the dialog closes.
-  **Unsaved edits of a rewritten section ask first**: leaving the page (`go()` to
-  another route) or closing it from ✕/Escape (`requestClose()`) with a dirty edit
-  block asks **Keep editing / Discard** (`ui.confirmLeave`). **Bridged editors**
-  keep their edits with no prompt (closing leaves the legacy state untouched,
-  `SettingsLegacy.hasUnsaved`, so reopening shows it and Save still saves it), and
-  so does a **code-driven `close()`** (`selectSession`, `newChat`), which stays
-  synchronous; `beforeunload` guards a reload. The assistant's `hasUnsaved` is
-  `ui.pageDirty()` on a rewritten section, so a Helper change never re-renders
-  over unsaved text (it shows its "unsaved edits" note instead).
-- **Reload/restart banner**: the legacy editor's `placeBanner` puts
-  `#restart-banner` at the top of `.settings-modal-page` while the dialog is open
-  (back at the top of `#chat-area` when it closes); the Overview's restart action
-  calls `SettingsLegacy.restart`.
+  **Unsaved edits ask first**: leaving the page (`go()` to another route) or
+  closing it from ✕/Escape (`requestClose()`) with a dirty edit block asks **Keep
+  editing / Discard** (`ui.confirmLeave`). A **code-driven `close()`**
+  (`selectSession`, `newChat`) stays synchronous and asks nothing (the blocks
+  stay dirty, so reopening shows the text). Reloading or closing the browser tab
+  with a dirty block shows the browser's leave prompt (`beforeunload` +
+  `shouldWarnOnUnload`). The assistant's `hasUnsaved` is `ui.pageDirty()`, so a
+  Helper change never re-renders over unsaved text (it shows its "unsaved edits"
+  note instead).
+- **Restart banner** ([restart.js](web/settings/restart.js)): a write that
+  changes the embedder calls `OS.shell.requireRestart()` (sticky flag + banner);
+  the banner shows **Restart server** and ×; it sits at the top of
+  `.settings-modal-page` while the dialog is open (`placeBanner`, called by the
+  shell on open/close) and at the top of `#chat-area` otherwise. There is no
+  "Reload" banner any more: every store write already reloads the agent. The
+  Overview's restart action calls `OS.restart.restartServer`.
 - The **Settings assistant** FAB + drawer are attached to `.settings-page-frame`
   and show on every section (see "Settings Assistant").
 - **Connectors** ([connectors.js](web/settings/connectors.js)): one list of MCP
@@ -9223,18 +9217,25 @@ rewritten; no section is bridged any more. Plan 9 removes the bridge
   paint. A reload under a kept dirty block: field blocks write only touched keys;
   the **JSON page** flags its block ("The file changed since you started
   editing…", **Reload text**) and asks before a Save replaces the newer version.
-  The store drops a GET that answers after a write it started before. The legacy MCP/A2A renderers in
-  `web/settings.js` are unreachable and go with the file in plan 9.
+  The store drops a GET that answers after a write it started before. A JSON
+  page whose save changes a credential (a value of a server's `env`/`headers`,
+  a peer's `headers`, or `oauth.client_secret`) asks first
+  (`connectorsModel.credentialsChanged`).
 - **Saving (store)** ([store.js](web/settings/store.js)): one store per config
   section. `load` is cached; **selects/toggles call `change()`** (grouped in 600 ms
   bursts), **deliberate actions call `save()`** (immediate); one write in flight;
-  every PUT sends `If-Match`; after each write the store reloads the agent (a
-  failed reload toasts "saved but not applied") and calls
-  `SettingsLegacy.invalidate(name)`. **Undo** re-sends the previous document with
+  every PUT sends `If-Match`; a write whose document did not change sends
+  nothing; after each write the store reloads the agent (`POST
+  /api/config/reload`; a failed reload toasts "saved but not applied") and runs
+  `deps.afterWrite`. **Undo** re-sends the previous document with
   the write's ETag — never `/api/settings/rollback`. A 409 shows "Changed
   elsewhere · Reload"; a 409 on an Undo shows "Can't undo: this section changed
-  since (perhaps by you)" (`set.store.undoStale`) with the same Reload. Option `{message}` sets the toast; a null document is
-  edited from `{}`. Text fields use `editBlock` (Save/Cancel) from
+  since (perhaps by you)" (`set.store.undoStale`) with the same Reload. Option
+  `{message}` sets the toast; option `{quietError}` leaves a non-409 error to the
+  caller (Permissions and Hooks show it inline; a conflict is always toasted); a
+  null document is edited from `{}`. A toast raised while the dialog is closed
+  goes to the page body (`.sx-toast--page`), so a store write from the chat (the
+  provider-health modal) is still seen. Text fields use `editBlock` (Save/Cancel) from
   [ui.js](web/settings/ui.js), which also has `selectField`, `toggleField`,
   `cleanList`/`cleanMap` and the **leave guard** (`confirmLeave`: one pending
   confirm, Discard resets the blocks); the shell's `go()` asks before leaving
@@ -9272,7 +9273,7 @@ rewritten; no section is bridged any more. Plan 9 removes the bridge
     Test, `bash_timeout_seconds`, config paths); saving the search keys asks for
     confirmation first;
   - a leaderless squad is read-only except Hidden (choosing None asks first), as
-    the legacy `isSystemSquad`;
+    the old editor's `isSystemSquad` did;
   - squad names stay as authored (the GET keeps shipped ones capitalised: `Coding`,
     `Skill Editor`); `system`/router checks and uniqueness are case-insensitive,
     and any different typed name (a case change included) is a rename.
@@ -9304,8 +9305,7 @@ rewritten; no section is bridged any more. Plan 9 removes the bridge
   before, after)` runs after every successful write and Undo; the default instance
   arms the restart banner when the `models` embedder fingerprint changes, via
   `OS.shell.requireRestart()` (sets `agent_toolkit_restart_required`, shows the
-  LEGACY banner through `SettingsLegacy.showRestartBanner` until plan 9 moves it into
-  the shell). **Explicit empty value kept:** the agent PUT keeps `""` for a key
+  banner of [restart.js](web/settings/restart.js)). **Explicit empty value kept:** the agent PUT keeps `""` for a key
   when a lower layer's entry has non-blank text (so `turn_reminder`/`description`
   can be cleared; the GET surfaces `turn_reminder` when a layer declares it so a
   cleared value survives the next save); generic sections already kept `""`/`0`/
@@ -9322,8 +9322,10 @@ rewritten; no section is bridged any more. Plan 9 removes the bridge
   cannot parse (`validity.badInput`) is refused, never saved as cleared. Old id
   `models` resolves here; Overview unreachable-provider rows open
   `provider:<ref>`. Known limits: unticking Embedding on the active embedder keeps
-  `embed_model_ref` (runtime ignores the flag); the app.js provider-health modal
-  still writes `models.json` without `If-Match`. Tests:
+  `embed_model_ref` (runtime ignores the flag). The app.js provider-health modal
+  saves through the same `models` store section (`If-Match`, Undo toast, restart
+  flag; `{quietError}` with its own status line; on a conflict it reloads the
+  section and asks to save again). Tests:
   `server/config_empty_override_test.go`,
   `TestModelsSaveClearsLowerLayerClaudeAlias`.
 - **Skills & commands server side** ([server/skills.go](server/skills.go),
@@ -9385,7 +9387,7 @@ rewritten; no section is bridged any more. Plan 9 removes the bridge
   after creation (the PATCH takes only `enabled`, `spec`, `prompt`). "Runs"
   counts scheduled runs: Run now is not counted (`max_runs`). **Live refresh**:
   the shell's `window.Settings.refreshSchedules` / `refreshEventSubs` call the
-  section's `refresh()` when it is on screen (else the legacy editor), and a
+  section's `refresh()` when it is on screen (and do nothing otherwise), and a
   refresh keeps dirty edit blocks. The Overview's stuck-subscription row routes
   to `event:<id>`.
 - **Permissions** ([permissions.js](web/settings/permissions.js)): the list
@@ -9411,7 +9413,7 @@ rewritten; no section is bridged any more. Plan 9 removes the bridge
   not compile, an unknown mode) comes back as `{ok:false, reason:"invalid"}` so
   the block shows it inline (the store's error toast shows too). A rule page
   whose rule disappeared after a reload goes back to the list with a toast. Old
-  id `permissions` is the section's own (`legacy: []`). **Delta-writer fix
+  id `permissions` is the section's own id. **Delta-writer fix
   shipped with it:** a removal-only edit of a permission tier used to fork the
   whole remaining base list into the user layer (the generic pass over
   `permissions` emitted the full array and the valueList pass only overwrote it
@@ -9436,7 +9438,7 @@ rewritten; no section is bridged any more. Plan 9 removes the bridge
   (`set.hooks.confirm.<kind>Any`), not "hook All".
   A server 422 (matcher that does not compile, command with no command line)
   shows inline. Empty command lines and non-integer timeouts are refused in the
-  block. Old id `hooks` is the section's own (`legacy: []`).
+  block. Old id `hooks` is the section's own id.
 - **Registries** ([registries.js](web/settings/registries.js)): routes `kind:<kind>`
   (the list filtered to registries serving it; page title "Registries · <kind>",
   an **All registries** footer link), `registry:<id>[:<kind>]` (an edit block —
@@ -9462,7 +9464,7 @@ rewritten; no section is bridged any more. Plan 9 removes the bridge
   `/api/registries/reindex`, browse, detail). Footer links: Connectors →
   `kind:mcp`, Agents & squads → `kind:agents`, Skills & commands →
   `kind:skills`/`kind:commands` (current tab), Permissions → `kind:permissions`.
-  Old id `registries` is the section's own (`legacy: []`).
+  Old id `registries` is the section's own id.
 - **Documentation** ([docs.js](web/settings/docs.js)): the list of pages in three
   groups (About / Web UI / Core Concepts; titles are translated `set.docs.page.*`
   keys, the document text stays English) and `doc:<id>` pages (an unknown id
@@ -9474,7 +9476,7 @@ rewritten; no section is bridged any more. Plan 9 removes the bridge
   that `linkTarget` resolves opens that document **in place** (and scrolls to its
   `#anchor`), a `#anchor` link scrolls within the page, any other link opens a new
   tab (`noopener noreferrer`). GET-only, no store. Old id `documentation` is the
-  section's own (`legacy: []`).
+  section's own id.
 
 ### Account menu (sidebar footer)
 
