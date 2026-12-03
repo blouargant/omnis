@@ -1,0 +1,242 @@
+// Settings section store: loads one config section (GET /api/config/parsed/<name>),
+// groups the edits of a burst into one write (PUT with If-Match), serialises the
+// writes, reports conflicts (409) and offers an Undo of each write.
+// createStore(deps) and diffDoc are pure of the browser and node-tested; the
+// default instance (OS.store.default) resolves apiFetch / uiConfirm / tr /
+// OS.ui lazily, at call time.
+(function () {
+  "use strict";
+
+  const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
+
+  // diffDoc reports whether a and b differ; a key holding undefined counts as absent.
+  function diffDoc(a, b) {
+    if (a === b) return false;
+    if (a === null || b === null || typeof a !== "object" || typeof b !== "object") return true;
+    if (Array.isArray(a) !== Array.isArray(b)) return true;
+    if (Array.isArray(a)) {
+      if (a.length !== b.length) return true;
+      for (let i = 0; i < a.length; i++) if (diffDoc(a[i], b[i])) return true;
+      return false;
+    }
+    const keys = (o) => Object.keys(o).filter((k) => o[k] !== undefined);
+    const ka = keys(a), kb = keys(b);
+    if (ka.length !== kb.length) return true;
+    for (const k of ka) {
+      if (!Object.prototype.hasOwnProperty.call(b, k) || b[k] === undefined) return true;
+      if (diffDoc(a[k], b[k])) return true;
+    }
+    return false;
+  }
+
+  const errMessage = (res) =>
+    (res && res.body && res.body.error) || (res ? "HTTP " + res.status : "request failed");
+
+  function createStore(deps) {
+    const burstMs = deps.burstMs == null ? 600 : deps.burstMs;
+    const setT = deps.setTimeout || ((f, ms) => setTimeout(f, ms));
+    const clearT = deps.clearTimeout || ((id) => clearTimeout(id));
+    const notify = (e) => { try { if (deps.notify) deps.notify(e); } catch (_) { /* notifier must not break a write */ } };
+    const sections = new Map();
+    // One queue per store: writes never overlap.
+    let queue = Promise.resolve();
+    const enqueue = (job) => {
+      const p = queue.then(job);
+      queue = p.catch(() => {});
+      return p;
+    };
+
+    function makeSection(name) {
+      const path = "/api/config/parsed/" + encodeURIComponent(name);
+      let doc = null, etag = "", warnings = [], loaded = null;
+      let group = null; // {mutates, confirms, resolvers, timer}
+      const listeners = [];
+      const changed = () => { for (const cb of listeners) { try { cb(clone(doc)); } catch (_) { /* ignore */ } } };
+
+      function load(o) {
+        if (loaded && !(o && o.force)) return loaded;
+        const p = (async () => {
+          const res = await deps.fetchJSON(path, { method: "GET" });
+          if (!res || res.status !== 200) {
+            throw new Error(errMessage(res));
+          }
+          const body = res.body || {};
+          doc = body.data === undefined ? null : body.data;
+          etag = body.etag || (res.headers && (res.headers.etag || res.headers.ETag)) || "";
+          warnings = body.warnings || [];
+          return clone(doc);
+        })();
+        loaded = p;
+        p.catch(() => { if (loaded === p) loaded = null; });
+        if (o && o.force) p.then(changed, () => {});
+        return p;
+      }
+
+      async function put(data, ifMatch) {
+        try {
+          return await deps.fetchJSON(path, { method: "PUT", headers: { "If-Match": ifMatch }, body: { data } });
+        } catch (e) {
+          return { status: 0, body: { error: (e && e.message) || String(e) } };
+        }
+      }
+      const reload = async () => { try { if (deps.reload) await deps.reload(); } catch (_) { /* the write itself succeeded */ } };
+
+      function undoOf(before, writeEtag) {
+        let used = false;
+        return () => {
+          if (used) return Promise.resolve({ ok: false, reason: "error", message: "already undone" });
+          used = true;
+          return enqueue(async () => {
+            const res = await put(before, writeEtag);
+            if (res.status === 409) { notify({ type: "conflict", section: name }); return { ok: false, reason: "conflict" }; }
+            if (res.status !== 200) {
+              const message = errMessage(res);
+              notify({ type: "error", section: name, message });
+              return { ok: false, reason: "error", message };
+            }
+            doc = clone(before);
+            etag = (res.body && res.body.etag) || etag;
+            await reload();
+            notify({ type: "undone", section: name });
+            changed();
+            return { ok: true };
+          });
+        };
+      }
+
+      async function write(g) {
+        for (const c of g.confirms) {
+          let ok = false;
+          try { ok = await deps.confirm(c); } catch (_) { ok = false; }
+          if (!ok) return { ok: false, reason: "cancelled" };
+        }
+        const before = clone(doc);
+        const draft = clone(doc);
+        try {
+          for (const m of g.mutates) m(draft);
+        } catch (e) {
+          const message = (e && e.message) || String(e);
+          notify({ type: "error", section: name, message });
+          return { ok: false, reason: "error", message };
+        }
+        if (!diffDoc(before, draft)) return { ok: true };
+        const res = await put(draft, etag);
+        if (res.status === 409) { notify({ type: "conflict", section: name }); return { ok: false, reason: "conflict" }; }
+        if (res.status !== 200) {
+          const message = errMessage(res);
+          notify({ type: "error", section: name, message });
+          return { ok: false, reason: "error", message };
+        }
+        doc = draft;
+        etag = (res.body && res.body.etag) || (res.headers && res.headers.etag) || etag;
+        await reload();
+        notify({ type: "saved", section: name, undo: undoOf(before, etag) });
+        changed();
+        return { ok: true };
+      }
+
+      function flush() {
+        const g = group;
+        if (!g) return;
+        group = null;
+        if (g.timer != null) clearT(g.timer);
+        enqueue(async () => {
+          if (!loaded) await load();
+          else await loaded;
+          return write(g);
+        }).then(
+          (r) => g.resolvers.forEach((f) => f(r)),
+          (e) => {
+            const r = { ok: false, reason: "error", message: (e && e.message) || String(e) };
+            g.resolvers.forEach((f) => f(r));
+          },
+        );
+      }
+
+      function add(mutate, o, now) {
+        return new Promise((resolve) => {
+          if (!group) group = { mutates: [], confirms: [], resolvers: [], timer: null };
+          group.mutates.push(mutate);
+          if (o && o.confirm) group.confirms.push(o.confirm);
+          group.resolvers.push(resolve);
+          if (group.timer != null) clearT(group.timer);
+          group.timer = null;
+          if (now) flush();
+          else group.timer = setT(flush, burstMs);
+        });
+      }
+
+      return {
+        name,
+        load,
+        doc: () => clone(doc),
+        etag: () => etag,
+        warnings: () => warnings.slice(),
+        change: (mutate, o) => add(mutate, o, false),
+        save: (mutate, o) => add(mutate, o, true),
+        onChange(cb) {
+          listeners.push(cb);
+          return () => { const i = listeners.indexOf(cb); if (i >= 0) listeners.splice(i, 1); };
+        },
+      };
+    }
+
+    return {
+      section(name) {
+        if (!sections.has(name)) sections.set(name, makeSection(name));
+        return sections.get(name);
+      },
+    };
+  }
+
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = { createStore, diffDoc };
+    return;
+  }
+
+  // Default instance: browser globals resolved at call time (R2).
+  const OS = (window.OmnisSettings = window.OmnisSettings || {});
+  const t = (k, v) => (typeof window.tr === "function" ? window.tr(k, v) : k);
+  const toast = (msg, o) => { if (OS.ui && OS.ui.toast) OS.ui.toast(msg, o); };
+  const invalidate = (name) => {
+    try { if (window.SettingsLegacy && window.SettingsLegacy.invalidate) window.SettingsLegacy.invalidate(name); } catch (_) { /* ignore */ }
+  };
+
+  async function fetchJSON(path, opts) {
+    opts = opts || {};
+    const init = { method: opts.method || "GET", headers: Object.assign({}, opts.headers || {}) };
+    if (opts.body !== undefined) init.body = JSON.stringify(opts.body);
+    const res = await window.apiFetch(path, init);
+    let body = null;
+    try { body = await res.json(); } catch (_) { body = null; }
+    return { status: res.status, body, headers: { etag: res.headers.get("ETag") || "" } };
+  }
+
+  let def = null;
+  def = createStore({
+    fetchJSON,
+    reload: async () => {
+      const res = await window.apiFetch("/api/config/reload", { method: "POST" });
+      if (!res.ok) throw new Error("reload failed: HTTP " + res.status);
+    },
+    confirm: (c) => (typeof window.uiConfirm === "function" ? window.uiConfirm(c) : Promise.resolve(true)),
+    notify(e) {
+      if (e.type === "saved") {
+        invalidate(e.section);
+        toast(t("set.store.saved"), { actionLabel: t("set.toast.undo"), onAction: () => e.undo() });
+      } else if (e.type === "undone") {
+        invalidate(e.section);
+        toast(t("set.store.undone"));
+      } else if (e.type === "conflict") {
+        toast(t("set.store.conflict"), {
+          actionLabel: t("set.store.reloadSection"),
+          onAction: () => def.section(e.section).load({ force: true }).catch(() => {}),
+          timeoutMs: 15000,
+        });
+      } else if (e.type === "error") {
+        toast(t("set.store.error", { error: e.message || "" }));
+      }
+    },
+  });
+  OS.store = { createStore, diffDoc, default: def };
+})();
