@@ -400,21 +400,31 @@
   }
 
   // ---- edit blocks and the page-level dirty set ----
-  const dirtySet = new Set();
+  const dirtySet = new Map(); // block element -> reset()
   const pageDirty = () => {
-    for (const b of Array.from(dirtySet)) if (!b.isConnected) dirtySet.delete(b);
+    for (const b of Array.from(dirtySet.keys())) if (!b.isConnected) dirtySet.delete(b);
     return dirtySet.size > 0;
   };
 
-  async function confirmLeave() {
-    if (!pageDirty()) return true;
-    const ok = await uiConfirm({
-      message: tr("set.leave.message"),
-      confirmText: tr("set.leave.discard"),
-      cancelText: tr("set.leave.keep"),
-    });
-    if (ok) dirtySet.clear();
-    return !!ok;
+  let leavePending = null;
+  function confirmLeave() {
+    if (!pageDirty()) return Promise.resolve(true);
+    if (leavePending) return leavePending;
+    leavePending = (async () => {
+      try {
+        const ok = await uiConfirm({
+          message: tr("set.leave.message"),
+          confirmText: tr("set.leave.discard"),
+          cancelText: tr("set.leave.keep"),
+        });
+        if (ok) {
+          for (const reset of Array.from(dirtySet.values())) reset();
+          dirtySet.clear();
+        }
+        return !!ok;
+      } finally { leavePending = null; }
+    })();
+    return leavePending;
   }
 
   function editBlock(o) {
@@ -436,7 +446,7 @@
     }
     const actions = el("div", "sx-edit-actions");
     actions.hidden = true;
-    const save = el("button", "btn-small btn-primary", T("common.save", "Save"));
+    const save = el("button", "btn-small sx-save", T("common.save", "Save"));
     const cancel = el("button", "btn-small", T("common.cancel", "Cancel"));
     save.type = cancel.type = "button";
     actions.appendChild(save);
@@ -452,12 +462,13 @@
     function refresh() {
       const d = differs();
       actions.hidden = !d;
-      if (d) dirtySet.add(blk); else dirtySet.delete(blk);
+      if (d) dirtySet.set(blk, restore); else dirtySet.delete(blk);
     }
-    cancel.addEventListener("click", () => {
+    function restore() {
       for (const k of Object.keys(controls)) controls[k].set(initial[k]);
       refresh();
-    });
+    }
+    cancel.addEventListener("click", restore);
     save.addEventListener("click", async () => {
       save.disabled = true;
       try {

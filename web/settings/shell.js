@@ -85,7 +85,7 @@
 
   const sections = new Map(); // id → {render, title, search?}
   const lastLegacy = {};      // section → legacy id last shown in its switch
-  const st = { open: false, route: { section: "overview", item: null, legacy: null }, seq: 0 };
+  const st = { open: false, route: { section: "overview", item: null, legacy: null }, seq: 0, nav: 0 };
   let modalEl, navListEl, searchEl, emptyEl, resultsEl, titleEl, switchEl, bodyEl;
   let hits = [], hitIdx = 0;
 
@@ -323,7 +323,10 @@
     const changing = !st.route || st.route.section !== route.section
       || (route.legacy && route.legacy !== st.route.legacy)
       || (route.item || null) !== (st.route.item || null);
-    if (!(await allowLeave(changing, OS.ui && OS.ui.confirmLeave))) { syncNav(); return st.seq; }
+    const ticket = ++st.nav;
+    const allowed = await allowLeave(changing, OS.ui && OS.ui.confirmLeave);
+    if (ticket !== st.nav) return st.seq; // a newer go() started meanwhile
+    if (!allowed) { syncNav(); return st.seq; }
     const section = route.section;
     const item = navItem(section);
     let legacy = route.legacy || null;

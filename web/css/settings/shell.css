@@ -243,3 +243,4 @@ textarea.sx-input { resize: vertical; }
 .sx-edit-title { margin: 0 0 10px; font-size: 14px; font-weight: 600; }
 .sx-edit-actions { display: flex; gap: 8px; margin-top: 8px; }
 .sx-edit-actions[hidden] { display: none; }
+.sx-edit-actions .sx-save { background: var(--accent); color: #ffffff; border-color: var(--accent); }
