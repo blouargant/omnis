@@ -99,8 +99,10 @@ type skillRequirement struct {
 // skillListItem is a registry skill plus its layer and declared requirements.
 type skillListItem struct {
 	skillInfo
-	Layer    string             `json:"layer"`
-	Requires []skillRequirement `json:"requires,omitempty"`
+	Layer     string             `json:"layer"`
+	Shadows   bool               `json:"shadows,omitempty"`
+	Deletable bool               `json:"deletable"`
+	Requires  []skillRequirement `json:"requires,omitempty"`
 }
 
 // skillRequires reads the skill's requires.json sidecar (nil when absent).
@@ -121,56 +123,103 @@ func skillRequires(name string) []skillRequirement {
 	return out
 }
 
+// effectiveDir is the dir holding the winning copy of name ("" when absent).
+func (d skillsDeps) effectiveDir(name string) string { return d.findSkillDir(name) }
+
+// deletable reports whether the winning copy is the user write dir's own.
+func (d skillsDeps) deletable(name string) bool {
+	eff := d.effectiveDir(name)
+	return eff != "" && filepath.Clean(eff) == filepath.Clean(filepath.Join(d.RegistryWriteDir, name))
+}
+
+// isAboveWriteDir reports whether dir (the parent of a skill dir) is searched
+// before the user write dir.
+func (d skillsDeps) isAboveWriteDir(skillDir string) bool {
+	parent := filepath.Clean(filepath.Dir(skillDir))
+	wd := filepath.Clean(d.RegistryWriteDir)
+	for _, dir := range d.RegistryAllDirs {
+		c := filepath.Clean(dir)
+		if c == wd {
+			return false
+		}
+		if c == parent {
+			return true
+		}
+	}
+	return false
+}
+
 // copySkillDir copies src recursively into dst, keeping regular files and
-// their modes. A symlink is followed only when it stays inside src.
+// their modes. A symlink (to a file or a directory) is followed only when it
+// resolves inside src; others are skipped.
 func copySkillDir(src, dst string) error {
-	srcReal, err := filepath.EvalSymlinks(src)
+	root, err := filepath.EvalSymlinks(src)
 	if err != nil {
 		return err
 	}
-	return filepath.WalkDir(src, func(p string, de os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(src, p)
-		if err != nil {
-			return err
-		}
-		target := filepath.Join(dst, rel)
-		if de.IsDir() {
-			return os.MkdirAll(target, 0o755)
-		}
-		info, err := de.Info()
+	return copyTree(root, root, dst, 0)
+}
+
+func copyTree(root, dir, dst string, depth int) error {
+	if depth > 16 {
+		return nil
+	}
+	if err := os.MkdirAll(dst, 0o755); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		p := filepath.Join(dir, e.Name())
+		target := filepath.Join(dst, e.Name())
+		info, err := os.Lstat(p)
 		if err != nil {
 			return err
 		}
 		if info.Mode()&os.ModeSymlink != 0 {
 			real, err := filepath.EvalSymlinks(p)
-			if err != nil || (real != srcReal && !strings.HasPrefix(real, srcReal+string(filepath.Separator))) {
-				return nil
+			if err != nil || (real != root && !strings.HasPrefix(real, root+string(filepath.Separator))) {
+				continue
 			}
 			if info, err = os.Stat(real); err != nil {
-				return nil
+				continue
+			}
+			p = real
+		}
+		switch {
+		case info.IsDir():
+			if err := copyTree(root, p, target, depth+1); err != nil {
+				return err
+			}
+		case info.Mode().IsRegular():
+			if err := copyFileMode(p, target, info.Mode().Perm()); err != nil {
+				return err
 			}
 		}
-		if !info.Mode().IsRegular() {
-			return nil
-		}
-		in, err := os.Open(p)
-		if err != nil {
-			return err
-		}
-		defer in.Close()
-		out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, info.Mode().Perm())
-		if err != nil {
-			return err
-		}
-		if _, err := io.Copy(out, in); err != nil {
-			out.Close()
-			return err
-		}
-		return out.Close()
-	})
+	}
+	return nil
+}
+
+func copyFileMode(src, dst string, perm os.FileMode) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, perm|0o200)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return err
+	}
+	if err := out.Close(); err != nil {
+		return err
+	}
+	return os.Chmod(dst, perm)
 }
 
 // resolveSkillsDeps derives skills paths from the already-resolved config files.
@@ -567,8 +616,9 @@ func registerSkillsRoutes(rg *gin.RouterGroup, deps skillsDeps) {
 			if sk.LinkedIn == nil {
 				sk.LinkedIn = []string{}
 			}
-			layer, _ := deps.skillLayerOf(sk.Name)
-			items = append(items, skillListItem{skillInfo: sk, Layer: layer, Requires: skillRequires(sk.Name)})
+			layer, shadows := deps.skillLayerOf(sk.Name)
+			items = append(items, skillListItem{skillInfo: sk, Layer: layer, Shadows: shadows,
+				Deletable: deps.deletable(sk.Name), Requires: skillRequires(sk.Name)})
 		}
 		c.JSON(http.StatusOK, gin.H{"skills": items})
 	})
@@ -672,6 +722,7 @@ func registerSkillsRoutes(rg *gin.RouterGroup, deps skillsDeps) {
 			"resources":   collectResources(skillDir),
 			"linked_in":   linkedIn,
 			"layer":       layer,
+			"deletable":   deps.deletable(name),
 		}
 		if shadows {
 			detail["shadows"] = true
@@ -746,21 +797,46 @@ func registerSkillsRoutes(rg *gin.RouterGroup, deps skillsDeps) {
 		// Always write to home-anchored registry (fork-on-first-edit).
 		writeDir := filepath.Join(deps.RegistryWriteDir, name)
 		writeSkillMD := filepath.Join(writeDir, "SKILL.md")
-		if err := os.MkdirAll(writeDir, 0o755); err != nil {
-			c.JSON(http.StatusInternalServerError, skillsErr("FS_ERROR", err.Error()))
-			return
-		}
-		// Forking a skill from another layer: carry its whole directory
-		// (references, scripts, root-level files), not just SKILL.md.
-		if filepath.Clean(sourceDir) != filepath.Clean(writeDir) {
-			if err := copySkillDir(sourceDir, writeDir); err != nil {
+		if filepath.Clean(sourceDir) == filepath.Clean(writeDir) || deps.isAboveWriteDir(sourceDir) {
+			// The winning copy is the user's own, or sits above the write dir
+			// (a fork would be shadowed): edit it in place.
+			writeSkillMD = readSkillMD
+			if err := atomicWriteFile(writeSkillMD, []byte(req.Content)); err != nil {
 				c.JSON(http.StatusInternalServerError, skillsErr("FS_ERROR", err.Error()))
 				return
 			}
-		}
-		if err := atomicWriteFile(writeSkillMD, []byte(req.Content)); err != nil {
-			c.JSON(http.StatusInternalServerError, skillsErr("FS_ERROR", err.Error()))
-			return
+		} else {
+			// Fork a skill from a lower layer: carry its whole directory
+			// (references, scripts, root-level files) into a temp dir, then
+			// move it into place only when complete.
+			if err := os.MkdirAll(deps.RegistryWriteDir, 0o755); err != nil {
+				c.JSON(http.StatusInternalServerError, skillsErr("FS_ERROR", err.Error()))
+				return
+			}
+			tmp, err := os.MkdirTemp(deps.RegistryWriteDir, ".tmp-"+name+"-")
+			if err != nil {
+				c.JSON(http.StatusInternalServerError, skillsErr("FS_ERROR", err.Error()))
+				return
+			}
+			defer os.RemoveAll(tmp)
+			if err := copySkillDir(sourceDir, tmp); err != nil {
+				c.JSON(http.StatusInternalServerError, skillsErr("FS_ERROR", err.Error()))
+				return
+			}
+			tmpMD := filepath.Join(tmp, "SKILL.md")
+			_ = os.Remove(tmpMD)
+			if err := os.WriteFile(tmpMD, []byte(req.Content), 0o644); err != nil {
+				c.JSON(http.StatusInternalServerError, skillsErr("FS_ERROR", err.Error()))
+				return
+			}
+			if _, err := os.Stat(writeDir); err == nil {
+				// Only reachable when the dir holds no SKILL.md (not a skill).
+				_ = os.RemoveAll(writeDir)
+			}
+			if err := os.Rename(tmp, writeDir); err != nil {
+				c.JSON(http.StatusInternalServerError, skillsErr("FS_ERROR", err.Error()))
+				return
+			}
 		}
 		st, _ := os.Stat(writeSkillMD)
 		var mtime time.Time
@@ -785,7 +861,7 @@ func registerSkillsRoutes(rg *gin.RouterGroup, deps skillsDeps) {
 		userCopy := filepath.Join(deps.RegistryWriteDir, name)
 		if _, err := os.Stat(userCopy); err != nil {
 			c.JSON(http.StatusConflict, skillsErr("NOT_IN_USER_LAYER",
-				"this skill ships with omnis or another layer; there is no user copy to delete"))
+				fmt.Sprintf("this skill lives in %s, which omnis never deletes from; there is no user copy to delete", skillDir)))
 			return
 		}
 		force := c.Query("force") == "1"

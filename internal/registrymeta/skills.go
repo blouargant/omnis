@@ -119,7 +119,7 @@ func ListSkills(dirs ...string) ([]SkillInfo, error) {
 			return nil, err
 		}
 		for _, e := range entries {
-			if !e.IsDir() || seen[e.Name()] {
+			if !e.IsDir() || strings.HasPrefix(e.Name(), ".") || seen[e.Name()] {
 				continue
 			}
 			skillMD := filepath.Join(registryDir, e.Name(), "SKILL.md")
