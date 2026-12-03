@@ -82,6 +82,22 @@ test("add / replace / remove", () => {
   assert.deepEqual(m.removeHook({}, "Stop", "k"), {});
 });
 
+test("command keys follow their row (from)", () => {
+  const e = { matcher: "Bash", hooks: [
+    { type: "command", command: "A", x: 1 },
+    { type: "command", command: "B" },
+    { type: "command", command: "C", y: 2 }] };
+  const out = m.applyHookEdit(e, { matcher: "Bash", commands: [
+    { command: "A", from: 0 }, { command: "C", from: 2 }, { command: "D", from: null }] });
+  assert.equal(out.hooks.length, 3);
+  assert.equal(out.hooks[0].x, 1);
+  assert.equal("y" in out.hooks[0], false);
+  assert.equal(out.hooks[1].y, 2);
+  assert.equal("x" in out.hooks[1], false);
+  assert.deepEqual(out.hooks[2], { type: "command", command: "D" });
+  for (const h of out.hooks) assert.equal("from" in h, false);
+});
+
 test("hooksSearchEntries", () => {
   const doc = shipped();
   const e = m.hooksSearchEntries(doc, { t: (k) => k });

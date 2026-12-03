@@ -62,8 +62,15 @@
     const old = arr(base.hooks);
     const matcher = e.matcher == null ? "" : String(e.matcher);
     if (matcher) base.matcher = matcher; else delete base.matcher;
+    // A command may carry `from` (its index in entry.hooks): its unknown keys
+    // come from that command, so removing or reordering a row keeps them on
+    // the right one. `from: null` marks a new row (it starts from {}); a
+    // command with no `from` key at all (a caller that does not track rows)
+    // starts from the command at the same index. `from` is never written.
     base.hooks = arr(e.commands).map((c, i) => {
-      const cmd = isObj(old[i]) ? { ...old[i] } : {};
+      const hasFrom = !!c && Number.isInteger(c.from);
+      const src = hasFrom ? old[c.from] : (isObj(c) && "from" in c ? null : old[i]);
+      const cmd = isObj(src) ? { ...src } : {};
       cmd.type = "command";
       cmd.command = String((c && c.command) == null ? "" : c.command);
       const n = Number(c && c.timeout);
