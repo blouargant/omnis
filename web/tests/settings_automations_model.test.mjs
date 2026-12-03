@@ -1,0 +1,82 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const M = require("../settings/automations-model.js");
+
+const now = new Date("2026-12-03T12:00:00Z");
+const job = (o) => ({ id: "j1", kind: "schedule", prompt: "Daily report\nmore", spec: "every 2h",
+  enabled: true, runs: 0, next_run: "2026-12-03T12:05:00Z", history: [], ...o });
+
+test("schedule whose newest run failed is attention", () => {
+  const it = M.scheduleItems([job({ history: [
+    { at: "2026-12-02T10:00:00Z", status: "ok" }, { at: "2026-12-03T10:00:00Z", status: "error" }] })], now)[0];
+  assert.equal(it.state, "attention");
+  assert.equal(it.reason, "lastRunFailed");
+  assert.equal(it.id, "schedule:j1");
+  assert.equal(it.name, "Daily report");
+});
+
+test("older failure with newer success is active", () => {
+  const it = M.scheduleItems([job({ history: [
+    { at: "2026-12-01T10:00:00Z", status: "error" }, { at: "2026-12-02T10:00:00Z", status: "ok" }] })], now)[0];
+  assert.equal(it.state, "active");
+});
+
+test("disabled schedule is inactive; max_runs in meta", () => {
+  const it = M.scheduleItems([job({ enabled: false, max_runs: 5, runs: 2 })], now)[0];
+  assert.equal(it.state, "inactive");
+  assert.match(it.meta, /2\/5 runs/);
+  assert.match(it.meta, /^every 2h · next /);
+});
+
+test("loop gets loop: id and names the session", () => {
+  const it = M.loopItems([job({ kind: "loop", session_id: "s-1" }), job({ id: "x" })], now);
+  assert.equal(it.length, 1);
+  assert.equal(it[0].id, "loop:j1");
+  assert.match(it[0].meta, /s-1/);
+});
+
+test("subscription states", () => {
+  const base = { id: "a", server: "srv", event: "ev", kind: "standing" };
+  const [s1, s2, s3, s4] = M.subscriptionItems([
+    { ...base, status: "needs_sign_in", last_error: "sign in" },
+    { ...base, id: "b", status: "paused" },
+    { ...base, id: "c", status: "unsupported" },
+    { ...base, id: "d", status: "active", kind: "chat" },
+  ], now);
+  assert.equal(s1.state, "attention");
+  assert.equal(s1.reason, "needs_sign_in");
+  assert.equal(s1.error, "sign in");
+  assert.equal(s1.id, "event:a");
+  assert.equal(s2.state, "inactive");
+  assert.equal(s3.state, "inactive");
+  assert.equal(s4.state, "active");
+  assert.equal(s4.subKind, "chat");
+  assert.equal(s1.name, "srv · ev");
+});
+
+test("deleteChoices", () => {
+  const runs = [{ session_id: "r1" }];
+  assert.equal(M.deleteChoices(job({ session_id: "fixed", history: runs })).canDeleteRuns, false);
+  assert.equal(M.deleteChoices(job({ history: runs })).canDeleteRuns, true);
+  assert.equal(M.deleteChoices(job({ history: [{}] })).canDeleteRuns, false);
+  assert.equal(M.deleteChoices(job({ kind: "loop", history: runs })).canDeleteRuns, false);
+});
+
+test("relativeTime with a fixed now", () => {
+  const o = { locale: "en" };
+  assert.match(M.relativeTime("2026-12-03T12:05:00Z", now, o), /^in 5 min/);
+  assert.match(M.relativeTime("2026-12-03T10:00:00Z", now, o), /^2 hr\. ago/);
+  assert.equal(M.relativeTime("0001-01-01T00:00:00Z", now, o), "");
+  assert.equal(M.relativeTime("", now, o), "");
+  assert.match(M.relativeTime("2026-12-04T15:00:00Z", now, o), /^tomorrow \d\d:\d\d$/);
+});
+
+test("search entries", () => {
+  const items = M.scheduleItems([job()], now);
+  const e = M.automationsSearchEntries(items, { schedules: "Schedules" })[0];
+  assert.deepEqual(e.path, ["Schedules", "Daily report"]);
+  assert.deepEqual(e.route, { section: "automations", item: "schedule:j1" });
+});
