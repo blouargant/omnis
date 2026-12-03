@@ -1,7 +1,9 @@
 package main
 
 import (
+	"log"
 	"net/http"
+	"sort"
 
 	"github.com/gin-gonic/gin"
 
@@ -61,6 +63,35 @@ func handleSessionMCP(d serverDeps) gin.HandlerFunc {
 			pool := infra.MCPPool
 			status = pool.Status()
 			owner := d.ownerRootLogin(meta.UserID)
+			oauthState = func(name string) string { return pool.OAuthState(name, owner) }
+		}
+		c.JSON(http.StatusOK, gin.H{"servers": mcpStatusView(names, status, oauthState)})
+	}
+}
+
+// handleMCPStatus serves GET /api/mcp/status — every MCP server of the merged
+// mcp_config.json (sorted by name), with the shared pool's connection state and
+// the caller's OAuth state. Process-wide and read-only: it never starts a server,
+// so a server never connected reads "idle".
+func handleMCPStatus(d serverDeps) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		cfg, err := mcpcfg.LoadMerged()
+		if err != nil {
+			log.Printf("mcp status: load mcp_config.json: %v", err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "cannot read the MCP server configuration"})
+			return
+		}
+		names := make([]string, 0, len(cfg.Servers))
+		for n := range cfg.Servers {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		var status map[string]mcpcfg.ServerStatus
+		var oauthState func(string) string
+		if d.MCPPool != nil {
+			pool := d.MCPPool
+			status = pool.Status()
+			owner := requestLogin(c)
 			oauthState = func(name string) string { return pool.OAuthState(name, owner) }
 		}
 		c.JSON(http.StatusOK, gin.H{"servers": mcpStatusView(names, status, oauthState)})
