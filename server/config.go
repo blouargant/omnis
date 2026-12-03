@@ -947,6 +947,11 @@ func registerConfigRoutes(rg *gin.RouterGroup, files configFiles, restart *resta
 								cleanAgent[k] = v
 							}
 						}
+						// Decided before the frontmatter elision below: whether this save
+						// writes a user-layer instruction.md.
+						baseInstruction := agent.ReadAgentInstructionBelowLayer(agentName, layer)
+						writeInstruction := instruction != "" &&
+							strings.TrimRight(instruction, "\n") != baseInstruction
 						// The GET hands back the RESOLVED description/tools/skills/
 						// mcp_servers, and the resolver lets the instruction.md
 						// frontmatter override the authored ones (applyInstructionFrontmatter).
@@ -954,7 +959,12 @@ func registerConfigRoutes(rg *gin.RouterGroup, files configFiles, restart *resta
 						// an authored override: echoing it back (omnis: description in
 						// instruction.md vs registry agent.json) forked a stray overlay.
 						// Drop it; the frontmatter keeps winning at runtime regardless.
-						if fm := agent.ReadAgentInstructionFrontmatter(agentName); fm.HasAny() {
+						// ONLY when this save leaves instruction.md alone: the GET strips
+						// the frontmatter from the instruction body, so a save that
+						// writes an edited body creates a user instruction.md WITHOUT
+						// frontmatter that shadows the shipped one. Afterwards nothing
+						// supplies those values but agent.json, so they must be kept.
+						if fm := agent.ReadAgentInstructionFrontmatter(agentName); !writeInstruction && fm.HasAny() {
 							if d, _ := cleanAgent["description"].(string); fm.Description != "" && strings.TrimSpace(d) == fm.Description {
 								delete(cleanAgent, "description")
 							}
@@ -987,9 +997,6 @@ func registerConfigRoutes(rg *gin.RouterGroup, files configFiles, restart *resta
 						// agent resolves to with NO user file (the merged instruction body
 						// from the layers below the write layer). Equal ⇒ unchanged/restored
 						// ⇒ remove the override; different ⇒ write it.
-						baseInstruction := agent.ReadAgentInstructionBelowLayer(agentName, layer)
-						writeInstruction := instruction != "" &&
-							strings.TrimRight(instruction, "\n") != baseInstruction
 
 						agentPath := filepath.Join(agentDir, "agent.json")
 						instructionPath := filepath.Join(agentDir, "instruction.md")

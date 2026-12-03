@@ -91,3 +91,73 @@ func TestShippedAgentSectionNoOpWritesNothing(t *testing.T) {
 		t.Fatalf("overlay should hold only description: %s", b)
 	}
 }
+
+func shippedAgentByName(t *testing.T, data any, name string) map[string]any {
+	t.Helper()
+	for _, raw := range data.(map[string]any)["agents"].([]any) {
+		if am := raw.(map[string]any); am["name"] == name {
+			return am
+		}
+	}
+	t.Fatalf("agent %s not found", name)
+	return nil
+}
+
+const omnisFrontmatterDesc = "Routing agent that hands each request to the best-suited squad."
+
+// Editing only the instruction must not lose the frontmatter-supplied
+// description (the user instruction.md shadows the frontmatter).
+func TestShippedAgentInstructionEditKeepsFrontmatterDescription(t *testing.T) {
+	_, home := shippedSystemLayer(t)
+	r := newTestEngine(t, editorFiles())
+	first, etag := getParsed(t, r, "agent")
+	om := shippedAgentByName(t, first.Data, "omnis")
+	if om["description"] != omnisFrontmatterDesc {
+		t.Fatalf("unexpected description %v", om["description"])
+	}
+	om["instruction"] = "Edited router instruction."
+	if w := doIfMatch(t, r, http.MethodPut, "/api/config/parsed/agent", map[string]any{"data": first.Data}, etag); w.Code != http.StatusOK {
+		t.Fatalf("put: %d %s", w.Code, w.Body.String())
+	}
+	b, err := os.ReadFile(filepath.Join(home, "registry/agents/omnis/agent.json"))
+	if err != nil {
+		t.Fatalf("expected an omnis overlay carrying the description: %v", err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	if m["description"] != omnisFrontmatterDesc {
+		t.Fatalf("description lost on instruction edit: %s", b)
+	}
+	second, _ := getParsed(t, r, "agent")
+	if d := shippedAgentByName(t, second.Data, "omnis")["description"]; d != omnisFrontmatterDesc {
+		t.Fatalf("resolved description changed to %v", d)
+	}
+}
+
+// Restore: an overlay holding a different description, set back to the
+// frontmatter value, no longer carries description.
+func TestShippedAgentDescriptionRestoredToFrontmatter(t *testing.T) {
+	_, home := shippedSystemLayer(t)
+	dir := filepath.Join(home, "registry/agents/omnis")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "agent.json"), []byte(`{"description":"Custom"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := newTestEngine(t, editorFiles())
+	first, etag := getParsed(t, r, "agent")
+	shippedAgentByName(t, first.Data, "omnis")["description"] = omnisFrontmatterDesc
+	if w := doIfMatch(t, r, http.MethodPut, "/api/config/parsed/agent", map[string]any{"data": first.Data}, etag); w.Code != http.StatusOK {
+		t.Fatalf("put: %d %s", w.Code, w.Body.String())
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "agent.json")); err == nil && len(b) > 0 {
+		var m map[string]any
+		_ = json.Unmarshal(b, &m)
+		if _, ok := m["description"]; ok {
+			t.Fatalf("overlay still carries description: %s", b)
+		}
+	}
+}
