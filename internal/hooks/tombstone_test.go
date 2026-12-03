@@ -87,3 +87,28 @@ func TestHooksMergeHonoursTombstones(t *testing.T) {
 		}
 	})
 }
+
+// RemovedBaseGuards names the shipped fail_closed entries a higher layer
+// dropped (logged on each load); a plain hook dropped the same way is not one.
+func TestRemovedBaseGuards(t *testing.T) {
+	dir := t.TempDir()
+	base, err := Load(writeHooks(t, dir, "g-base.json", `{"hooks":{"PreToolUse":[`+entryA+`,`+entryB+`]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	over, err := Load(writeHooks(t, dir, "g-ov.json", `{"hook_matchers_removed":{"PreToolUse":[`+entryA+`,`+entryB+`]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := RemovedBaseGuards(base, Merge(base, over))
+	if len(got) != 1 || got[0] != `PreToolUse matcher "Bash"` {
+		t.Fatalf("removed = %v", got)
+	}
+	ev, _ := Load(writeHooks(t, dir, "g-ev.json", `{"hooks_removed":["PreToolUse"]}`))
+	if got := RemovedBaseGuards(base, Merge(base, ev)); len(got) != 1 {
+		t.Fatalf("event tombstone: %v", got)
+	}
+	if got := RemovedBaseGuards(base, Merge(base)); len(got) != 0 {
+		t.Fatalf("nothing removed: %v", got)
+	}
+}

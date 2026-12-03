@@ -3,11 +3,41 @@ package permissions
 import (
 	"context"
 	"fmt"
+	"log"
 	"os"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 )
+
+// RemovedBaseDenies lists (quoted patterns) the base layer's deny rules that
+// merged no longer holds — a higher layer's deny_removed tombstone dropped
+// them. The base is the lowest (shipped) layer. Tombstones written by the old
+// Settings editor were inert at runtime before the runtime honoured them, so
+// the reloader logs these on each load to make that visible.
+func RemovedBaseDenies(base, merged *Config) []string {
+	if base == nil || merged == nil {
+		return nil
+	}
+	have := make(map[string]bool, len(merged.Permissions.Deny))
+	for _, r := range merged.Permissions.Deny {
+		have[r.identity()] = true
+	}
+	var out []string
+	for _, r := range base.Permissions.Deny {
+		if have[r.identity()] {
+			continue
+		}
+		p := r.Rule
+		if r.Regex != "" {
+			p = "/" + r.Regex + "/"
+		}
+		out = append(out, strconv.Quote(p))
+	}
+	return out
+}
 
 // Reloader serves a periodically refreshed Config snapshot. It composes a base
 // file with optional overlay paths (e.g. the user-owned permissions.json) plus
@@ -125,6 +155,10 @@ func (r *Reloader) reload(force bool) error {
 	}
 
 	merged := Merge(base, overlays...)
+	if gone := RemovedBaseDenies(base, merged); len(gone) > 0 {
+		log.Printf("permissions: shipped deny rules removed by a higher layer (%s): %s",
+			r.basePath, strings.Join(gone, ", "))
+	}
 	r.rules.Store(merged)
 	for _, fn := range r.onChange {
 		fn()

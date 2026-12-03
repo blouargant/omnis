@@ -113,3 +113,18 @@ func TestSkillOverlayTombstonesIgnored(t *testing.T) {
 		t.Fatalf("allow = %v", got)
 	}
 }
+
+// RemovedBaseDenies names the shipped deny rules a higher layer's tombstone
+// dropped (what the reloader logs on each load).
+func TestRemovedBaseDenies(t *testing.T) {
+	dir := t.TempDir()
+	base := loadPerm(t, dir, "base.json", `{"permissions":{"deny":["Bash(rm -rf *)",{"regex":"mkfs","tools":["Bash"]},"Read(.env)"]}}`)
+	over := loadPerm(t, dir, "over.json", `{"permissions":{"deny_removed":["Read(.env)",{"tools":["Bash"],"regex":"mkfs"}]}}`)
+	got := RemovedBaseDenies(base, Merge(base, over))
+	if strings.Join(got, " ") != `"/mkfs/" "Read(.env)"` {
+		t.Fatalf("removed = %v", got)
+	}
+	if got := RemovedBaseDenies(base, Merge(base)); len(got) != 0 {
+		t.Fatalf("nothing removed: %v", got)
+	}
+}

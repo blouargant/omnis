@@ -3,12 +3,52 @@ package hooks
 import (
 	"context"
 	"fmt"
+	"log"
 	"os"
 	"slices"
+	"sort"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 )
+
+// RemovedBaseGuards lists ("<Event> matcher \"<m>\"") the base layer's
+// fail_closed matcher entries that merged no longer holds — a higher layer's
+// hooks_removed or hook_matchers_removed dropped them. The base is the lowest
+// (shipped) layer. Tombstones the old Settings editor wrote were inert at
+// runtime before the runtime honoured them; the reloader logs these on each
+// load so that change is visible.
+func RemovedBaseGuards(base, merged *Config) []string {
+	if base == nil || merged == nil {
+		return nil
+	}
+	var out []string
+	for ev, ms := range base.events {
+		have := map[string]bool{}
+		for _, m := range merged.events[ev] {
+			have[m.identity()] = true
+		}
+		for _, m := range ms {
+			if have[m.identity()] {
+				continue
+			}
+			guard := false
+			for _, h := range m.Hooks {
+				if h.FailClosed {
+					guard = true
+					break
+				}
+			}
+			if guard {
+				out = append(out, ev+" matcher "+strconv.Quote(m.Matcher))
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
+}
 
 // Merge combines base with overlays, concatenating each event's matchers in
 // order (base first, then each overlay). Hooks are additive — overlays add
@@ -182,7 +222,12 @@ func (r *Reloader) reload(force bool) error {
 		}
 		overlays = append(overlays, pc)
 	}
-	r.cfg.Store(Merge(base, overlays...))
+	merged := Merge(base, overlays...)
+	if gone := RemovedBaseGuards(base, merged); len(gone) > 0 {
+		log.Printf("hooks: shipped fail_closed hooks removed by a higher layer (%s): %s",
+			r.basePath, strings.Join(gone, ", "))
+	}
+	r.cfg.Store(merged)
 	for _, fn := range r.onChange {
 		fn()
 	}
