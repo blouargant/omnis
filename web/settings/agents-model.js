@@ -144,6 +144,28 @@
     return out;
   }
 
+  // removeAgent: the doc without the agent and its references (squads it leads,
+  // member entries, others' subagents; a leaderless squad left empty goes too).
+  // Pure; never adds a key the doc did not have.
+  function removeAgent(doc, name) {
+    const out = clone(doc);
+    if (Array.isArray(out.agents)) out.agents = out.agents.filter((a) => !(a && a.name === name));
+    if (Array.isArray(out.squads)) {
+      out.squads = out.squads
+        .filter((s) => !(s && s.leader === name))
+        .map((s) => (s && Array.isArray(s.members) && s.members.includes(name)
+          ? Object.assign({}, s, { members: s.members.filter((m) => m !== name) }) : s))
+        .filter((s) => !(s && (!s.leader || s.leader === "none") && Array.isArray(s.members) && s.members.length === 0));
+    }
+    for (const a of arr(out.agents)) {
+      if (a && Array.isArray(a.subagents) && a.subagents.includes(name)) {
+        a.subagents = a.subagents.filter((n) => n !== name);
+        if (!a.subagents.length) delete a.subagents;
+      }
+    }
+    return out;
+  }
+
   function agentsSearchEntries(items) {
     const label = { agent: "Agents", squad: "Squads", plugin: "Plugins" };
     return arr(items).map((it) => ({
@@ -156,7 +178,7 @@
 
   const api = {
     agentItems, squadItems, pluginItems, applyAgentEdit, applySquadEdit,
-    renameAgent, renameSquad, newAgent, newSquad, teamCandidates, referencers, agentsSearchEntries,
+    renameAgent, renameSquad, newAgent, newSquad, teamCandidates, referencers, removeAgent, agentsSearchEntries,
   };
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;

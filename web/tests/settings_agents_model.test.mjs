@@ -100,6 +100,36 @@ test("squadItems and pluginItems", () => {
   assert.equal(p[0].meta, "1.0 · 2 agents");
 });
 
+test("removeAgent keeps absent keys absent and never mutates", () => {
+  const d = { agents: [{ name: "a" }, { name: "b" }] };
+  const before = JSON.stringify(d);
+  const out = M.removeAgent(d, "a");
+  assert.equal(JSON.stringify(d), before);
+  assert.deepEqual(out, { agents: [{ name: "b" }] });
+  assert.ok(!("squads" in out));
+});
+
+test("removeAgent drops a leaderless squad left empty, keeps a led squad's other members", () => {
+  const out = M.removeAgent({
+    agents: [{ name: "a" }, { name: "b" }, { name: "l" }],
+    squads: [
+      { name: "solo", leader: "none", members: ["a"] },
+      { name: "solo2", members: ["a"] },
+      { name: "led", leader: "l", members: ["a", "b"] },
+      { name: "ledbyA", leader: "a", members: ["b"] },
+    ],
+  }, "a");
+  assert.deepEqual(out.squads, [{ name: "led", leader: "l", members: ["b"] }]);
+});
+
+test("removeAgent removes subagents refs and an emptied subagents key", () => {
+  const out = M.removeAgent({
+    agents: [{ name: "a" }, { name: "x", subagents: ["a"] }, { name: "y", subagents: ["a", "z"] }],
+  }, "a");
+  assert.ok(!("subagents" in out.agents[0]));
+  assert.deepEqual(out.agents[1].subagents, ["z"]);
+});
+
 test("new*, search entries", () => {
   assert.deepEqual(M.newAgent("n"), { name: "n", enabled: true });
   assert.deepEqual(M.newSquad("s", "none"), { name: "s", leader: "none" });

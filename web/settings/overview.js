@@ -26,9 +26,15 @@
   ];
 
   // A configuration warning that names a squad opens that squad's page.
-  function warningRoute(w) {
-    const m = typeof w === "string" ? /squad "([^"]+)"/.exec(w) : null;
-    return m ? { section: "agents", item: "squad:" + m[1] } : { section: "agents" };
+  function warningRoute(w, agents) {
+    if (typeof w !== "string") return { section: "agents" };
+    const m = /squad "([^"]+)"/.exec(w);
+    if (m) return { section: "agents", item: "squad:" + m[1] };
+    for (const q of w.match(/"([^"]+)"/g) || []) {
+      const n = q.slice(1, -1);
+      if (asArr(agents).includes(n)) return { section: "agents", item: "agent:" + n };
+    }
+    return { section: "agents" };
   }
 
   function collectAttention(src) {
@@ -98,7 +104,7 @@
         title: T("set.overview.att.warning", null, "Configuration warning"),
         detail: typeof w === "string" ? w : JSON.stringify(w),
         actionLabel: T("set.overview.act.open", null, "Open"),
-        route: warningRoute(w),
+        route: warningRoute(w, src.agentNames),
       });
     }
     if (src.restartPending) {
@@ -199,6 +205,7 @@
       attention: collectAttention({
         oauth: f.oauth, health, update: f.update, eventSubs: f.eventSubs, mcpSkills: f.mcpSkills,
         restartPending: f.restartPending, configWarnings: f.agent && f.agent.warnings,
+        agentNames: asArr(data(f.agent) && data(f.agent).agents).map((a) => a && a.name),
       }),
       tiles: tiles({
         agent: data(f.agent), mcp: data(f.mcp), a2a: data(f.a2a), models: healthDone ? data(f.models) : undefined,

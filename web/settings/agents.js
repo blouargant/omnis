@@ -156,14 +156,9 @@
       danger: true,
     };
     afterWrite(await handle().save((d) => {
-      d.agents = asArr(d.agents).filter((a) => a && a.name !== it.name);
-      d.squads = asArr(d.squads)
-        .filter((s) => s && s.leader !== it.name)
-        .map((s) => (asArr(s.members).includes(it.name)
-          ? Object.assign({}, s, { members: s.members.filter((m) => m !== it.name) }) : s));
-      for (const a of d.agents) {
-        if (asArr(a.subagents).includes(it.name)) a.subagents = a.subagents.filter((n) => n !== it.name);
-      }
+      const next = M.removeAgent(d, it.name);
+      for (const k of Object.keys(d)) delete d[k];
+      Object.assign(d, next);
     }, { confirm }));
   }
 
@@ -436,7 +431,7 @@
       },
     });
     if (!v) return;
-    const name = v.name.trim();
+    const name = v.name.trim().toLowerCase(); // the server lower-cases squad names
     const squad = M.newSquad(name, v.leader);
     if (v.leader === "none") squad.members = [v.member];
     const res = afterWrite(await handle().save((d) => {
