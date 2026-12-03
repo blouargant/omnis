@@ -59,10 +59,11 @@ test("subscription states", () => {
 
 test("deleteChoices", () => {
   const runs = [{ session_id: "r1" }];
-  assert.equal(M.deleteChoices(job({ session_id: "fixed", history: runs })).canDeleteRuns, false);
+  assert.equal(M.deleteChoices(job({ session_id: "fixed", history: [{ session_id: "fixed" }] })).canDeleteRuns, false);
   assert.equal(M.deleteChoices(job({ history: runs })).canDeleteRuns, true);
   assert.equal(M.deleteChoices(job({ history: [{}] })).canDeleteRuns, false);
   assert.equal(M.deleteChoices(job({ kind: "loop", history: runs })).canDeleteRuns, false);
+  assert.equal(M.deleteChoices(job({ session_id: "fixed", history: [{ session_id: "fixed" }, { session_id: "fresh" }] })).canDeleteRuns, true);
 });
 
 test("runDeletesSession", () => {

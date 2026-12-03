@@ -418,8 +418,8 @@
       const k = el("input", "sx-input");
       const val = el("input", "sx-input");
       k.type = val.type = "text";
-      k.placeholder = T("set.field.key", "Key");
-      val.placeholder = T("set.field.value", "Value");
+      k.placeholder = f.keyPlaceholder || T("set.field.key", "Key");
+      val.placeholder = f.valuePlaceholder || T("set.field.value", "Value");
       k.value = v && v[0] != null ? v[0] : "";
       val.value = v && v[1] != null ? v[1] : "";
       k.addEventListener("input", fire);

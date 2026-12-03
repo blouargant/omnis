@@ -84,6 +84,8 @@
       src.servers = asArr(j && j.servers);
       src.subsError = null;
     } catch (e) {
+      // A network error: the watcher may well be there, keep the tab and the note.
+      src.watcher = true;
       src.subsError = (e && e.message) || String(e);
     }
   }
@@ -131,9 +133,24 @@
     const scroller = host.closest(".settings-page-body");
     const top = scroller ? scroller.scrollTop : 0;
     paintFn();
+    const placed = new Set();
     for (const b of host.querySelectorAll(".sx-edit-block[data-block-key]")) {
       const old = keep[b.dataset.blockKey];
+      placed.add(b.dataset.blockKey);
       if (old && old !== b) b.replaceWith(old);
+    }
+    // The job is gone (a one-time schedule that ran) while its prompt was being
+    // edited: keep the typed text visible and copyable rather than dropping it.
+    const lost = keep.definition && !placed.has("definition") ? keep.definition.querySelector("textarea") : null;
+    if (lost && lost.value.trim()) {
+      const box = el("div", "sx-auto-lost");
+      box.appendChild(el("p", "settings-hint", T("set.auto.lostPrompt")));
+      const ta = el("textarea", "sx-input");
+      ta.readOnly = true;
+      ta.rows = 5;
+      ta.value = lost.value;
+      box.appendChild(ta);
+      host.appendChild(box);
     }
     if (scroller) scroller.scrollTop = top;
   }
@@ -313,7 +330,8 @@
     if (!o.page) menu.push({ label: T("set.auto.open"), onClick: () => go({ section: "automations", item: it.id }) });
     if (it.subKind === "chat" && sub && sub.session_id) menu.push({ label: T("set.auto.openChat"), onClick: () => openChat(sub.session_id) });
     const paused = !!sub && sub.status === "paused";
-    menu.push({
+    // An expired subscription is gone server-side on any PATCH: delete only.
+    if (!sub || sub.status !== "expired") menu.push({
       label: T(paused ? "set.auto.resume" : "set.auto.pause"),
       onClick: () => setSubPaused(it, !paused, paused ? "set.auto.resumed" : "set.auto.pausedToast", true),
     });
@@ -404,11 +422,11 @@
   // event: (status, filter, settings or chat) and new:event ----
   const crumbs = (extra) => [{ label: T("settings.nav.automations"), onClick: () => go({ section: "automations" }) }].concat(extra);
 
-  function notFoundPage(host) {
+  function notFoundPage(host, kind) {
     OS.ui.detailPage(host, {
       crumbs: crumbs([{ label: T("set.auto.notFoundTitle") }]),
       title: T("set.auto.notFoundTitle"),
-      description: T("set.auto.notFound"),
+      description: T(kind === "schedule" ? "set.auto.notFoundSchedule" : "set.auto.notFound"),
     });
     const desc = host.querySelector(".sx-detail-desc");
     if (desc) desc.classList.add("is-error");
@@ -479,7 +497,9 @@
     const loop = it.kind === "loop";
     box.appendChild(infoRow(T("set.auto.nextRun"), timeEl(job.next_run)));
     box.appendChild(infoRow(T("set.auto.lastRun"), timeEl(job.last_run)));
-    box.appendChild(infoRow(T("set.auto.runsDone"), String(job.runs || 0)));
+    const done = el("span", "sx-auto-info-value", String(job.runs || 0));
+    done.setAttribute("data-tip", T("set.auto.runsDoneTip"));
+    box.appendChild(infoRow(T("set.auto.runsDone"), done));
     const max = Number(job.max_runs) || 0;
     box.appendChild(infoRow(T("set.auto.maxRuns"), max > 0 ? String(max) : T("set.auto.unlimited")));
     if (!loop) box.appendChild(infoRow(T("set.auto.squad"), squadLabel(job.squad)));
@@ -497,7 +517,8 @@
   async function deleteRun(it, job, run) {
     const ok = await uiConfirm({
       title: T("set.auto.deleteRunTitle"),
-      message: T(M.runDeletesSession(job, run) ? "set.auto.deleteRunMsgSession" : "set.auto.deleteRunMsg"),
+      message: T(M.runDeletesSession(job, run) ? "set.auto.deleteRunMsgSession"
+        : !job.session_id && !run.session_id ? "set.auto.deleteRunMsgPlain" : "set.auto.deleteRunMsg"),
       confirmText: T("set.auto.delete"),
       cancelText: T("common.cancel"),
       danger: true,
@@ -514,7 +535,8 @@
     const sessions = M.runsNewestFirst(job).some((r) => M.runDeletesSession(job, r));
     const ok = await uiConfirm({
       title: T("set.auto.clearRunsTitle"),
-      message: T(sessions ? "set.auto.clearRunsMsgSessions" : "set.auto.clearRunsMsg"),
+      message: T(sessions ? "set.auto.clearRunsMsgSessions"
+        : !job.session_id && !M.runsNewestFirst(job).some((r) => r.session_id) ? "set.auto.clearRunsMsgPlain" : "set.auto.clearRunsMsg"),
       confirmText: T("set.auto.clearRuns"),
       cancelText: T("common.cancel"),
       danger: true,
@@ -683,7 +705,7 @@
   function subStatusBlock(it, sub) {
     const box = el("div", "sx-auto-about");
     const st = sub.status || "active";
-    const status = el("span", "sx-auto-info-value" + (RETRYABLE[st] || st === "expired" ? " is-error" : ""), statusLabel(st));
+    const status = el("span", "sx-auto-info-value" + (st === "error" || st === "expired" ? " is-error" : RETRYABLE[st] ? " is-warn" : ""), statusLabel(st));
     box.appendChild(infoRow(T("set.auto.statusLabel"), status));
     if (sub.last_error) box.appendChild(infoRow(T("set.auto.lastError"), el("span", "sx-auto-info-value is-error", sub.last_error)));
     box.appendChild(infoRow(T("set.auto.lastEventLabel"), timeEl(sub.last_event_at)));
@@ -839,7 +861,7 @@
     const blk = keyed("newEvent", OS.ui.editBlock({
       fields: [
         { key: "picked", label: "", inputClass: "sx-auto-picked", showIf: () => false },
-        { key: "match", label: T("set.auto.matchLabel"), hint: T("set.auto.matchHint"), kind: "map", value: [] },
+        { key: "match", label: T("set.auto.matchLabel"), hint: T("set.auto.matchHint"), kind: "map", value: [], keyPlaceholder: T("set.auto.matchKey"), valuePlaceholder: T("set.auto.matchValues") },
         { key: "instructions", label: T("set.auto.instructions"), hint: T("set.auto.instrHint"), kind: "textarea", rows: 5 },
         { key: "squad", label: T("set.auto.squad"), kind: "select", options: eventSquadOptions(), value: "" },
         { key: "collection", label: T("set.auto.collection"), kind: "select", options: collectionOptions(""), value: "" },
@@ -1012,7 +1034,7 @@
     const kind = item.slice(0, item.indexOf(":"));
     const list = kind === "event" ? eventList() : kind === "loop" ? loopList() : scheduleList();
     const it = list.find((x) => x.id === item);
-    if (!it) return notFoundPage(host);
+    if (!it) return notFoundPage(host, kind);
     if (kind !== "event") return paintJobPage(host, it, jobOf(it) || {});
     return paintSubPage(host, it, subOf(it) || {});
   }

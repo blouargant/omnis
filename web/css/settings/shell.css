@@ -383,11 +383,14 @@ textarea.sx-input.sx-skill-md-input {
   flex: 0 0 auto; margin-left: auto; width: 24px; height: 24px; border: 0; border-radius: var(--radius-sm);
   background: none; color: var(--text-muted); font-size: 16px; line-height: 1; cursor: pointer;
 }
-.sx-auto-run-del:hover { color: var(--danger-fg); background: var(--hover-bg, transparent); }
+.sx-auto-run-del:hover { color: var(--danger-fg); background: var(--bg-raised-hover); }
 
 /* Event subscription page and the new-subscription form: status line and its
    actions, the read-only filter, the hand-built server / event / argument part. */
 .sx-auto-info-value.is-error { color: var(--danger-fg); }
+.sx-auto-info-value.is-warn { color: var(--warn-fg); }
+.sx-auto-lost { margin-top: 12px; }
+.sx-auto-lost textarea { width: 100%; }
 .sx-auto-code { font-family: var(--font-mono, monospace); font-size: 12px; }
 .sx-auto-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 .sx-auto-chat-note { margin: 0; }

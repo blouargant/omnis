@@ -216,7 +216,7 @@ under the target agent's **A2A Agents** block so the leader can delegate to it.
 (durable routines), **Loops** (recurring prompts bound to a chat) and **Events**
 (subscriptions to an MCP server's events; the tab only shows when the server can
 run them). Rows are grouped as **Needs attention** (a schedule or loop whose last
-run failed; an event subscription that needs a sign-in or input, or is in error),
+run failed; an event subscription that needs a sign-in or input, is in error, or has expired),
 **Active** and **Inactive**. See [Commands](18-commands.md) for `/loop`,
 `/schedule` and `/watch`.
 

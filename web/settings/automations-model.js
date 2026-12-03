@@ -133,12 +133,13 @@
     });
   }
 
-  // A fresh-session schedule's result sessions may be deleted with it; a fixed
-  // target (and a loop's bound session) is the user's and never is.
+  // A schedule's per-run result sessions (any run whose session differs from the
+  // job's own) may be deleted with it; a fixed target and a loop's bound session
+  // are the user's and never are (the server's perRunSessionIDs rule).
   function deleteChoices(job) {
     const j = job || {};
-    const can = j.kind === "schedule" && !j.session_id &&
-      arr(j.history).some((r) => isObj(r) && r.session_id);
+    const can = j.kind === "schedule" &&
+      arr(j.history).some((r) => isObj(r) && r.session_id && r.session_id !== j.session_id);
     return { canDeleteRuns: !!can };
   }
 
