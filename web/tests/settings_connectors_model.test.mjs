@@ -57,6 +57,30 @@ test("mergeImport", () => {
   assert.throws(() => M.mergeImport(doc, "{nope"), /JSON/i);
   assert.throws(() => M.mergeImport(doc, "{}"));
 });
+test("malformed entries are ignored", () => {
+  const items = M.connectorItems({
+    mcp: { servers: { s: { command: "c" } } },
+    agents: [{ name: "a", tools: "mcp", mcp_servers: "s", a2a_agents: 3 }],
+  });
+  assert.deepEqual(items[0].usedBy, []);
+  const r = M.mergeImport({}, JSON.stringify({ servers: { ok: { command: "x" }, bad: "str", nul: null }, inputs: [{ id: 5 }, "x", { id: "i" }] }));
+  assert.deepEqual(r.added, ["ok"]);
+  assert.deepEqual(r.doc.inputs, [{ id: "i" }]);
+});
+test("enabled absent counts; sse and url-only are http", () => {
+  const items = M.connectorItems({
+    mcp: { servers: { s: { type: "sse", url: "http://h:1/x" }, u: { url: "http://k/y" } } },
+    agents: [{ name: "a", tools: ["mcp"], mcp_servers: ["s"] }],
+  });
+  assert.equal(items[0].state, "active");
+  assert.equal(items[0].meta, "http · h:1");
+  assert.equal(items[1].meta, "http · k");
+});
+test("inputs-only import", () => {
+  const r = M.mergeImport({}, JSON.stringify({ inputs: [{ id: "tok" }] }));
+  assert.deepEqual(r.added, []);
+  assert.deepEqual(r.doc.inputs, [{ id: "tok" }]);
+});
 test("search entries", () => {
   const e = M.connectorSearchEntries(M.connectorItems({ mcp, a2a, agents }));
   assert.deepEqual(e[0].route, { section: "connectors", item: "mcp:github" });

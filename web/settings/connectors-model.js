@@ -5,6 +5,9 @@
 
   const lc = (s) => String(s == null ? "" : s).toLowerCase();
 
+  const arr = (v) => (Array.isArray(v) ? v : []);
+  const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+
   function hostOf(u) {
     try {
       return new URL(u).host || String(u);
@@ -30,7 +33,7 @@
     for (const name of Object.keys(servers)) {
       const s = servers[name] || {};
       const usedBy = enabled
-        .filter((a) => (a.tools || []).includes("mcp") && (a.mcp_servers || []).some((n) => lc(n) === lc(name)))
+        .filter((a) => arr(a.tools).includes("mcp") && arr(a.mcp_servers).some((n) => lc(n) === lc(name)))
         .map((a) => a.name);
       let meta = isHttp(s) ? "http · " + hostOf(s.url) : "stdio · " + (s.command || "");
       if (s.auth === "oauth") meta += " · OAuth";
@@ -49,7 +52,7 @@
     }
     for (const name of Object.keys(peers)) {
       const p = peers[name] || {};
-      const usedBy = enabled.filter((a) => (a.a2a_agents || []).includes(name)).map((a) => a.name);
+      const usedBy = enabled.filter((a) => arr(a.a2a_agents).includes(name)).map((a) => a.name);
       items.push({
         id: "a2a:" + name, kind: "a2a", name, meta: "A2A · " + hostOf(p.url), usedBy,
         state: usedBy.length ? "active" : "inactive",
@@ -92,8 +95,10 @@
       throw new Error("Invalid JSON: " + e.message);
     }
     if (!parsed || typeof parsed !== "object") throw new Error("No servers or inputs found");
-    const incoming = Object.assign({}, parsed.mcpServers || {}, parsed.servers || {});
-    const inIds = Array.isArray(parsed.inputs) ? parsed.inputs : [];
+    const raw = Object.assign({}, isObj(parsed.mcpServers) ? parsed.mcpServers : {}, isObj(parsed.servers) ? parsed.servers : {});
+    const incoming = {};
+    for (const k of Object.keys(raw)) if (isObj(raw[k])) incoming[k] = raw[k];
+    const inIds = arr(parsed.inputs).filter((i) => isObj(i) && typeof i.id === "string");
     if (!Object.keys(incoming).length && !inIds.length) throw new Error("No servers or inputs found");
 
     const out = JSON.parse(JSON.stringify(doc || {}));
