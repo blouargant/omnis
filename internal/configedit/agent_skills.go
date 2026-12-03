@@ -56,35 +56,74 @@ func MergedAgentEntry(name string) (map[string]any, error) {
 	return MergeGeneric(layers), nil
 }
 
+// AgentFileOps performs the file changes of a skill link/unlink. The default
+// (nil) writes straight to disk, journaled; the web routes pass their config
+// transaction instead, so the write is staged, journaled as one change on
+// commit, and undone on rollback.
+type AgentFileOps interface {
+	MkdirAll(dir string) error
+	Write(path string, data []byte) error
+	Remove(path string) error
+}
+
+// diskAgentFileOps writes directly (AtomicWriteFile journals the change).
+type diskAgentFileOps struct{}
+
+func (diskAgentFileOps) MkdirAll(dir string) error            { return os.MkdirAll(dir, 0o755) }
+func (diskAgentFileOps) Write(path string, data []byte) error { return AtomicWriteFile(path, data) }
+func (diskAgentFileOps) Remove(path string) error             { return os.Remove(path) }
+
 // LinkAgentSkill adds skill to the agent's explicit skills list. added is
 // false when the list already holds it. path is the agent.json written ("" when
 // nothing was written). Returns ErrAgentSeesAllSkills, writing nothing, when
 // the agent has no explicit list.
 func LinkAgentSkill(name, skill string) (added bool, path string, err error) {
+	got, path, err := LinkAgentSkillsWith(nil, name, skill)
+	return len(got) > 0, path, err
+}
+
+// LinkAgentSkillsWith adds skills (in order, skipping those already listed) to
+// the agent's explicit skills list through ops (nil = disk). added lists the
+// skills added; path is the agent.json written ("" when nothing was written).
+// Returns ErrAgentSeesAllSkills, writing nothing, when the agent has no
+// explicit list.
+func LinkAgentSkillsWith(ops AgentFileOps, name string, skills ...string) (added []string, path string, err error) {
 	agentSkillsMu.Lock()
 	defer agentSkillsMu.Unlock()
 	entry, err := MergedAgentEntry(name)
 	if err != nil {
-		return false, "", err
+		return nil, "", err
 	}
 	list := AgentSkills(entry)
 	if len(list) == 0 {
-		return false, "", ErrAgentSeesAllSkills
+		return nil, "", ErrAgentSeesAllSkills
 	}
-	if slices.Contains(list, skill) {
-		return false, "", nil
+	list = slices.Clone(list)
+	for _, s := range skills {
+		if !slices.Contains(list, s) {
+			list = append(list, s)
+			added = append(added, s)
+		}
 	}
-	path, err = writeAgentSkills(name, entry, append(slices.Clone(list), skill))
+	if len(added) == 0 {
+		return nil, "", nil
+	}
+	path, err = writeAgentSkills(ops, name, entry, list)
 	if err != nil {
-		return false, "", err
+		return nil, "", err
 	}
-	return true, path, nil
+	return added, path, nil
 }
 
 // UnlinkAgentSkill removes skill from the agent's explicit skills list.
 // removed is false when the list does not hold it. Returns
 // ErrSkillsWouldBeEmpty, writing nothing, when skill is the list's last entry.
 func UnlinkAgentSkill(name, skill string) (removed bool, path string, err error) {
+	return UnlinkAgentSkillWith(nil, name, skill)
+}
+
+// UnlinkAgentSkillWith is UnlinkAgentSkill writing through ops (nil = disk).
+func UnlinkAgentSkillWith(ops AgentFileOps, name, skill string) (removed bool, path string, err error) {
 	agentSkillsMu.Lock()
 	defer agentSkillsMu.Unlock()
 	entry, err := MergedAgentEntry(name)
@@ -100,7 +139,7 @@ func UnlinkAgentSkill(name, skill string) (removed bool, path string, err error)
 	if len(rest) == 0 {
 		return false, "", ErrSkillsWouldBeEmpty
 	}
-	path, err = writeAgentSkills(name, entry, rest)
+	path, err = writeAgentSkills(ops, name, entry, rest)
 	if err != nil {
 		return false, "", err
 	}
@@ -110,7 +149,10 @@ func UnlinkAgentSkill(name, skill string) (removed bool, path string, err error)
 // writeAgentSkills persists skills as the agent's list, as a delta overlay in
 // the agent's target layer. An empty delta removes the overlay file. Only
 // agent.json is touched.
-func writeAgentSkills(name string, entry map[string]any, skills []string) (string, error) {
+func writeAgentSkills(ops AgentFileOps, name string, entry map[string]any, skills []string) (string, error) {
+	if ops == nil {
+		ops = diskAgentFileOps{}
+	}
 	desired := make(map[string]any, len(entry)+1)
 	for k, v := range entry {
 		desired[k] = v
@@ -129,16 +171,16 @@ func writeAgentSkills(name string, entry map[string]any, skills []string) (strin
 	path := filepath.Join(dir, "agent.json")
 	if strings.TrimSpace(string(out)) == "{}" {
 		if _, err := os.Stat(path); err == nil {
-			if err := os.Remove(path); err != nil {
+			if err := ops.Remove(path); err != nil {
 				return "", fmt.Errorf("agent %q: %w", name, err)
 			}
 		}
 		return path, nil
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := ops.MkdirAll(dir); err != nil {
 		return "", fmt.Errorf("agent %q: %w", name, err)
 	}
-	if err := AtomicWriteFile(path, out); err != nil {
+	if err := ops.Write(path, out); err != nil {
 		return "", fmt.Errorf("agent %q: %w", name, err)
 	}
 	return path, nil

@@ -1055,6 +1055,11 @@ func registerSkillsRoutes(rg *gin.RouterGroup, deps skillsDeps) {
 			return
 		}
 		added, err := linkSkills(agentName, skillName)
+		if errors.Is(err, errAgentSeesAllSkills) {
+			c.JSON(http.StatusConflict, skillsErrDetail("ALL_SKILLS",
+				fmt.Sprintf("cannot link %q to %s: %v", skillName, agentName, err), gin.H{"agents": []string{agentName}}))
+			return
+		}
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, skillsErr("CONFIG_ERROR", err.Error()))
 			return
@@ -1119,7 +1124,7 @@ func registerSkillsRoutes(rg *gin.RouterGroup, deps skillsDeps) {
 		if req.Action == "none" {
 			// An empty skills list means every skill at runtime, so "none"
 			// cannot be expressed as a list: refuse rather than grant all.
-			entry, err := mergedAgentEntry(agentName)
+			entry, err := configedit.MergedAgentEntry(agentName)
 			if err != nil {
 				c.JSON(http.StatusInternalServerError, skillsErr("CONFIG_ERROR", err.Error()))
 				return
@@ -1145,6 +1150,11 @@ func registerSkillsRoutes(rg *gin.RouterGroup, deps skillsDeps) {
 			linked = append(linked, sk.Name)
 		}
 		added, err := linkSkills(agentName, linked...)
+		if errors.Is(err, errAgentSeesAllSkills) {
+			c.JSON(http.StatusConflict, skillsErrDetail("ALL_SKILLS",
+				fmt.Sprintf("cannot link skills to %s: %v", agentName, err), gin.H{"agents": []string{agentName}}))
+			return
+		}
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, skillsErr("CONFIG_ERROR", err.Error()))
 			return

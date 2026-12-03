@@ -270,3 +270,54 @@ func TestBulkLinkRoutes(t *testing.T) {
 		t.Errorf("none: %d %s", w.Code, w.Body.String())
 	}
 }
+
+// The Settings route and the Helper's writer (configedit.LinkAgentSkill) are
+// one writer: the same link on fresh homes gives the same user-layer
+// agent.json bytes, and an agent with no skills list (it already sees every
+// skill) is refused by both, writing nothing.
+func TestSettingsAndHelperLinkWriteSameOverlay(t *testing.T) {
+	const shipped = `{"name":"helper","description":"Helper","enabled":true,"leader":false,"builtin":true,"tools":["Read","Skill"],"skills":["base"]}`
+	const noList = `{"name":"helper","description":"Helper","enabled":true,"leader":false,"builtin":true,"tools":["Read","Skill"]}`
+	seed := func(sys string) { writeSkill(t, filepath.Join(sys, "registry/skills"), "base") }
+
+	// Explicit list: same overlay bytes.
+	f := newFreshSkillsFixture(t, shipped, seed)
+	writeSkill(t, filepath.Join(f.home, "registry/skills"), "z")
+	if w := do(t, f.r, http.MethodPost, "/api/skills/agents/helper/skills/z", nil); w.Code/100 != 2 {
+		t.Fatalf("route link: %d %s", w.Code, w.Body.String())
+	}
+	viaRoute, err := os.ReadFile(filepath.Join(f.home, "registry/agents/helper/agent.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	g := newFreshSkillsFixture(t, shipped, seed)
+	writeSkill(t, filepath.Join(g.home, "registry/skills"), "z")
+	if added, _, err := configedit.LinkAgentSkill("helper", "z"); err != nil || !added {
+		t.Fatalf("configedit link: added=%v err=%v", added, err)
+	}
+	viaHelper, err := os.ReadFile(filepath.Join(g.home, "registry/agents/helper/agent.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(viaRoute) != string(viaHelper) {
+		t.Errorf("overlays differ:\nroute:  %s\nhelper: %s", viaRoute, viaHelper)
+	}
+
+	// No skills list: both refuse, nothing written.
+	h := newFreshSkillsFixture(t, noList, seed)
+	w := do(t, h.r, http.MethodPost, "/api/skills/agents/helper/skills/base", nil)
+	if w.Code != http.StatusConflict || skillBody(t, w.Body.Bytes())["code"] != "ALL_SKILLS" {
+		t.Errorf("route link to all-skills agent: %d %s", w.Code, w.Body.String())
+	}
+	w = do(t, h.r, http.MethodPost, "/api/skills/agents/helper/skills", map[string]string{"action": "all"})
+	if w.Code != http.StatusConflict || skillBody(t, w.Body.Bytes())["code"] != "ALL_SKILLS" {
+		t.Errorf("bulk link to all-skills agent: %d %s", w.Code, w.Body.String())
+	}
+	if _, err := os.Stat(filepath.Join(h.home, "registry/agents/helper")); !os.IsNotExist(err) {
+		t.Errorf("route wrote an overlay for an all-skills agent")
+	}
+	if _, _, err := configedit.LinkAgentSkill("helper", "base"); !errors.Is(err, configedit.ErrAgentSeesAllSkills) {
+		t.Errorf("configedit link to all-skills agent: %v", err)
+	}
+}

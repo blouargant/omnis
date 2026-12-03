@@ -8919,10 +8919,14 @@ narrow it; restricting on purpose is `set_agent`'s job), and
 `registries.AddSkillToAgent` ([internal/registries/link.go](internal/registries/link.go)),
 read ONE layer's `agent.json` — often a user delta without `skills` — and wrote
 the whole file, narrowing the agent to one skill and freezing every field
-against package updates. `link.go` (incl. `RemoveSkillFromAgent`, which writes
-`skills: []` on the last unlink) is still used by the web UI routes in
-[server/skills.go](server/skills.go) on develop; the unmerged
-`feat/settings-redesign` branch moves those to the layered writer too.
+against package updates. **One writer:** the web UI's link/unlink routes
+([server/skills_links.go](server/skills_links.go)) call the same functions
+through their `With` variants (`LinkAgentSkillsWith` / `UnlinkAgentSkillWith`),
+passing an `AgentFileOps` that stages the write in the route's `configTxn`
+(one journal entry on commit, full rollback on failure, under
+`sectionLock("agent")`); a nil `AgentFileOps` writes straight to disk, which is
+what the Helper does. Both surfaces therefore refuse the same two cases and
+write the same overlay bytes (`TestSettingsAndHelperLinkWriteSameOverlay`).
 
 Use `OMNIS_AGENTS_REGISTRY_DIR` or `OMNIS_SKILLS_REGISTRY_DIR` to redirect
 either install location independently of `OMNIS_HOME`.
@@ -9353,8 +9357,12 @@ rewritten; no section is bridged any more. Plan 9 removes the bridge
   (minus SKILL.md and dot-entries, ≤ 500), not only references/assets/scripts.
   The page's SKILL.md preview renders with `skillsModel.renderSafeMarkdown`
   (raw HTML escaped, only relative/http(s)/mailto URLs), never the chat's
-  `renderMarkdown`. **Known gap:** the Helper's
-  `link_skill_to_agent` still uses `internal/registries/link.go`, not this path.
+  `renderMarkdown`. The link/unlink file change itself is configedit's
+  (`LinkAgentSkillsWith` / `UnlinkAgentSkillWith`, the same writer as the
+  Helper's `link_skill_to_agent` — see "Helper skill linking"), handed the
+  route's `configTxn` as its `AgentFileOps`; linking to an agent with no
+  `skills` list (it already sees every skill) is refused 409 `ALL_SKILLS`,
+  bulk `{"action":"all"}` included.
 - **Automations** ([automations.js](web/settings/automations.js)): tabs
   Schedules / Loops / Events (Events hidden only when `GET /api/event-subscriptions`
   answers 503, i.e. no watcher), rows grouped by state. Pages: `schedule:<id>` /

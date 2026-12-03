@@ -43,6 +43,23 @@ func newSkillsFixture(t *testing.T) skillsFixture {
 	return skillsFixture{r: r, sys: sys, home: home}
 }
 
+// setAgentSkills gives the agent's user-layer copy an explicit skills list.
+func (f skillsFixture) setAgentSkills(t *testing.T, name string, skills ...string) {
+	t.Helper()
+	p := filepath.Join(f.home, "registry/agents", name, "agent.json")
+	m := map[string]any{}
+	if b, err := os.ReadFile(p); err == nil {
+		if err := json.Unmarshal(b, &m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m["skills"] = skills
+	b, _ := json.Marshal(m)
+	if err := os.WriteFile(p, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func (f skillsFixture) sysSkill(t *testing.T, name string, files map[string]string) string {
 	t.Helper()
 	dir := filepath.Join(f.sys, "registry/skills", name)
@@ -144,6 +161,9 @@ func TestSkillRevertKeepsAgentLinks(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(user, "SKILL.md"), []byte("---\nname: s\ndescription: mine\n---\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// An agent with no skills list sees every skill and cannot be linked
+	// (ALL_SKILLS): give helper an explicit list first.
+	f.setAgentSkills(t, "helper", "other")
 	if w := do(t, f.r, http.MethodPost, "/api/skills/agents/helper/skills/s", nil); w.Code != 204 {
 		t.Fatalf("link: %d %s", w.Code, w.Body.String())
 	}
@@ -181,6 +201,7 @@ func TestSkillUserOnlyDeleteUnchanged(t *testing.T) {
 	// A second linked skill keeps the list non-empty once u is unlinked (an
 	// empty list would mean every skill: see skills_links_test.go).
 	f.sysSkill(t, "keep", map[string]string{"SKILL.md": "---\nname: keep\ndescription: d\n---\n"})
+	f.setAgentSkills(t, "helper", "keep")
 	for _, s := range []string{"keep", "u"} {
 		if w := do(t, f.r, http.MethodPost, "/api/skills/agents/helper/skills/"+s, nil); w.Code != 204 {
 			t.Fatalf("link %s: %d %s", s, w.Code, w.Body.String())
