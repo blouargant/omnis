@@ -529,8 +529,11 @@
     save.addEventListener("click", async () => {
       save.disabled = true;
       try {
-        const res = await o.onSave(values());
-        if (res && res.ok) { initial = values(); refresh(); }
+        // The values sent become the saved ones: text typed during the save
+        // stays dirty.
+        const sent = values();
+        const res = await o.onSave(sent);
+        if (res && res.ok) { initial = sent; refresh(); }
         else if (res && res.reason === "invalid") {
           errEl.textContent = res.message || "";
           errEl.hidden = false;
@@ -538,6 +541,8 @@
       } finally { save.disabled = false; }
     });
     syncShown();
+    // sxReset drops the block's unsaved edits (a page's "Reload text").
+    blk.sxReset = restore;
     return blk;
   }
 

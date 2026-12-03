@@ -260,6 +260,9 @@ textarea.sx-input { resize: vertical; }
 
 /* Connectors detail pages. */
 .sx-conn-line { margin: 4px 0 0; }
+/* JSON page: the doc changed under unsaved text. */
+.sx-conn-stale { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 10px; padding: 8px 10px; font-size: 12px; color: var(--warn-fg); background: var(--warn-bg); border: 1px solid var(--warn-border); border-radius: var(--radius-sm); }
+.sx-conn-stale[hidden] { display: none; }
 .sx-conn-oauth, .sx-conn-skills-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 8px; }
 .sx-conn-oauth-state { font-size: 13px; color: var(--text-muted); }
 .sx-conn-oauth-state.is-ok { color: var(--text); }

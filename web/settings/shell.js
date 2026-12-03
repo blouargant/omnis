@@ -173,7 +173,11 @@
     if (OS.assistant) {
       OS.assistant.attach(modalEl.querySelector(".settings-page-frame"), {
         context: assistantContext,
-        hasUnsaved: () => !!(st.route.legacy && !sections.has(st.route.section) && L() && L().hasUnsaved(st.route.legacy)),
+        // A rewritten section's unsaved edit blocks count too: refreshing would
+        // empty the page and drop their text.
+        hasUnsaved: () => (sections.has(st.route.section)
+          ? !!(OS.ui && OS.ui.pageDirty && OS.ui.pageDirty())
+          : !!(st.route.legacy && L() && L().hasUnsaved(st.route.legacy))),
         onChanged: refreshAfterAssistant,
       });
     }
@@ -190,7 +194,9 @@
     return label;
   }
 
-  // After the assistant changed a setting: re-render a rewritten section; for a
+  // After the assistant changed a setting: re-render a rewritten section (its
+  // render reloads its docs from the server, e.g. Connectors' fetchAll(true),
+  // so the change shows; never reached with unsaved edits, see hasUnsaved); for a
   // bridged one, drop the editor's loaded copy and mount it again (an editor
   // with no server file is left as it is).
   function refreshAfterAssistant() {

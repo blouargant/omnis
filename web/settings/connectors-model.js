@@ -102,27 +102,67 @@
     if (!Object.keys(incoming).length && !inIds.length) throw new Error("No servers or inputs found");
 
     const out = JSON.parse(JSON.stringify(doc || {}));
+    // Inputs first (Ruling R3): an incoming input identical to an existing one
+    // with the same id is reused; a different one is renamed id-2 and the
+    // ${input:id} references of the imported servers follow it.
+    const reused = [], inputs = [], inputRenames = [];
+    const refMap = new Map();
+    if (inIds.length) {
+      const existing = arr(out.inputs);
+      const byId = new Map(existing.filter(isObj).map((i) => [i.id, i]));
+      const ids = new Set(existing.filter(isObj).map((i) => i.id));
+      const fresh = [];
+      for (const inp of inIds) {
+        const same = byId.get(inp.id);
+        if (same && sameInput(same, inp)) {
+          if (!reused.includes(inp.id)) reused.push(inp.id);
+          continue;
+        }
+        const id = uniqueName(inp.id, ids);
+        ids.add(id);
+        const copy = Object.assign({}, inp, { id });
+        fresh.push(copy);
+        byId.set(id, copy);
+        if (id !== inp.id) {
+          inputs.push(id);
+          inputRenames.push([inp.id, id]);
+          if (!refMap.has(inp.id)) refMap.set(inp.id, id);
+        }
+      }
+      if (fresh.length) out.inputs = existing.concat(fresh);
+    }
     if (Object.keys(incoming).length) out.servers = out.servers || {};
     const taken = new Set(Object.keys(out.servers || {}));
-    const added = [], renamed = [], inputs = [];
+    const added = [], renamed = [];
     for (const name of Object.keys(incoming)) {
       const n = uniqueName(name, taken);
       taken.add(n);
-      out.servers[n] = incoming[name];
+      out.servers[n] = rewriteRefs(JSON.parse(JSON.stringify(incoming[name])), refMap);
       added.push(n);
       if (n !== name) renamed.push([name, n]);
     }
-    if (inIds.length) {
-      out.inputs = out.inputs || [];
-      const ids = new Set(out.inputs.map((i) => i.id));
-      for (const inp of inIds) {
-        const id = uniqueName(inp.id, ids);
-        ids.add(id);
-        out.inputs.push(Object.assign({}, inp, { id }));
-        if (id !== inp.id) inputs.push(id);
-      }
+    return { doc: out, added, renamed, inputs, reused, inputRenames };
+  }
+
+  // sameInput compares the fields that define an input.
+  function sameInput(a, b) {
+    for (const k of ["type", "description", "password", "options", "default"]) {
+      if (JSON.stringify(a[k]) !== JSON.stringify(b[k])) return false;
     }
-    return { doc: out, added, renamed, inputs };
+    return true;
+  }
+
+  // rewriteRefs replaces ${input:<old>} by ${input:<new>} in every string of v.
+  function rewriteRefs(v, refMap) {
+    if (!refMap.size) return v;
+    if (typeof v === "string") {
+      return v.replace(/\$\{input:([^}]+)\}/g, (m, id) => (refMap.has(id) ? "${input:" + refMap.get(id) + "}" : m));
+    }
+    if (Array.isArray(v)) return v.map((x) => rewriteRefs(x, refMap));
+    if (isObj(v)) {
+      for (const k of Object.keys(v)) v[k] = rewriteRefs(v[k], refMap);
+    }
+    return v;
   }
 
   function connectorSearchEntries(items) {

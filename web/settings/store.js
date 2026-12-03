@@ -50,16 +50,21 @@
       const path = "/api/config/parsed/" + encodeURIComponent(name);
       let doc = null, etag = "", warnings = [], loaded = null;
       let group = null; // {mutates, confirms, resolvers, timer}
+      // writes counts the successful writes: a GET that answers after one
+      // (sent before it landed) is older than the doc and is dropped.
+      let writes = 0;
       const listeners = [];
       const changed = () => { for (const cb of listeners) { try { cb(clone(doc)); } catch (_) { /* ignore */ } } };
 
       function load(o) {
         if (loaded && !(o && o.force)) return loaded;
         const p = (async () => {
+          const startedAt = writes;
           const res = await deps.fetchJSON(path, { method: "GET" });
           if (!res || res.status !== 200) {
             throw new Error(errMessage(res));
           }
+          if (writes !== startedAt) return clone(doc);
           const body = res.body || {};
           doc = body.data === undefined ? null : body.data;
           etag = body.etag || (res.headers && (res.headers.etag || res.headers.ETag)) || "";
@@ -85,9 +90,11 @@
       };
       // refused notifies a 409/error and re-sends the unchanged doc to the
       // listeners, so controls bound to the refused edit show the stored value.
-      function refused(res) {
+      // A refused Undo is flagged (undo: true): the section may have changed
+      // through a later write of this page, not only elsewhere.
+      function refused(res, isUndo) {
         if (res.status === 409) {
-          notify({ type: "conflict", section: name });
+          notify(isUndo ? { type: "conflict", section: name, undo: true } : { type: "conflict", section: name });
           changed();
           return { ok: false, reason: "conflict" };
         }
@@ -104,8 +111,9 @@
           used = true;
           return enqueue(async () => {
             const res = await put(before, writeEtag);
-            if (res.status !== 200) return refused(res);
+            if (res.status !== 200) return refused(res, true);
             doc = clone(before);
+            writes++;
             etag = (res.body && res.body.etag) || etag;
             const reloadFailed = await reload();
             notify(reloadFailed ? { type: "undone", section: name, reloadFailed } : { type: "undone", section: name });
@@ -135,6 +143,7 @@
         const res = await put(draft, etag);
         if (res.status !== 200) return refused(res);
         doc = draft;
+        writes++;
         etag = (res.body && res.body.etag) || (res.headers && res.headers.etag) || etag;
         const reloadFailed = await reload();
         const ev = { type: "saved", section: name, undo: undoOf(before, etag) };
@@ -247,7 +256,7 @@
         invalidate(e.section);
         toast(e.reloadFailed ? t("set.store.notApplied") : t("set.store.undone"));
       } else if (e.type === "conflict") {
-        toast(t("set.store.conflict"), {
+        toast(t(e.undo ? "set.store.undoStale" : "set.store.conflict"), {
           actionLabel: t("set.store.reloadSection"),
           onAction: () => def.section(e.section).load({ force: true }).catch(() => {}),
           timeoutMs: 15000,

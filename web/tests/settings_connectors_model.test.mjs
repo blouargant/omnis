@@ -52,7 +52,10 @@ test("mergeImport", () => {
   assert.equal(JSON.stringify(doc), snap);
   assert.deepEqual(r.added, ["a-2", "b"]);
   assert.deepEqual(r.renamed, [["a", "a-2"]]);
-  assert.deepEqual(r.inputs, ["t-2"]);
+  // R3: an identical input with the same id is reused, not renamed.
+  assert.deepEqual(r.inputs, []);
+  assert.deepEqual(r.reused, ["t"]);
+  assert.deepEqual(r.doc.inputs, [{ id: "t" }]);
   assert.deepEqual(Object.keys(r.doc.servers), ["a", "a-2", "b"]);
   assert.throws(() => M.mergeImport(doc, "{nope"), /JSON/i);
   assert.throws(() => M.mergeImport(doc, "{}"));
@@ -103,4 +106,44 @@ test("applyMcpEdit deletes emptied keys, never adds or touches others", () => {
 test("applyA2AEdit", () => {
   assert.deepEqual(M.applyA2AEdit({ url: "u", create: true }, { description: "" }), { url: "u", create: true });
   assert.deepEqual(M.applyA2AEdit({ url: "u" }, { squad: "k", headers: { A: "b" } }), { url: "u", squad: "k", headers: { A: "b" } });
+});
+
+test("mergeImport R3: identical input reused, refs untouched", () => {
+  const inp = { id: "tok", type: "promptString", description: "Token", password: true };
+  const doc = { servers: { a: { command: "x", env: { T: "${input:tok}" } } }, inputs: [inp] };
+  const r = M.mergeImport(doc, JSON.stringify({
+    servers: { b: { command: "y", env: { T: "${input:tok}" } } },
+    inputs: [{ description: "Token", id: "tok", password: true, type: "promptString" }],
+  }));
+  assert.deepEqual(r.reused, ["tok"]);
+  assert.deepEqual(r.inputs, []);
+  assert.deepEqual(r.inputRenames, []);
+  assert.equal(r.doc.inputs.length, 1);
+  assert.equal(r.doc.servers.b.env.T, "${input:tok}");
+});
+test("mergeImport R3: different input renamed and refs rewritten", () => {
+  const doc = { servers: { a: { command: "x", env: { T: "${input:tok}" }, headers: { H: "${input:tok}" } } },
+    inputs: [{ id: "tok", type: "promptString", description: "Old" }] };
+  const snap = JSON.stringify(doc);
+  const r = M.mergeImport(doc, JSON.stringify({
+    servers: {
+      b: { command: "run ${input:tok}", args: ["--t", "${input:tok}", "${input:other}"], env: { T: "x${input:tok}y" } },
+      c: { type: "http", url: "https://h/${input:tok}", headers: { Authorization: "Bearer ${input:tok}" }, nested: { deep: ["${input:tok}"] } },
+    },
+    inputs: [{ id: "tok", type: "promptString", description: "New" }],
+  }));
+  assert.equal(JSON.stringify(doc), snap);
+  assert.deepEqual(r.inputs, ["tok-2"]);
+  assert.deepEqual(r.inputRenames, [["tok", "tok-2"]]);
+  assert.deepEqual(r.reused, []);
+  assert.deepEqual(r.doc.inputs.map((i) => i.id), ["tok", "tok-2"]);
+  const b = r.doc.servers.b, c = r.doc.servers.c;
+  assert.equal(b.command, "run ${input:tok-2}");
+  assert.deepEqual(b.args, ["--t", "${input:tok-2}", "${input:other}"]);
+  assert.equal(b.env.T, "x${input:tok-2}y");
+  assert.equal(c.url, "https://h/${input:tok-2}");
+  assert.equal(c.headers.Authorization, "Bearer ${input:tok-2}");
+  assert.deepEqual(c.nested.deep, ["${input:tok-2}"]);
+  // Existing servers are never touched.
+  assert.deepEqual(r.doc.servers.a, doc.servers.a);
 });

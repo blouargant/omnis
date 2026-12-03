@@ -815,6 +815,12 @@ func registerConfigRoutes(rg *gin.RouterGroup, files configFiles, restart *resta
 			return
 		}
 
+		// One PUT of a section at a time: the If-Match check below and the
+		// write that follows are one step.
+		mu := sectionLock(name)
+		mu.Lock()
+		defer mu.Unlock()
+
 		// Optimistic concurrency: refuse before writing anything (including the
 		// per-agent fan-out below) when the section changed since the client's GET.
 		if ifm := c.GetHeader("If-Match"); ifm != "" {

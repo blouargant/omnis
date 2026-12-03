@@ -275,3 +275,47 @@ test("a save's message reaches the saved event", async () => {
   await s.save((d) => { d.a = 3; });
   assert.equal(h.events.filter((e) => e.type === "saved")[1].message, undefined);
 });
+
+test("an undo refused with 409 is reported as a stale undo", async () => {
+  const h = harness({ puts: [{ status: 200, body: { etag: "e2" }, headers: {} }, { status: 409, body: { error: "changed elsewhere" }, headers: {} }] });
+  const s = h.store.section("mcp");
+  await s.load();
+  const p = s.change((d) => { d.a = 2; });
+  await h.timers.tick(600);
+  await p;
+  const res = await h.events.find((e) => e.type === "saved").undo();
+  assert.equal(res.reason, "conflict");
+  const c = h.events.find((e) => e.type === "conflict");
+  assert.ok(c && c.undo === true);
+});
+
+test("a forced load that answers after a write does not overwrite it", async () => {
+  let releaseGet = null, releasePut = null;
+  let gets = 0;
+  const store = createStore({
+    fetchJSON: async (path, opts) => {
+      if ((opts && opts.method) === "PUT") {
+        await new Promise((r) => { releasePut = r; });
+        return { status: 200, body: { etag: "e2" }, headers: {} };
+      }
+      gets++;
+      if (gets > 1) await new Promise((r) => { releaseGet = r; });
+      return { status: 200, body: { data: { a: 1 }, etag: "e1" }, headers: {} };
+    },
+    reload: async () => {},
+    confirm: async () => true,
+    notify: () => {},
+  });
+  const s = store.section("mcp");
+  await s.load();
+  const saved = s.save((d) => { d.a = 2; });
+  await settle();
+  const forced = s.load({ force: true });
+  await settle();
+  releasePut();
+  assert.deepEqual(await saved, { ok: true });
+  releaseGet();
+  await forced;
+  assert.deepEqual(s.doc(), { a: 2 });
+  assert.equal(s.etag(), "e2");
+});

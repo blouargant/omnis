@@ -48,14 +48,20 @@
     } catch (_) { return undefined; }
   }
   const safeLoad = (h) => h.load().catch(() => undefined);
+  // A forced load that fails keeps a doc loaded earlier (it has an ETag).
+  const forceLoad = (h) => h.load({ force: true }).catch(() => (h.etag() ? h.doc() : undefined));
 
   // Last fetched read-only sources, so a store change repaints without refetching.
   const src = { agents: undefined, status: undefined, oauth: undefined, apps: undefined, mcpOk: false, a2aOk: false };
 
+  // fetchAll(true) reloads the docs from the server: each visit of the page
+  // (and refreshMcpAuth) starts with one, so a change made elsewhere (omnis
+  // mcp add, the Helper, a Registries install, another browser) shows; within
+  // a visit the repaints use the store's copy.
   async function fetchAll(force) {
     const [mcp, a2a, agent, status, oauth, apps] = await Promise.all([
-      force ? mcpH().load({ force: true }).catch(() => undefined) : safeLoad(mcpH()),
-      force ? a2aH().load({ force: true }).catch(() => undefined) : safeLoad(a2aH()),
+      force ? forceLoad(mcpH()) : safeLoad(mcpH()),
+      force ? forceLoad(a2aH()) : safeLoad(a2aH()),
       getJSON("/api/config/parsed/agent"),
       getJSON("/api/mcp/status"),
       getJSON("/api/mcp/oauth"),
@@ -89,8 +95,10 @@
   let renderSeq = 0;
   const onList = () => current && current.host.isConnected;
 
+  // While a visit's first load runs, the store's change events do not paint:
+  // the visit paints once, when every source is in.
   function repaint() {
-    if (onList()) paint(current.host);
+    if (onList() && !current.loading) paint(current.host);
   }
 
   let subscribed = false;
@@ -380,6 +388,7 @@
         parts.push(T("set.conn.importRenamed", { names: summary.renamed.map((p) => p[0] + " → " + p[1]).join(", ") }));
       }
       if (summary.inputs.length) parts.push(T("set.conn.importInputs", { ids: summary.inputs.join(", ") }));
+      if (summary.reused && summary.reused.length) parts.push(T("set.conn.importReused", { ids: summary.reused.join(", ") }));
     }
     afterWrite(await h.save((d) => {
       const r = M.mergeImport(d, v.text);
@@ -447,25 +456,29 @@
 
   async function renderList(host) {
     const seq = ++renderSeq;
-    current = { host };
+    const cur = { host, loading: true };
+    current = cur;
     detail = null;
     detailSeq++;
     filterText = ""; // a new visit starts unfiltered
     subscribe();
     host.innerHTML = "";
     host.appendChild(el("div", "sx-meta", T("set.overview.loading")));
-    await fetchAll(false);
+    await fetchAll(true);
+    cur.loading = false;
     if (seq !== renderSeq || !host.isConnected) return;
     paint(host);
   }
 
   // refresh refetches every source and repaints the list if it is on screen
   // (sign-in state changed, a Connect finished).
+  // On a detail page, refreshDetail does the same.
   async function refresh() {
+    if (onDetail()) return refreshDetail();
     if (!onList()) return;
     const host = current.host;
     const seq = ++renderSeq;
-    await fetchAll(false);
+    await fetchAll(true);
     if (seq !== renderSeq || !host.isConnected) return;
     paint(host);
   }
@@ -513,8 +526,9 @@
   function detailChanged() {
     if (!onDetail()) return;
     const d = detail;
+    if (d.loading) return;
     setTimeout(() => {
-      if (detail !== d || !onDetail()) return;
+      if (detail !== d || !onDetail() || d.loading) return;
       const p = parseItem(d.route.item);
       if (renaming && renaming === d.route.item) return;
       if (entryGone(p)) { go({ section: "connectors" }); return; }
@@ -557,7 +571,11 @@
     else paintMcp(host, p.name);
     for (const b of host.querySelectorAll(".sx-edit-block[data-block-key]")) {
       const old = keep[b.dataset.blockKey];
-      if (old && old !== b) b.replaceWith(old);
+      if (!old || old === b) continue;
+      // A kept block learns what the fresh one would have shown (the JSON
+      // block flags text taken from an older version).
+      if (typeof old.sxKeptOver === "function") old.sxKeptOver(b);
+      b.replaceWith(old);
     }
     if (scroller) scroller.scrollTop = top;
   }
@@ -565,23 +583,26 @@
   async function renderDetail(host, route) {
     current = null;
     const seq = ++detailSeq;
-    detail = { host, route };
+    const d = { host, route, loading: true };
+    detail = d;
     openInput = null;
     skillsCache = { data: null, errors: {} };
     subscribe();
     host.innerHTML = "";
     host.appendChild(el("div", "sx-meta", T("set.overview.loading")));
-    await fetchAll(false);
+    await fetchAll(true);
+    d.loading = false;
     if (seq !== detailSeq || !host.isConnected) return;
     if (entryGone(parseItem(route.item))) { go({ section: "connectors" }); return; }
     paintDetail(host, route);
   }
 
-  // refreshDetail refetches the read-only sources (sign-in state) and repaints.
+  // refreshDetail reloads every source (sign-in state, the docs) and repaints;
+  // the edit blocks with unsaved edits are kept (paintDetail).
   async function refreshDetail() {
     if (!onDetail()) return;
     const d = detail;
-    await fetchAll(false);
+    await fetchAll(true);
     if (detail !== d || !onDetail()) return;
     paintDetail(d.host, d.route);
   }
@@ -1152,6 +1173,10 @@
     const d = handleOf(kind).doc();
     const value = name ? entryOf(kind, name) : (d == null ? {} : d);
     const text = JSON.stringify(value === undefined ? {} : value, null, 2);
+    // base: the text the block started from. When the doc changes under
+    // unsaved text (a reload, another write), stale is set: Save then replaces
+    // that newer version with the text, so it asks first.
+    const state = { base: text, stale: false };
     const blk = OS.ui.editBlock({
       fields: [{ key: "json", label: T("set.conn.field.json"), kind: "textarea", value: text, rows: 20, inputClass: "sx-json-input" }],
       onSave: async (v) => {
@@ -1160,8 +1185,19 @@
           return invalid(T("set.conn.err.json", { error: (e && e.message) || String(e) }));
         }
         if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return invalid(T("set.conn.err.jsonObject"));
+        if (state.stale) {
+          let ok = false;
+          try {
+            ok = await uiConfirm({
+              message: T("set.conn.jsonStaleConfirm"),
+              confirmText: T("set.conn.jsonReplace"),
+              cancelText: T("common.cancel"),
+            });
+          } catch (_) { ok = false; }
+          if (!ok) return { ok: false, reason: "cancelled" };
+        }
         const key = keyOf(kind);
-        return afterWrite(await handleOf(kind).save((doc) => {
+        const res = await handleOf(kind).save((doc) => {
           if (name) {
             if (!hasOwn(doc[key], name)) throw gone(name);
             doc[key][name] = parsed;
@@ -1169,11 +1205,38 @@
             for (const k of Object.keys(doc)) delete doc[k];
             Object.assign(doc, parsed);
           }
-        }));
+        });
+        // The saved text is the new base (before the repaint compares it).
+        if (res && res.ok) {
+          state.base = JSON.stringify(parsed, null, 2);
+          state.stale = false;
+          notice.hidden = true;
+        }
+        return afterWrite(res);
       },
     });
     const ta = blk.querySelector("textarea");
     if (ta) ta.spellcheck = false;
+    blk.sxJsonState = state;
+    const notice = el("div", "sx-conn-stale");
+    notice.setAttribute("role", "status");
+    notice.hidden = true;
+    notice.appendChild(el("span", null, T("set.conn.jsonStale")));
+    const reloadBtn = el("button", "btn-small", T("set.conn.jsonReloadText"));
+    reloadBtn.type = "button";
+    reloadBtn.addEventListener("click", () => {
+      // Drop the unsaved text, then show the current version.
+      if (typeof blk.sxReset === "function") blk.sxReset();
+      if (detail && onDetail()) paintDetail(detail.host, detail.route);
+    });
+    notice.appendChild(reloadBtn);
+    blk.insertBefore(notice, blk.firstChild);
+    blk.sxKeptOver = (fresh) => {
+      const f = fresh.sxJsonState;
+      if (!f) return;
+      state.stale = f.base !== state.base;
+      notice.hidden = !state.stale;
+    };
     const title = name ? name : (kind === "a2a" ? T("set.conn.jsonA2a") : T("set.conn.jsonMcp"));
     const trail = name
       ? [{ label: name, onClick: () => go({ section: "connectors", item: kind + ":" + name }) }, { label: "JSON" }]

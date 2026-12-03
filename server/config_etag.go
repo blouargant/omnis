@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"strings"
+	"sync"
 )
 
 // sectionETag is a strong validator for a parsed config section: the first 32
@@ -29,4 +30,14 @@ func ifMatchMatches(header, etag string) bool {
 		return strings.Trim(s, `"`)
 	}
 	return norm(header) == norm(etag)
+}
+
+// sectionLocks serialises the PUTs of one parsed section, so the If-Match
+// check and the write are one step: two PUTs carrying the same ETag cannot
+// both pass the check before either has written.
+var sectionLocks sync.Map // section name -> *sync.Mutex
+
+func sectionLock(name string) *sync.Mutex {
+	mu, _ := sectionLocks.LoadOrStore(name, &sync.Mutex{})
+	return mu.(*sync.Mutex)
 }
