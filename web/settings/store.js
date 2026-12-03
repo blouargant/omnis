@@ -237,11 +237,11 @@
     notify(e) {
       if (e.type === "saved") {
         invalidate(e.section);
-        if (e.reloadFailed) toast(t("set.store.error", { error: t("set.store.notApplied") }), { actionLabel: t("set.toast.undo"), onAction: () => e.undo() });
+        if (e.reloadFailed) toast(t("set.store.notApplied"), { actionLabel: t("set.toast.undo"), onAction: () => e.undo() });
         else toast(t("set.store.saved"), { actionLabel: t("set.toast.undo"), onAction: () => e.undo() });
       } else if (e.type === "undone") {
         invalidate(e.section);
-        toast(e.reloadFailed ? t("set.store.error", { error: t("set.store.notApplied") }) : t("set.store.undone"));
+        toast(e.reloadFailed ? t("set.store.notApplied") : t("set.store.undone"));
       } else if (e.type === "conflict") {
         toast(t("set.store.conflict"), {
           actionLabel: t("set.store.reloadSection"),

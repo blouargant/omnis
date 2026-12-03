@@ -1270,7 +1270,7 @@
   "set.store.reloadSection": "Neu laden",
   "set.store.error": "Speichern fehlgeschlagen: {error}",
   "set.store.undone": "Änderung rückgängig gemacht",
-  "set.store.notApplied": "gespeichert, aber nicht angewendet: das Neuladen der Konfiguration ist fehlgeschlagen",
+  "set.store.notApplied": "Gespeichert, aber nicht angewendet: das Neuladen der Konfiguration ist fehlgeschlagen",
   "set.overview.updateAvailable": "Eine neuere Version ({version}) ist verfügbar: {url}",
   "set.overview.loading": "Wird geladen…",
   "set.prefs.theme": "Design",

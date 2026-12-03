@@ -1270,7 +1270,7 @@
   "set.store.reloadSection": "Recargar",
   "set.store.error": "No se pudo guardar: {error}",
   "set.store.undone": "Cambio deshecho",
-  "set.store.notApplied": "guardado, pero no aplicado: la recarga de la configuración ha fallado",
+  "set.store.notApplied": "Guardado, pero no aplicado: la recarga de la configuración ha fallado",
   "set.overview.updateAvailable": "Hay una versión más reciente ({version}) disponible: {url}",
   "set.overview.loading": "Cargando…",
   "set.prefs.theme": "Tema",
