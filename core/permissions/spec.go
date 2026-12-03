@@ -2,6 +2,7 @@ package permissions
 
 import (
 	"encoding/json"
+	"errors"
 	"regexp"
 	"strings"
 )
@@ -134,6 +135,27 @@ func (r *Rule) compile() error {
 	}
 	r.spec = &sp
 	return nil
+}
+
+// Validate reports whether the rule compiles (a regex that parses, a
+// Tool(specifier) that is well formed). Config loading silently drops a rule
+// that fails; the Settings editor uses this to refuse it before it is saved.
+//
+// compile alone accepts "Bash(" (it reads as a bare tool named "Bash(", which
+// can never match), so Validate also refuses a spec whose parentheses do not
+// pair and an entry with neither a rule nor a regex.
+func (r Rule) Validate() error {
+	if r.Regex == "" {
+		s := strings.TrimSpace(r.Rule)
+		if s == "" {
+			return errors.New("empty rule")
+		}
+		sp := parseSpec(s)
+		if !sp.IsRegex && strings.ContainsAny(sp.Tool, "()") {
+			return errors.New("unbalanced parenthesis: expected Tool(specifier)")
+		}
+	}
+	return r.compile()
 }
 
 // Spec is a parsed Tool(specifier) permission entry.

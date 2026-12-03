@@ -16,10 +16,39 @@ package hooks
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"regexp"
+	"strings"
 	"sync"
 )
+
+// Validate checks a hooks.json body the way the engine will use it: every
+// matcher pattern compiles and every command entry has a non-empty command.
+// The error names the event and the matcher. Used by the Settings editor to
+// refuse a save the engine would otherwise degrade (an uncompilable matcher
+// falls back to exact string equality).
+func Validate(data []byte) error {
+	c, err := Parse(data)
+	if err != nil {
+		return err
+	}
+	for ev, ms := range c.events {
+		for _, m := range ms {
+			if m.Matcher != "" && m.Matcher != "*" {
+				if _, err := regexp.Compile(m.Matcher); err != nil {
+					return fmt.Errorf("%s matcher %q: %v", ev, m.Matcher, err)
+				}
+			}
+			for _, h := range m.Hooks {
+				if strings.TrimSpace(h.Command) == "" {
+					return fmt.Errorf("%s matcher %q: a command entry has no command", ev, m.Matcher)
+				}
+			}
+		}
+	}
+	return nil
+}
 
 // Hook event names. They match Claude Code's event names exactly so a hooks
 // block copied from Claude Code works unchanged.

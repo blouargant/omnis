@@ -27,7 +27,7 @@ function fakeTimers() {
 
 // fetchJSON fake: GET answers the loaded doc; PUT answers from a script of
 // responses (objects or functions returning a promise).
-function harness({ data = { a: 1, b: [1] }, etag = "e1", puts = [], confirm = async () => true, afterWrite } = {}) {
+function harness({ data = { a: 1, b: [1] }, etag = "e1", origins, puts = [], confirm = async () => true, afterWrite } = {}) {
   const calls = [];
   const events = [];
   let reloads = 0;
@@ -36,7 +36,7 @@ function harness({ data = { a: 1, b: [1] }, etag = "e1", puts = [], confirm = as
     opts = opts || {};
     calls.push({ path, method: opts.method || "GET", headers: opts.headers || {}, body: opts.body });
     if ((opts.method || "GET") === "GET") {
-      return { status: 200, body: { name: "mcp", data: JSON.parse(JSON.stringify(data)), etag }, headers: { etag } };
+      return { status: 200, body: { name: "mcp", data: JSON.parse(JSON.stringify(data)), etag, ...(origins ? { origins } : {}) }, headers: { etag } };
     }
     const next = puts.shift();
     if (typeof next === "function") return next();
@@ -347,4 +347,22 @@ test("afterWrite is not called after a 409 or an error, and may throw", async ()
   const s2 = h2.store.section("models");
   await s2.load();
   assert.deepEqual(await s2.save((d) => { d.a = 2; }), { ok: true });
+});
+
+test("meta() returns the origins of the last load, {} before one", async () => {
+  const origins = { "permissions.allow": ["system", "user"] };
+  const h = harness({ origins });
+  const s = h.store.section("permissions");
+  assert.deepEqual(s.meta(), {});
+  await s.load();
+  assert.deepEqual(s.meta(), { origins });
+  s.meta().origins["permissions.allow"].push("x");
+  assert.deepEqual(s.meta(), { origins });
+});
+
+test("meta() origins are empty when the GET carries none", async () => {
+  const h = harness();
+  const s = h.store.section("mcp");
+  await s.load();
+  assert.deepEqual(s.meta(), { origins: {} });
 });

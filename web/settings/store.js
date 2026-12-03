@@ -51,7 +51,7 @@
 
     function makeSection(name) {
       const path = "/api/config/parsed/" + encodeURIComponent(name);
-      let doc = null, etag = "", warnings = [], loaded = null;
+      let doc = null, etag = "", warnings = [], origins = null, loaded = null;
       let group = null; // {mutates, confirms, resolvers, timer}
       // writes counts the successful writes: a GET that answers after one
       // (sent before it landed) is older than the doc and is dropped.
@@ -72,6 +72,7 @@
           doc = body.data === undefined ? null : body.data;
           etag = body.etag || (res.headers && (res.headers.etag || res.headers.ETag)) || "";
           warnings = body.warnings || [];
+          origins = body.origins || {};
           return clone(doc);
         })();
         loaded = p;
@@ -204,6 +205,8 @@
         doc: () => clone(doc),
         etag: () => etag,
         warnings: () => warnings.slice(),
+        // Sidecar of the last GET (permissions/hooks: the layer of each entry); {} before a load.
+        meta: () => (origins === null ? {} : clone({ origins })),
         change: (mutate, o) => add(mutate, o, false),
         save: (mutate, o) => add(mutate, o, true),
         onChange(cb) {

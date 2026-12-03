@@ -796,6 +796,15 @@ func registerConfigRoutes(rg *gin.RouterGroup, files configFiles, restart *resta
 		if len(configWarnings) > 0 {
 			resp["warnings"] = configWarnings
 		}
+		// Which layer each permission rule / hook matcher comes from. Not part
+		// of the ETag (it covers data only).
+		if name == "permissions" || name == "hooks" {
+			if fname, ok := configedit.FileNameForSection(name); ok {
+				if origins, oerr := sectionOrigins(fname); oerr == nil {
+					resp["origins"] = origins
+				}
+			}
+		}
 		c.JSON(http.StatusOK, resp)
 	})
 
@@ -833,6 +842,13 @@ func registerConfigRoutes(rg *gin.RouterGroup, files configFiles, restart *resta
 				c.JSON(http.StatusConflict, gin.H{"error": "changed elsewhere", "etag": curTag})
 				return
 			}
+		}
+
+		// Refuse a permissions/hooks document the runtime would silently
+		// degrade (an uncompilable rule is dropped, a bad matcher never fires).
+		if msg := validateSectionPut(name, req.Data); msg != "" {
+			c.JSON(http.StatusUnprocessableEntity, gin.H{"error": msg})
+			return
 		}
 
 		// Track which layers we wrote per-agent files into so we can sweep
