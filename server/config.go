@@ -783,7 +783,7 @@ func registerConfigRoutes(rg *gin.RouterGroup, files configFiles, restart *resta
 		if st != nil {
 			mtime = st.ModTime()
 		}
-		etag := sectionETag(parsed)
+		etag := viewETag(name, parsed)
 		c.Header("ETag", etag)
 		resp := gin.H{
 			"name":  name,
@@ -829,7 +829,7 @@ func registerConfigRoutes(rg *gin.RouterGroup, files configFiles, restart *resta
 				c.JSON(st, gin.H{"error": verr.Error()})
 				return
 			}
-			if curTag := sectionETag(cur); !ifMatchMatches(ifm, curTag) {
+			if curTag := viewETag(name, cur); !ifMatchMatches(ifm, curTag) {
 				c.JSON(http.StatusConflict, gin.H{"error": "changed elsewhere", "etag": curTag})
 				return
 			}
@@ -1110,7 +1110,7 @@ func registerConfigRoutes(rg *gin.RouterGroup, files configFiles, restart *resta
 			"mtime":   mtime,
 		}
 		if view, _, vst, verr := parsedView(&files, name); verr == nil && vst == 0 {
-			newTag := sectionETag(view)
+			newTag := viewETag(name, view)
 			c.Header("ETag", newTag)
 			resp["etag"] = newTag
 		}
@@ -1213,7 +1213,7 @@ func parsedView(files *configFiles, name string) (data any, warnings []string, s
 						"leader":                  a.Leader,
 						"builtin":                 a.BuiltIn,
 						"source":                  agentSourceLayer(a.Name),
-						"model_ref":               a.ModelRef,
+						"model_ref":               a.ConfiguredModelRef,
 						"model":                   a.Model,
 						"recommended_model":       recommendedModel,
 						"tools":                   a.Tools,

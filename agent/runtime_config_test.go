@@ -938,3 +938,38 @@ func TestMCPDeferredBudget(t *testing.T) {
 		t.Fatalf("bad env: got %d, logs %q", got, logs)
 	}
 }
+
+// The single-model override rewrites ModelRef on every agent; ConfiguredModelRef
+// keeps what the agent itself declares, so the editor never shows (and saves)
+// the override as each agent's own choice.
+func TestConfiguredModelRefSurvivesOverride(t *testing.T) {
+	dir := t.TempDir()
+	setupAgentsRegistry(t, dir, []AgentEntry{
+		{Name: "leader", ModelRef: "x"},
+		{Name: "helper"},
+	})
+	cfgPath := filepath.Join(dir, "agent.json")
+	mustWrite(t, cfgPath, []byte(`{"agents": ["leader", "helper"]}`))
+	mustWrite(t, filepath.Join(dir, "models.json"), []byte(`{
+  "override_model_enabled": true,
+  "override_model_ref": "y",
+  "models": {
+    "x": {"provider": "openai", "model": "mx"},
+    "y": {"provider": "openai", "model": "my"}
+  }
+}`))
+	rs, err := ResolveRuntimeSettings(Options{ConfigPath: cfgPath, ConfigPathStrict: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string][2]string{}
+	for _, a := range rs.Agents {
+		got[a.Name] = [2]string{a.ModelRef, a.ConfiguredModelRef}
+	}
+	if got["leader"] != [2]string{"y", "x"} {
+		t.Fatalf("leader = %v, want [y x]", got["leader"])
+	}
+	if got["helper"] != [2]string{"y", ""} {
+		t.Fatalf("helper = %v, want [y \"\"]", got["helper"])
+	}
+}

@@ -330,8 +330,12 @@ type RuntimeModelConfig struct {
 
 // RuntimeAgentConfig is one fully-resolved agent configuration entry.
 type RuntimeAgentConfig struct {
-	Name                              string
-	ModelRef                          string
+	Name     string
+	ModelRef string
+	// ConfiguredModelRef is the model_ref the agent itself declares. Unlike
+	// ModelRef it is never rewritten by the single-model override, so editors
+	// show (and save) the agent's own choice.
+	ConfiguredModelRef                string
 	Provider                          string
 	Model                             string
 	BaseURL                           string
@@ -821,6 +825,7 @@ func resolveAgentEntries(entries []AgentEntry, modelCatalog map[string]RuntimeMo
 		out = append(out, RuntimeAgentConfig{
 			Name:                              name,
 			ModelRef:                          modelRef,
+			ConfiguredModelRef:                modelRef,
 			Provider:                          refModel.Provider,
 			Model:                             refModel.Model,
 			BaseURL:                           refModel.BaseURL,
@@ -928,6 +933,7 @@ func normalizedAgentConfig(in RuntimeAgentConfig) RuntimeAgentConfig {
 	return RuntimeAgentConfig{
 		Name:                              strings.ToLower(strings.TrimSpace(in.Name)),
 		ModelRef:                          strings.ToLower(strings.TrimSpace(in.ModelRef)),
+		ConfiguredModelRef:                strings.ToLower(strings.TrimSpace(in.ConfiguredModelRef)),
 		Provider:                          strings.TrimSpace(in.Provider),
 		Model:                             strings.TrimSpace(in.Model),
 		BaseURL:                           strings.TrimSpace(in.BaseURL),
