@@ -14,7 +14,7 @@
   color: var(--danger-fg);
 }
 
-.sx-list, .sx-detail { max-width: 860px; margin: 0 auto; padding: 4px 0 32px; }
+.sx-list, .sx-detail { padding: 4px 0 32px; }
 
 .sx-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
 .sx-filter {

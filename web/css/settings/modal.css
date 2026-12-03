@@ -16,7 +16,7 @@
 #settings-modal[hidden] { display: none; }
 
 .settings-modal-dialog {
-  width: min(1560px, 96vw);
+  width: min(1200px, 94vw);
   height: min(960px, 92vh);
   display: flex;
   flex-direction: column;
