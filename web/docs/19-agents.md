@@ -5,14 +5,19 @@ fleet. Changes are saved to `agents.json` (global list, models, squads,
 globals) and to individual files under `registry/agents/<name>/` (per-agent
 definitions and instructions).
 
-The panel has five sub-tabs: **Agents**, **Squads**, **Remotes**, **Models**,
-and **Global configuration**.
+The section opens on a list with three tabs — **Agents**, **Squads** and
+**Plugins** — grouped as Needs attention / Active / Inactive, with search. Click
+a row to open its page; the **⋯** menu of a row and the section menu hold the
+other actions (add, duplicate, delete, **Fleet settings**, **Edit as JSON**).
+Selects, toggles and chips save at once and offer **Undo**; text fields have
+their own Save / Cancel. Remote registries are browsed from **Settings →
+Registries**; models have their own section.
 
 ---
 
-## Agents sub-tab
+## Agents
 
-A split view: fleet list on the left, agent detail panel on the right.
+The list on the Agents tab; click an agent to open its page (General, Instruction, Tools, Sub-agents, Skills, Connectors, Behaviour, Lessons, Advanced).
 
 ### Fleet list
 
@@ -129,18 +134,18 @@ the global values:
 
 #### Move / Delete
 
-Custom agents can be reordered with **▲ Move up** / **▼ Move down** (affects
-the order in which they appear in squad member lists) or removed with the
-**REMOVE** link in the title bar.
+Lists are sorted by name, so agents cannot be reordered. Custom agents are
+removed from the row's **⋯** menu; deleting one also clears every squad,
+team and setting that named it.
 
 ---
 
-## Squads sub-tab
+## Squads
 
 A **squad** is a named group `{ leader, members[] }` that a chat session
 runs on. Each squad is wired as its own leader + sub-agent tree.
 
-The sub-tab shows a list on the left and a detail panel on the right:
+Each squad has its own page:
 
 | Field | Description |
 |---|---|
@@ -149,15 +154,16 @@ The sub-tab shows a list on the left and a detail panel on the right:
 | **Leader** | Dropdown over enabled agents, plus a **`(none — run single agent directly)`** option. Picking `(none)` makes the squad **leaderless**: it must have **exactly one member**, which runs directly with no coordinator. |
 | **Members** | Checkbox grid of enabled agents. The current leader is disabled in the grid. Leaderless squads switch this to single-select. |
 
-The `default` squad is always present. If `agents.json` doesn't declare one,
-the editor synthesises it from all enabled agents the first time the sub-tab
-is opened — saving writes it to disk.
+The `default` squad is always present; the editor shows it as resolved and
+does not write it to disk unless you change it. A leaderless squad is
+read-only except its **Hidden** switch. Squad names keep the capitalisation
+they were written with; comparisons ignore case.
 
-Click **Delete squad** (bottom-right) to remove a non-default squad.
+Delete a non-default squad from the row's **⋯** menu.
 
-### Graph view
+### Graph view (removed)
 
-The right panel has a **Configuration | Graph** toggle. **Graph** visualises the
+The previous editor had a **Graph** view that visualised the
 selected squad's structure as a left-to-right delegation tree — the leader (or,
 for a leaderless squad, its single agent) on the left, its members in a column to
 the right, and each member's own nested sub-agents further right. For the **Omnis
@@ -182,7 +188,7 @@ in `agents.json` (or `OMNIS_ROUTER_SQUAD=none`) — new chats then start on the
 
 ---
 
-## Remotes sub-tab
+## Remotes
 
 Browse and install agent definitions and squad templates from remote Git
 repositories (GitHub, GitLab, Gitea). The left sidebar switches between
@@ -204,8 +210,7 @@ Installing an agent downloads all files in the matched directory to
 **Enable in agents.json** to wire the agent in on the next
 hot-reload.
 
-Configure remote registries under **Settings → Skills → Remotes** — registries
-marked `kind: agents` or `kind: both` appear here.
+Browse and install them from **Settings → Registries**.
 
 ---
 
@@ -248,7 +253,7 @@ Profile names are case-insensitive keys; agents reference them via
 
 ---
 
-## Global configuration sub-tab
+## Fleet settings
 
 Shared settings that apply across the entire agent fleet. Stored at the
 top level of `agents.json`.

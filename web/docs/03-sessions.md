@@ -272,7 +272,7 @@ next turn (and logs a warning).
 To **disable routing** entirely, set `router_squad` to `"none"` in
 `agents.json` (or `OMNIS_ROUTER_SQUAD=none`); new chats then start directly
 on the squad you pick (or `default`). To define new squads, see the
-**Squads** sub-tab under Settings → Agents.
+**Squads** tab under Settings → Agents & squads.
 
 ## Optional questions
 

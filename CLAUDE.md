@@ -3783,6 +3783,12 @@ per-user `agents.json` no longer freezes the whole config. The engine lives in
     untouched; `TestParsedAgentRoundTripDropsSpuriousEmptyListsForNoTeamAgent`
     — simulates the client artifact directly in the PUT payload and asserts
     the server refuses it, independent of whether the JS fix holds).
+- **GOTCHA — an unchanged agents save must write no agent overlay.** The PUT
+  drops `builtin:false` (the default) and drops `description`/`tools`/`skills`/
+  `mcp_servers` when they equal the agent's `instruction.md` frontmatter, unless
+  the save also writes an instruction override; and the generic parsed PUT no
+  longer creates a file just to write an empty `{}` delta. Pinned by
+  [server/config_agent_shipped_noop_test.go](server/config_agent_shipped_noop_test.go).
 - **Reads return the merged effective view**: `ResolveRuntimeSettings`,
   `mcp.LoadMerged`/`a2a.LoadMerged`, and the web-UI/settings readers
   (`configedit.ReadSection`/`ReadAgentEntry`/`ReadAgentsConfig`) all surface the
@@ -9045,9 +9051,9 @@ heavy parser produces the authoritative final HTML at block flush / finalize.
 Settings open in a **modal dialog** over the chat, like Claude Desktop's — the chat
 panes stay mounted behind it. The dialog is being **rewritten section by section**
 (design: [docs/superpowers/specs/2026-12-02-settings-redesign-design.md](docs/superpowers/specs/2026-12-02-settings-redesign-design.md));
-this is the state after the **Connectors plan**: a new shell, an Overview, a
-Preferences section and **Connectors** (MCP servers + A2A peers) are rewritten,
-every other section is still the old editor, bridged. The full redesign continues
+this is the state after the **Agents & squads plan**: a new shell, an Overview, a
+Preferences section, **Connectors** (MCP servers + A2A peers) and **Agents &
+squads** are rewritten, every other section is still the old editor, bridged. The full redesign continues
 in later plans.
 
 **Modules** (all `defer` scripts in [web/index.html](web/index.html), under
@@ -9066,6 +9072,10 @@ in later plans.
 | [store.js](web/settings/store.js) | The per-section **store** (load, change/save, Undo, ETag) — see "Saving (store)". |
 | [connectors-model.js](web/settings/connectors-model.js) | Pure, node-tested model of the Connectors page: `connectorItems` (MCP servers + A2A peers as list rows: kind, meta, "Used by …", state; malformed entries ignored), `newMcpServer`, `renameKey` (keeps key order), `applyMcpEdit`/`applyA2AEdit` (set the touched keys, delete an emptied one, keep every other key), `mergeImport` (an mcp.json snippet: a server name in use gets `-2`; Ruling R3 — an input identical to an existing one with the same id is reused, a different one is renamed `id-2` and the `${input:…}` references of the imported servers follow; reports `added`, `renamed`, `inputs`, `reused`, `inputRenames`), `connectorSearchEntries`. |
 | [connectors.js](web/settings/connectors.js) | The **Connectors** section: list, detail pages, inputs pages, JSON pages. Each visit (and `refreshMcpAuth`, and the assistant's re-render) force-loads the `mcp`/`a2a` docs and refetches agents/status/OAuth, so changes made elsewhere show; within a visit repaints use the store's copy. |
+| [agents-model.js](web/settings/agents-model.js) | Pure, node-tested model of Agents & squads: list items, `applyAgentEdit`/`applySquadEdit` (an emptied value deletes the key, except a list that WAS non-empty, sent as `[]` so a shipped value can be cleared; defaults `lessons:true`, `resumable_sessions:true`, `max_instances:1` and caps `0` delete the key), `renameAgent`/`renameSquad` (update every reference, `router_squad`/`start_squad` included), `removeAgent`, `teamCandidates` (no cycle), `referencers`. |
+| [agents.js](web/settings/agents.js) | The **Agents & squads** section: list, agent page, JSON pages. |
+| [agents-pages.js](web/settings/agents-pages.js) | Squad, plugin and fleet-settings pages. |
+| [agent-assistant.js](web/settings/agent-assistant.js) | The agent-instruction drafting assistant, moved out of settings.js (same contract; settings.js keeps a delegate). |
 | [assistant.js](web/settings/assistant.js) | The Helper chat (see "Settings Assistant"). |
 | [web/settings.js](web/settings.js) | The **legacy editors**, now an IIFE that only exposes **`window.SettingsLegacy`** `{mount(host, id), hasUnsaved(id?), invalidate(id), onDialogToggle(open), restart, refreshSchedules, refreshMcpAuth, refreshEventSubs}` — it no longer owns the dialog or `window.Settings`. |
 
@@ -9088,7 +9098,7 @@ in later plans.
   sections show a **segmented switch** in the page head — **Skills & commands:
   Skills | Commands** (Connectors no longer has one: it is rewritten) — remembering the last pick per
   section. A **seq guard** drops a stale async render when the user navigates
-  again mid-render. Registered (rewritten) sections today: Overview, Preferences, Connectors.
+  again mid-render. Registered (rewritten) sections today: Overview, Preferences, Connectors, Agents.
   A route is `{section, item?, legacy?}`; `item` (a detail page) is kept only on
   a registered section (`isDetailRoute`) — a bridged one drops it, so a row of
   the Overview that names a server lands on the editor and one Escape closes
@@ -9186,30 +9196,37 @@ in later plans.
   no header ⇒ old behaviour) and returns the new etag. Each section's PUTs are
   serialised (`sectionLock`), so the If-Match check and the write are one step.
   `TestShippedConnectorsConfigRoundTrip` round-trips the shipped
-  `mcp_config.json`/`a2a_config.json` as a system layer. **GOTCHA:** for section
-  `agent` the hash covers the *resolved* runtime view (model, source, plugin…), so
-  it can change without a file edit — the Agents section must not use it until
-  plan 3 hashes the authored view.
-- **Agents & squads (plan 3, in progress)**: [agents.js](web/settings/agents.js)
-  is the registered section (list page with Agents / Squads / Plugins tabs, row ⋯
-  menus, section menu, `json:agent` and `json:agent:<name>` pages, and the agent
-  page `agent:<name>`: General / Instruction / Tools / Sub-agents / Skills /
-  Connectors / Behaviour / Lessons / Advanced blocks — selects, toggles and chips
-  write at once through `store.change`, text fields through edit blocks; a
-  built-in agent is read-only except Enabled); the squad page `squad:<name>`,
-  plugin page `plugin:<name>` and fleet page `fleet` live in
-  [agents-pages.js](web/settings/agents-pages.js) (handed shared helpers by
-  `agents.js` through `init(kit)`). A squad with no leader is read-only except
-  Hidden (choosing None asks first); squad names stay as authored (the GET keeps shipped ones capitalised: `Coding`, `Skill Editor`), `system`/router checks and uniqueness are case-insensitive, and any different typed name (a case change included) is a rename. Fleet keys (`serper_key`, `serpapi_key`
-  with Test, then `bash_timeout_seconds`, config paths) are edit blocks; saving
-  the keys asks for confirmation. The plugin API carries no skills/hooks counts.
-  The instruction drafting assistant moved to
-  [agent-assistant.js](web/settings/agent-assistant.js)
-  (`OmnisSettings.agentAssistant.open(agent, {instruction, description})`,
-  settings.js delegates to it); pure helpers in
-  [agents-model.js](web/settings/agents-model.js). Old ids `squads`/`plugins`
-  resolve to it. A plugin switch is a `PUT /api/plugins/:name`, not a store
-  write (no Undo).
+  `mcp_config.json`/`a2a_config.json` as a system layer. **Section `agent`**: its ETag is
+  computed over the **authored files** (`etagSource`: merged `agents.json`, each
+  agent's merged `agent.json` + `instruction.md`), never the resolved view, so a
+  `models.json`/MCP change gives no spurious 409. The GET returns each agent's
+  own `model_ref` (`RuntimeAgentConfig.ConfiguredModelRef`), so the
+  single-model override never leaks into a saved agent.
+- **Agents & squads**: [agents.js](web/settings/agents.js) is the registered
+  section (list with Agents / Squads / Plugins tabs, row ⋯ menus, section menu).
+  Item routes: `agent:<name>`, `squad:<name>`, `plugin:<name>`, `fleet`,
+  `json:agent`, `json:agent:<name>`; old ids `agent`, `squads`, `plugins` resolve
+  to `agents`. The agent page has General / Instruction / Tools / Sub-agents /
+  Skills / Connectors / Behaviour / Lessons / Advanced blocks — selects, toggles
+  and chips write at once through `store.change`, text fields through edit
+  blocks; a built-in agent is read-only except Enabled. Squad, plugin and fleet
+  pages live in [agents-pages.js](web/settings/agents-pages.js) (shared helpers
+  via `init(kit)`). Drafting assistant: `OmnisSettings.agentAssistant.open(agent,
+  {instruction, description})`. A plugin switch is a `PUT /api/plugins/:name`,
+  not a store write (no Undo). Rulings:
+  - the squad graph view is not ported; Move up/down is dropped (lists sorted by
+    name); the editor does not synthesise a `system` squad (the GET already
+    returns the resolved squads when none is declared);
+  - Globals became the **Fleet settings** page (`serper_key`, `serpapi_key` with
+    Test, `bash_timeout_seconds`, config paths); saving the search keys asks for
+    confirmation first;
+  - a leaderless squad is read-only except Hidden (choosing None asks first), as
+    the legacy `isSystemSquad`;
+  - squad names stay as authored (the GET keeps shipped ones capitalised: `Coding`,
+    `Skill Editor`); `system`/router checks and uniqueness are case-insensitive,
+    and any different typed name (a case change included) is a rename.
+  - **Known gap:** `/api/plugins` returns no skills/hooks counts, so the plugin
+    page cannot show them.
 - **Not done yet (later plans)**: Skills & commands,
   Automations, Models, Permissions, Hooks and Registries are still the old editors
   behind the bridge; each gets rewritten (and contributes search entries) in turn.

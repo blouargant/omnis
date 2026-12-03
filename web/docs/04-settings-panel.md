@@ -81,8 +81,9 @@ fail with a stale-mtime error — reload the panel and retry.
 
 ## Editing Agents
 
-The Agents section has five sub-tabs: **Agents**, **Squads**, **Remotes**,
-**Models**, and **Global configuration**. See the dedicated
+The Agents & squads section lists **Agents**, **Squads** and **Plugins** as
+tabs; each row opens its own page, and the section menu holds **Fleet
+settings** and **Edit as JSON**. See the dedicated
 [Agents Settings](19-agents.md) page for full field-by-field reference.
 
 Key points:
@@ -92,18 +93,18 @@ Key points:
   agent's detail panel exposes its tool set, skill/MCP/A2A wiring, system instruction, and model
   reference.
 - **Squads** — named groups `{ leader, members[] }` (see below).
-- **Remotes** — browse and install agent definitions from remote Git
-  repositories. Switch between Agents and Squads registry views.
+- **Registries** — browse and install agent definitions from remote Git
+  repositories under Settings → Registries.
 - **Models** — model profiles (provider, model ID, base URL, API key,
   context length, pricing) referenced by each agent's `model_ref`.
-- **Global configuration** — fleet-wide settings, in order: the web-search API
+- **Fleet settings** — fleet-wide settings, in order: the web-search API
   keys (`serper_key`, `serpapi_key`, each with a **Test** button), then
   `bash_timeout_seconds`, and path overrides.
 
 The defaults are baked into the binary; the form highlights any field that
 diverges from the built-in baseline.
 
-### Squads sub-tab
+### Squads
 
 A **squad** is a named group `{ leader, members[] }` that a chat session
 picks at creation time. Each squad is wired as its own leader +
@@ -111,8 +112,7 @@ sub-agent tree; selecting a different squad in the New Chat picker
 gives the user a different set of delegable sub-agents while reusing
 the same shared agent definitions.
 
-The sub-tab shows a list of squads on the left and a structured detail
-panel on the right:
+Each squad has its own page:
 
 - **Name** — case-insensitive, unique within the file. The `default`
   squad is always present and its name is read-only.
@@ -127,11 +127,9 @@ panel on the right:
 - **Delete squad** — bottom-right; the `default` squad cannot be
   deleted.
 
-The editor always shows a `default` squad. If your `agent.json` doesn't
-declare one, the editor synthesises one from the enabled agents the
-first time you open the sub-tab — saving writes it to disk so the
-agent.json round-trips cleanly. Saving any change triggers the standard
-**Reload** banner.
+The editor always shows a `default` squad; if none is declared it shows the
+resolved one and writes nothing until you change it. Saving any change
+triggers the standard **Reload** banner.
 
 **Omnis router.** New chats start on the **Omnis router** squad rather than
 `default` — it routes each request to the best squad and hands over (see

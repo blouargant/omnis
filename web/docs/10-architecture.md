@@ -152,7 +152,7 @@ the full field reference.
 ## Adding a squad
 
 Squads compose existing agents — they don't redefine them. Edit
-`agents.json` (or use the **Squads** sub-tab under Settings →
+`agents.json` (or use the **Squads** tab under Settings →
 Agent) to declare a new squad:
 
 ```json

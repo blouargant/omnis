@@ -25,7 +25,7 @@ single root).
 - `squads` — named groups `{ leader, members[] }` composed from
   `agents:` and picked per chat session. A squad named `default` is
   always present; the resolver synthesises one when missing. Edit
-  squads through the **Squads** sub-tab under Settings → Agents.
+  squads through the **Squads** tab under Settings → Agents & squads.
 
 Each agent's definition lives in its own directory under
 `registry/agents/<name>/`, mirroring the skills layout. An `agent.json`
