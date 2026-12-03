@@ -9188,7 +9188,14 @@ in later plans.
   `agent` the hash covers the *resolved* runtime view (model, source, plugin…), so
   it can change without a file edit — the Agents section must not use it until
   plan 3 hashes the authored view.
-- **Not done yet (later plans)**: Agents & squads, Skills & commands,
+- **Agents & squads (plan 3, in progress)**: [agents.js](web/settings/agents.js)
+  is the registered section (list page with Agents / Squads / Plugins tabs, row ⋯
+  menus, section menu, `json:agent` page; agent/squad/plugin/fleet detail routes
+  are a placeholder until later tasks); pure helpers in
+  [agents-model.js](web/settings/agents-model.js). Old ids `squads`/`plugins`
+  resolve to it. A plugin switch is a `PUT /api/plugins/:name`, not a store
+  write (no Undo).
+- **Not done yet (later plans)**: Skills & commands,
   Automations, Models, Permissions, Hooks and Registries are still the old editors
   behind the bridge; each gets rewritten (and contributes search entries) in turn.
 

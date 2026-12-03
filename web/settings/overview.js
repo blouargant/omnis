@@ -25,6 +25,12 @@
     "No user has a credential for this server yet",
   ];
 
+  // A configuration warning that names a squad opens that squad's page.
+  function warningRoute(w) {
+    const m = typeof w === "string" ? /squad "([^"]+)"/.exec(w) : null;
+    return m ? { section: "agents", item: "squad:" + m[1] } : { section: "agents" };
+  }
+
   function collectAttention(src) {
     src = src || {};
     const out = [];
@@ -92,7 +98,7 @@
         title: T("set.overview.att.warning", null, "Configuration warning"),
         detail: typeof w === "string" ? w : JSON.stringify(w),
         actionLabel: T("set.overview.act.open", null, "Open"),
-        route: { section: "agents" },
+        route: warningRoute(w),
       });
     }
     if (src.restartPending) {

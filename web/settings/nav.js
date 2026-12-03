@@ -35,7 +35,7 @@
 
   // Old ids that are not a `legacy` entry of any item but still resolve (the
   // former Appearance section, folded into Preferences with no legacy id kept).
-  const EXTRA_ALIASES = { appearance: "preferences" };
+  const EXTRA_ALIASES = { appearance: "preferences", squads: "agents", plugins: "agents" };
 
   const FALLBACK_SECTION = "overview";
 

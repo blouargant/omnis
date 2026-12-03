@@ -34,6 +34,11 @@ test("a new id maps to itself, with its first legacy id", () => {
   assert.deepEqual(resolveSection("overview"), { section: "overview", legacy: null });
 });
 
+test("the old squads and plugins ids land on the agents section", () => {
+  assert.deepEqual(resolveSection("squads"), { section: "agents", legacy: null });
+  assert.deepEqual(resolveSection("plugins"), { section: "agents", legacy: null });
+});
+
 test("an unknown id falls back to overview", () => {
   assert.deepEqual(resolveSection("nope"), { section: "overview", legacy: null });
 });
