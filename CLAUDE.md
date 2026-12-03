@@ -9087,6 +9087,8 @@ in later plans.
 | [skills.js](web/settings/skills.js) | The **Skills & commands** section: Skills/Commands tabs (remembered in `sessionStorage`), archive upload (button + drop zone over the Skills tab), new skill/command, skill page (SKILL.md textarea + preview, mtime conflict, requires, used-by agents), command page, read-only built-in page. Routes `skill:<name>`, `command:<name>`, `builtin:<name>`; old ids `skills` and `user-commands` (opens the Commands tab, via `{section, tab}` in `nav.js`' `EXTRA_ALIASES` and an optional `route.tab` in the shell's `go()`). Uses `OS.ui.renderListPage`'s new `extraGroups`. **Does not use the section store**: skills and commands have their own routes (`/api/skills/registry…`, `/api/user-commands…`), every write is a deliberate Save/Delete (Delete asks first), so there is no Undo. No "Add to agent" on the skill page (linking edits the agent: the Agents section's job). MCP-server skills stay on Connectors. |
 | [automations-model.js](web/settings/automations-model.js) | Pure, node-tested model of Automations: `scheduleItems`/`loopItems`/`subscriptionItems` (list rows; meta labels come from an injected `opts.t` so they are translated), `deleteChoices` (the result-sessions checkbox only for a schedule with a run whose session differs from the job's own), `runDeletesSession`, `runsNewestFirst`, `relativeTime(iso, now, {locale})` (Go's zero time = none), `automationsSearchEntries`. |
 | [automations.js](web/settings/automations.js) | The **Automations** section (old id `automation` aliased): see "Automations" below. |
+| [permissions-model.js](web/settings/permissions-model.js) | Pure, node-tested model of Permissions: `TIERS`, `MODES`, `canonical` (sorted-key JSON = a rule's identity and route key), `ruleText`, `ruleItems(doc, origins)` (rows; `shipped` = origin `system`), `findRule`, `applyRuleEdit` (keeps unshown keys; a string rule stays a string when it gains nothing), `setRules`/`removeRule`/`moveRule`/`addRule`, `permissionsSearchEntries`. |
+| [permissions.js](web/settings/permissions.js) | The **Permissions** section: see "Permissions" below. |
 | [assistant.js](web/settings/assistant.js) | The Helper chat (see "Settings Assistant"). |
 | [web/settings.js](web/settings.js) | The **legacy editors**, now an IIFE that only exposes **`window.SettingsLegacy`** `{mount(host, id), hasUnsaved(id?), invalidate(id), onDialogToggle(open), restart, refreshSchedules, refreshMcpAuth, refreshEventSubs}` — it no longer owns the dialog or `window.Settings`. |
 
@@ -9108,7 +9110,7 @@ in later plans.
   (its own Save/Discard, banner and Form/Raw toggle) inside the page. Merged
   sections show a **segmented switch** in the page head (none left today: Connectors
   and Skills & commands are rewritten and use their own tabs). A **seq guard** drops a stale async render when the user navigates
-  again mid-render. Registered (rewritten) sections today: Overview, Preferences, Connectors, Agents, Models, Skills & commands.
+  again mid-render. Registered (rewritten) sections today: Overview, Preferences, Connectors, Agents, Models, Skills & commands, Automations, Permissions.
   A route is `{section, item?, legacy?}`; `item` (a detail page) is kept only on
   a registered section (`isDetailRoute`) — a bridged one drops it, so a row of
   the Overview that names a server lands on the editor and one Escape closes
@@ -9344,7 +9346,29 @@ in later plans.
   section's `refresh()` when it is on screen (else the legacy editor), and a
   refresh keeps dirty edit blocks. The Overview's stuck-subscription row routes
   to `event:<id>`.
-- **Not done yet (later plans)**: Permissions, Hooks and Registries are still the old editors
+- **Permissions** ([permissions.js](web/settings/permissions.js)): the list
+  starts with the **Default mode** select (`MODES`; `bypassPermissions` disabled
+  with a tip when `GET /api/permission-mode` says `bypass_disabled`), then
+  `renderListPage` `extraGroups` Deny / Ask / Allow and **From skills** (from
+  `GET /api/config/skill-permissions`, read-only rows). Rows: `ruleText`, badges
+  Regex / Shipped (origin `system`, from the store's `meta().origins`) / Project
+  (`cwd`), meta reason · tools; ⋯ Edit / Move to … / Delete. Pages
+  `rule:<tier>:<canonical JSON>` (edit block Pattern / Reason / Tools / Project
+  folder → `applyRuleEdit`, replaced at the same index; a save that changes the
+  rule routes to its new key), `new:rule:<tier>`, `json:permissions`. **Every
+  write asks first** (a confirm object on `store.save`/`change`, the mode select
+  included; deleting or moving a shipped **deny** rule gets the "shipped to block
+  a dangerous action" text); Undo does not ask. A server 422 (a rule that does
+  not compile, an unknown mode) comes back as `{ok:false, reason:"invalid"}` so
+  the block shows it inline (the store's error toast shows too). A rule page
+  whose rule disappeared after a reload goes back to the list with a toast. Old
+  id `permissions` is the section's own (`legacy: []`). **Delta-writer fix
+  shipped with it:** a removal-only edit of a permission tier used to fork the
+  whole remaining base list into the user layer (the generic pass over
+  `permissions` emitted the full array and the valueList pass only overwrote it
+  when something was added); `diffCollection` now drops that copy for nested
+  valueLists (`TestPermissionsRemovalWritesOnlyTombstone`).
+- **Not done yet (later plans)**: Hooks and Registries are still the old editors
   behind the bridge; each gets rewritten (and contributes search entries) in turn.
 
 ### Account menu (sidebar footer)

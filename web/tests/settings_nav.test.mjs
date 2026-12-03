@@ -42,6 +42,10 @@ test("the old models id lands on the rewritten models section", () => {
   assert.deepEqual(resolveSection("models"), { section: "models", legacy: null });
 });
 
+test("the old permissions id lands on the rewritten permissions section", () => {
+  assert.deepEqual(resolveSection("permissions"), { section: "permissions", legacy: null });
+});
+
 test("the old squads and plugins ids land on the agents section", () => {
   assert.deepEqual(resolveSection("squads"), { section: "agents", legacy: null });
   assert.deepEqual(resolveSection("plugins"), { section: "agents", legacy: null });

@@ -108,8 +108,8 @@
   function permissionsSearchEntries(doc, opts) {
     const t = (opts && opts.t) || ((k) => k);
     const out = [{
-      label: t("set.perm.defaultMode"),
-      path: [t("set.perm.title")],
+      label: t("set.hdr.defaultMode"),
+      path: [t("settings.nav.permissions")],
       keywords: [perms(doc).defaultMode || ""].filter(Boolean),
       route: { section: "permissions" },
     }];
@@ -118,7 +118,7 @@
       for (const it of items[tier]) {
         out.push({
           label: it.text,
-          path: [t("set.perm.title"), t("set.perm.tier." + tier)],
+          path: [t("settings.nav.permissions"), t("set.perms.group." + tier)],
           keywords: [tier, it.reason].filter(Boolean),
           route: { section: "permissions", item: "rule:" + tier + ":" + it.key },
         });

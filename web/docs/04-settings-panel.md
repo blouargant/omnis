@@ -48,7 +48,6 @@ disk or to a client-only view:
 |---|---|---|
 | **Skills & commands** | `registry/skills/`, `user_commands.json` | Playbooks the agent can load on demand, and your own slash commands (see [Skills](11-skills.md) and [Commands](18-commands.md)). |
 | **Agents & squads** | `agents.json` + `registry/agents/` | Roles, model profiles, tool wiring, global env. Per-agent details live in `registry/agents/<name>/`. |
-| **Permissions**| `permissions.json`     | What the agent may run without asking. |
 | **Hooks**      | `hooks.json`           | Shell commands fired at lifecycle moments (before/after a tool, on prompt/session/compaction). |
 | **Connectors** | `mcp_config.json`, `a2a_config.json` | External tool servers (MCP) and remote A2A agents, in one list. |
 | **Documentation** | (client only)              | This page. |
@@ -144,20 +143,35 @@ absent ⇒ `omnis`), also overridable via `OMNIS_ROUTER_SQUAD`.
 
 ## Editing Permissions
 
-omnis uses **Claude Code's permission nomenclature**. The panel shows a
-`defaultMode` selector and three rule tiers, evaluated **deny → ask → allow**
-(first match wins):
+omnis uses **Claude Code's permission nomenclature**. The **Permissions** page
+starts with the **Default mode** (what happens to a tool call no rule matches;
+each chat can override it), then lists the rules in three groups, evaluated
+**deny → ask → allow** (first match wins):
 
-1. **deny** — the action is rejected without prompting.
-2. **ask** — a confirmation prompt appears in the chat.
-3. **allow** — the action runs silently.
+1. **Deny** — the action is rejected without prompting.
+2. **Ask** — a confirmation prompt appears in the chat.
+3. **Allow** — the action runs silently.
 
 Each rule is a `Tool(specifier)` string — e.g. `Bash(npm run *)`, `Read(.env)`,
-`mcp__github__*`, `Agent(Explore)` — or a `/regex/` escape hatch; an object rule
-adds an optional reason and a project-scoping `cwd`. See the **Permissions**
-concept page for the full syntax and modes. Skill-contributed permissions appear
-in a read-only block — they are owned by the skill file and cannot be edited from
-this panel.
+`mcp__github__*`, `Agent(Explore)` — or a `/regex/` escape hatch. A row shows the
+rule, badges (**Regex**, **Shipped** for a rule that comes with omnis, **Project**
+when it applies only inside one folder) and its reason and tools. The filter box
+searches the rule, its reason and its tools.
+
+- **Open a rule** to edit its pattern, reason, tools (they limit a regex rule to
+  those tools) and project folder. Fields you do not change are kept as they were.
+- The row's **⋯** menu moves a rule to another group or deletes it. The page's
+  **⋯** menu adds a rule to a group or opens the whole file as JSON.
+- **Every change asks first**, the mode included, and the toast that follows
+  offers **Undo**. Deleting a shipped rule really stops it: your layer records
+  the removal, so a later package update does not bring it back.
+- A rule that does not compile (a bad `/regex/`, an unclosed `Bash(`) is refused
+  and the message shows under the field; nothing is written.
+
+See the **Permissions** concept page for the full syntax and modes. Rules that
+skills contribute appear under **From skills**, read only — they are owned by the
+skill file and cannot be edited from this panel. **Browse registries** at the
+bottom installs rule sets from a registry.
 
 ## Editing Hooks
 

@@ -399,3 +399,19 @@ textarea.sx-input.sx-skill-md-input {
 .sx-auto-checks { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--text); }
 .sx-auto-check { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
 .sx-auto-event-desc { margin: 0 0 12px; overflow-wrap: anywhere; }
+
+/* Permissions page: the default-mode block above the filter, rule patterns in
+   monospace (long ones wrap), skill rules read only. */
+.sx-perm-mode { margin-bottom: 18px; }
+.sx-perm-mode .sx-input { max-width: 320px; }
+.sx-perm-row .sx-name, .sx-perm-mono {
+  font-family: var(--font-mono, ui-monospace, monospace); overflow-wrap: anywhere; word-break: break-word;
+}
+.sx-perm-row .sx-name { font-size: 13px; }
+.sx-perm-row .sx-main { min-width: 0; }
+.sx-perm-row .sx-meta { overflow-wrap: anywhere; }
+.sx-perm-row--deny .sx-tile { color: var(--danger-fg); }
+.sx-perm-row--ask .sx-tile { color: var(--warn-fg); }
+.sx-perm-row--allow .sx-tile { color: var(--accent); }
+.sx-perm-skill { cursor: default; }
+.sx-detail-title.sx-perm-mono { font-size: 17px; }
