@@ -1,9 +1,9 @@
 /* Settings dialog: the backdrop, the dialog frame, its header and the grouped,
-   searchable section nav. The section content is #settings-panel (core.css).
+   searchable section nav. Each section renders into .settings-page-body.
    Part of web/css/settings.css — edit this partial, not the @import barrel. */
 
 /* z-index 150: above the app chrome, below the dialogs that open on top of it
-   (.app-dialog-overlay 200, .ui-modal-overlay 1100, context menus 1000). */
+   (.ui-modal-overlay 1100, context menus 1000). */
 #settings-modal {
   position: fixed;
   inset: 0;
@@ -136,8 +136,7 @@
 .settings-nav-empty[hidden] { display: none; }
 
 /* ─── Section page ──────────────────────────────────────────────────────
-   Title (+ the MCP | A2A style switch of a bridged section), then the body:
-   a rewritten section's page, or the legacy editor panel (#settings-panel). */
+   The title, then the body the section renders into. */
 .settings-modal-page {
   flex: 1 1 auto;
   min-width: 0;
@@ -158,30 +157,6 @@
   font-weight: 600;
   color: var(--text-strong);
 }
-.settings-page-switch {
-  display: inline-flex;
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg-panel);
-}
-.settings-page-switch[hidden] { display: none; }
-.settings-page-switch-btn {
-  padding: 3px 12px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-muted);
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-}
-.settings-page-switch-btn:hover { color: var(--text); }
-.settings-page-switch-btn.active {
-  background: var(--bg-raised);
-  color: var(--text-strong);
-}
 /* The page body and, beside it, the assistant's FAB + drawer (absolute, see
    settings/assistant.css): the frame anchors them and does not scroll. */
 .settings-page-frame {
@@ -191,20 +166,13 @@
   display: flex;
   flex-direction: column;
 }
+/* The section's page scrolls here and lines up with the page title. */
 .settings-page-body {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  padding: 0 24px;
 }
-/* A rewritten section lines up with the page title. */
-.settings-page-body:not(.is-bridged) { padding: 0 24px; }
-/* A bridged section: the legacy panel fills the body and scrolls itself. */
-.settings-page-body.is-bridged {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-.settings-page-body > #settings-panel { flex: 1 1 auto; min-height: 0; }
 
 /* Phones: the dialog takes the whole screen and the nav becomes a horizontal
    scroller above the section (keep 820px in step with MOBILE_MQ in app.js). */

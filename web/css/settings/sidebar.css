@@ -1,4 +1,4 @@
-/* Settings chrome shared with the sidebar: section labels, client-only rules
+/* Chat sidebar section labels (Pinned, Collections, Files)
    Part of web/css/settings.css — edit this partial, not the @import barrel. */
 
 /* ─── Sidebar section labels ──────────────────────────────────────────── */
@@ -8,9 +8,3 @@
   font-weight: 500;
   color: var(--text-muted);
 }
-
-/* Client-only sections (e.g. Appearance) have nothing to save and no Form/Raw
- * toggle — hide the header (Save/Discard) and the toolbar. (The Helper
- * assistant FAB lives in the body and stays available on every panel.) */
-.settings-panel--client-only .settings-body-toolbar,
-.settings-panel--client-only .settings-header { display: none; }

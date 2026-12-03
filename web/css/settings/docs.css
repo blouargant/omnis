@@ -1,59 +1,7 @@
-/* Documentation viewer
+/* Documentation article
    Part of web/css/settings.css — edit this partial, not the @import barrel. */
 
-/* ─── Documentation viewer ─────────────────────────────────────────────── */
-.docs-viewer {
-  display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
-  gap: 2rem;
-  align-items: start;
-  width: 100%;
-}
-
-.docs-toc {
-  border-right: 1px solid var(--border);
-  padding-right: 1rem;
-  position: sticky;
-  top: 0;
-  align-self: start;
-  max-height: calc(100vh - 8rem);
-  overflow-y: auto;
-}
-.docs-toc-group + .docs-toc-group { margin-top: 1.25rem; }
-.docs-toc-group-label {
-  font-size: 0.7rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-muted);
-  margin: 0 0 0.4rem;
-  padding: 0 0.5rem;
-}
-.docs-toc-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.1rem;
-}
-.docs-toc-item {
-  padding: 0.35rem 0.6rem;
-  border-radius: 4px;
-  font-size: 0.85rem;
-  color: var(--text-muted);
-  cursor: pointer;
-  user-select: none;
-  border-left: 2px solid transparent;
-}
-.docs-toc-item:hover { background: var(--bg-raised); color: var(--text); }
-.docs-toc-item.active {
-  background: var(--bg-active, var(--bg-raised));
-  color: var(--text-strong);
-  border-left-color: var(--accent);
-  font-weight: 600;
-}
-
+/* ─── Documentation article (settings/docs.js) ─────────────────────── */
 .docs-article {
   padding: 0 0.5rem 2rem;
   min-width: 0;
@@ -149,15 +97,3 @@
   border-top: 1px solid var(--border);
   margin: 1.4em 0;
 }
-
-@media (max-width: 800px) {
-  .docs-viewer { grid-template-columns: 1fr; }
-  .docs-toc {
-    border-right: none;
-    border-bottom: 1px solid var(--border);
-    padding-right: 0;
-    padding-bottom: 0.75rem;
-  }
-}
-
-

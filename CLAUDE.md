@@ -186,8 +186,15 @@ else (labels, tooltips, hints, placeholders, dialog/status/toast/menu text).
 translations), replace the literal with `tr(...)`/`trN(...)` or a `data-i18n*`
 attribute, then run `make i18n` to regenerate `locales.js` and commit it with the
 JSON. The generator **warns** when a non-`en` locale is missing keys (the runtime
-falls back to English, so partial coverage is safe). Bump the `?v=` query on the
-`i18n/locales.js` + `i18n.js` (and `app.js`/`settings.js`) script tags in
+falls back to English, so partial coverage is safe). **`make web-test` enforces the
+catalogue** ([web/tests/i18n_keys.test.mjs](web/tests/i18n_keys.test.mjs)): every key
+passed literally to `tr`/`trN`/`T`/`TN`/`t`/`trIn` or named by a `data-i18n*`
+attribute exists in `en.json`; every `en.json` key is used (a quoted literal naming it
+counts, `.one`/`.other` count as their base) or sits under a `DYNAMIC_PREFIXES` entry;
+and `fr`/`es`/`de` have exactly `en`'s keys. A key built at run time
+(`tr("set.perm.tier." + tier)`) needs its prefix in `DYNAMIC_PREFIXES`, with the file
+that builds it — never a single key. Remove a key when its last use goes. Bump the `?v=` query on the
+`i18n/locales.js` + `i18n.js` (and `app.js`/the `settings/*.js` modules) script tags in
 index.html when their contents change. Everything under `/assets` is served with
 `Cache-Control: no-cache` ([server/server.go](server/server.go), revalidated by
 Last-Modified ⇒ cheap 304s): the CSS partials `@import`-ed by `styles.css` carry no
@@ -196,7 +203,7 @@ once paired a new `index.html` (showing the "Tab ⇥" badge) with a stale
 `composer.css` lacking the rule that hides it.
 
 **Coverage status:** the **entire Web UI** is translated (en/fr/es/de at full key
-parity — ~610 keys/locale) — all static markup, the whole **chat surface**
+parity — ~1600 keys/locale) — all static markup, the whole **chat surface**
 (`app.js`: status, dialogs, ask-user wizard, folder/session/turn context menus,
 update + provider-health modals, toasts, errors) **and all of `settings.js`**
 (navigation + every panel: Agents/Squads/Globals, Models & Providers, Permissions,
@@ -6663,7 +6670,7 @@ coverage: [server/scheduler_cascade_test.go](server/scheduler_cascade_test.go).
 `/schedule` slash commands (`handleSchedulerCommand` in [web/app.js](web/app.js),
 Automation slash-menu section) plus the **Settings → Automations** section (see
 "Settings dialog"; [web/settings/automations.js](web/settings/automations.js),
-styled by the `sx-auto-*` rules of [web/css/settings/shell.css](web/css/settings/shell.css); `automation.css` only serves the legacy editor).
+styled by the `sx-auto-*` rules of [web/css/settings/shell.css](web/css/settings/shell.css)).
 Its Schedules and Loops tabs list the jobs by state (Needs attention = last run
 failed / Active / Inactive); a row has **Run now**, and a ⋯ menu with Pause/Resume
 (with Undo) and Delete (`uiConfirm`; the "Also delete the result sessions…"
@@ -9088,7 +9095,7 @@ rewritten; no section is bridged any more. Plan 9 removes the bridge
 
 **Modules** (all `defer` scripts in [web/index.html](web/index.html), under
 [web/settings/](web/settings/), styles in [web/css/settings/](web/css/settings/)
-— `shell.css`, `modal.css`, `core.css`, …; bump each `?v=` when its file changes):
+— `modal.css`, `shell.css`, `status.css`, `theme.css`, `docs.css`, `assistant.css`; bump each `?v=` when its file changes):
 
 | File | Role |
 |---|---|

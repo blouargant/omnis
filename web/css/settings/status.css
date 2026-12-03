@@ -1,4 +1,4 @@
-/* Reload/restart lifecycle: restart banner, reload spinner, generation pill, restart overlay
+/* Reload/restart lifecycle: restart banner, generation pill, restart overlay
    Part of web/css/settings.css — edit this partial, not the @import barrel. */
 
 /* Restart-required banner. Lives in #chat-area (the flex column) above #chat,
@@ -23,25 +23,9 @@
     padding 250ms ease,
     border-color 250ms ease;
 }
-#restart-banner.is-fading-out {
-  opacity: 0;
-  max-height: 0;
-  padding-top: 0;
-  padding-bottom: 0;
-  border-bottom-color: transparent;
-}
-#restart-banner.is-loading {
-  /* Subtle pulse on the bar while the request is in flight. */
-  animation: restart-banner-pulse 1.4s ease-in-out infinite;
-}
 /* The id selector outranks the user-agent [hidden] rule, so without this
-   override `banner.hidden = true` leaves display:flex in place and the
-   fade-out class removal animates the banner back into view. */
+   override `banner.hidden = true` leaves display:flex in place. */
 #restart-banner[hidden] { display: none; }
-@keyframes restart-banner-pulse {
-  0%, 100% { background: var(--warn-bg); }
-  50%      { background: var(--warn-action-hover, rgba(255,255,255,0.04)); }
-}
 #restart-banner .restart-banner-text { flex: 1; }
 #restart-banner button {
   background: var(--warn-action-bg);
@@ -72,28 +56,8 @@
   cursor: progress;
 }
 
-/* Tiny spinner used inside the Reload button while the request is
-   in flight. Inherits the button's foreground colour so it works on
-   both the primary and secondary button variants. */
-.reload-spinner {
-  display: inline-block;
-  width: 0.85em;
-  height: 0.85em;
-  margin-right: 0.45em;
-  vertical-align: -0.15em;
-  border: 2px solid currentColor;
-  border-right-color: transparent;
-  border-radius: 50%;
-  animation: reload-spinner-spin 0.7s linear infinite;
-}
-@keyframes reload-spinner-spin {
-  to { transform: rotate(360deg); }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  #restart-banner,
-  #restart-banner.is-loading,
-  .reload-spinner {
+  #restart-banner {
     animation: none;
     transition: none;
   }

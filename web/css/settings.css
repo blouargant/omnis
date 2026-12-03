@@ -2,41 +2,27 @@
  *
  * This file is a thin barrel: the actual rules live in feature partials under
  * web/css/settings/ and are pulled in below with @import. Edit the partials,
- * not this file. The import order is the cascade order — keep `core.css` first
- * (the settings shell every panel sits in), and add new panel partials in the
- * section they belong to.
+ * not this file. The import order is the cascade order: add new partials in
+ * the section they belong to.
  *
  * The palette mirrors the chat surface: the design tokens (var(--bg),
  * var(--accent), …) are defined in web/css/features/common.css (loaded by
  * styles.css before this file) and overridden per theme by web/css/themes/*.css.
  */
 
-/* Settings shell — the panel, header, tabs, body, footer, forms every panel reuses. */
-@import "settings/core.css";
-
-/* The settings dialog (backdrop, frame, grouped section nav) hosting the panel. */
+/* The settings dialog (backdrop, frame, grouped section nav, page body). */
 @import "settings/modal.css";
 
 /* Shared page widgets: grouped lists, rows, detail pages, ⋯ menu, toast. */
 @import "settings/shell.css";
 
-/* Cross-panel pieces. */
-@import "settings/permissions.css";
-@import "settings/hooks.css";
+/* Restart banner, restart overlay, generation pill (settings/restart.js). */
 @import "settings/status.css";
-@import "settings/sidebar.css";
-@import "settings/theme.css";
 
-/* Per-panel styles. */
-@import "settings/skills.css";
-@import "settings/registries.css";
-@import "settings/environment.css";
-@import "settings/models.css";
-@import "settings/mcp.css";
-@import "settings/agents.css";
+/* Chat sidebar section labels. */
+@import "settings/sidebar.css";
+
+/* Per-section styles. */
+@import "settings/theme.css";
 @import "settings/docs.css";
-@import "settings/squads.css";
-@import "settings/squad-graph.css";
-@import "settings/commands.css";
-@import "settings/automation.css";
 @import "settings/assistant.css";
