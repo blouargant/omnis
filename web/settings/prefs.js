@@ -29,7 +29,7 @@
     { id: "vscode-light",    label: "VS Code Light",   tier: "principal", tone: "Light", swatch: ["#ffffff", "#f3f3f3", "#0e639c", "#1e1e1e"] },
     { id: "github-light",    label: "GitHub Light",    tier: "principal", tone: "Light", swatch: ["#ffffff", "#f6f8fa", "#0969da", "#24292f"] },
     { id: "ivory",           label: "Ivory",           tier: "principal", tone: "Light", swatch: ["#ffffff", "#f5f4ee", "#c15f3c", "#2b2a25"] },
-    { id: "terracotta",      label: "Terracotta",      tier: "principal", tone: "Light", swatch: ["#faf9f5", "#f5f4ed", "#d97757", "#3d3d3a"] },
+    { id: "terracotta",      label: "Terracotta",      tier: "principal", tone: "Light", swatch: ["#fdfcf9", "#f9f8f3", "#d97757", "#3d3d3a"] },
     { id: "terracotta-dark", label: "Terracotta Dark", tier: "principal", tone: "Dark",  swatch: ["#262624", "#1f1e1d", "#d97757", "#e5e3dc"] },
     // Secondary
     { id: "dracula",         label: "Dracula",         tier: "secondary", tone: "Dark",  swatch: ["#282a36", "#21222c", "#bd93f9", "#f8f8f2"] },

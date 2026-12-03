@@ -10,10 +10,10 @@
   /* Surfaces — --bg is the reading surface, --bg-panel every chrome surface
      (sidebar, tab bar). --bg-input stays white so the composer box lifts off
      the cream. */
-  --bg: #faf9f5;
-  --bg-panel: #f5f4ed;
-  --bg-raised: #efede4;
-  --bg-raised-hover: #ebe9e0;
+  --bg: #fdfcf9;
+  --bg-panel: #f9f8f3;
+  --bg-raised: #f2f1ea;
+  --bg-raised-hover: #eeede5;
   --bg-active: #e8e6dc;
   --bg-input: #ffffff;
 
