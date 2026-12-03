@@ -142,6 +142,22 @@
     return { canDeleteRuns: !!can };
   }
 
+  // runDeletesSession: deleting (or clearing) this run also deletes the fresh
+  // session it produced — a schedule's per-run session, never a fixed target
+  // or a loop's bound chat (the server's perRunSessionForRun rule).
+  function runDeletesSession(job, run) {
+    const j = job || {};
+    return j.kind === "schedule" && isObj(run) && !!run.session_id && run.session_id !== j.session_id;
+  }
+
+  // runsNewestFirst: the history, newest first by time (ties keep the later entry first).
+  function runsNewestFirst(job) {
+    const list = arr(job && job.history).filter(isObj).map((r, i) => ({ r, i }));
+    const t = (x) => { const d = toDate(x.r.at); return d ? d.getTime() : -Infinity; };
+    list.sort((a, b) => (t(b) - t(a)) || (b.i - a.i));
+    return list.map((x) => x.r);
+  }
+
   const TAB = { schedule: "schedules", loop: "loops", event: "events" };
 
   // labels: translated tab names {schedules, loops, events}.
@@ -156,7 +172,7 @@
   }
 
   const api = { scheduleItems, loopItems, subscriptionItems, deleteChoices,
-    relativeTime, automationsSearchEntries };
+    runDeletesSession, runsNewestFirst, relativeTime, automationsSearchEntries };
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;
     return;

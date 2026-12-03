@@ -65,6 +65,21 @@ test("deleteChoices", () => {
   assert.equal(M.deleteChoices(job({ kind: "loop", history: runs })).canDeleteRuns, false);
 });
 
+test("runDeletesSession", () => {
+  const r = { session_id: "r1" };
+  assert.equal(M.runDeletesSession(job(), r), true);
+  assert.equal(M.runDeletesSession(job({ session_id: "r1" }), r), false);
+  assert.equal(M.runDeletesSession(job({ kind: "loop", session_id: "c" }), r), false);
+  assert.equal(M.runDeletesSession(job(), {}), false);
+});
+
+test("runsNewestFirst", () => {
+  const h = [{ id: "a", at: "2026-12-01T00:00:00Z" }, { id: "b", at: "2026-12-03T00:00:00Z" },
+    { id: "c", at: "2026-12-02T00:00:00Z" }, null];
+  assert.deepEqual(M.runsNewestFirst(job({ history: h })).map((r) => r.id), ["b", "c", "a"]);
+  assert.deepEqual(M.runsNewestFirst({}), []);
+});
+
 test("relativeTime with a fixed now", () => {
   const o = { locale: "en" };
   // Local-time constructors: the calendar-day distance is the same in every zone.

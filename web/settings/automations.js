@@ -400,8 +400,8 @@
     paintList(host);
   }
 
-  // ---- item pages (schedule:/loop: and new:schedule in Task 3, event: and
-  // new:event in Task 4; placeholders until then) ----
+  // ---- item pages: schedule:/loop: (definition, about, runs), new:schedule;
+  // event: and new:event are placeholders until their pages land ----
   const crumbs = (extra) => [{ label: T("settings.nav.automations"), onClick: () => go({ section: "automations" }) }].concat(extra);
 
   function notFoundPage(host) {
@@ -414,26 +414,261 @@
     if (desc) desc.classList.add("is-error");
   }
 
+  const keyed = (key, blk) => { blk.dataset.blockKey = key; return blk; };
+
+  // timeEl: a relative time with the full date in its tooltip ("never" when unset).
+  function timeEl(iso, cls) {
+    const rel = M.relativeTime(iso);
+    const s = el("span", cls || "sx-auto-info-value", rel || T("set.auto.never"));
+    if (rel) s.setAttribute("data-tip", new Date(iso).toLocaleString(window.I18N && I18N.locale));
+    return s;
+  }
+
+  function infoRow(label, value) {
+    const row = el("div", "sx-auto-info");
+    row.appendChild(el("span", "sx-auto-info-label", label));
+    row.appendChild(typeof value === "string" ? el("span", "sx-auto-info-value", value) : value);
+    return row;
+  }
+
+  function chatLink(sid) {
+    const b = el("button", "sx-auto-link", sid);
+    b.type = "button";
+    b.addEventListener("click", () => openChat(sid));
+    return b;
+  }
+
+  const squadLabel = (name) => name || T("set.auto.defaultSquad");
+
+  // definitionBlock edits a schedule's or loop's spec and prompt. Save sends
+  // only the changed keys; the server's refusal (a bad spec) shows inline.
+  function definitionBlock(it, job) {
+    let base = { spec: String(job.spec || ""), prompt: String(job.prompt || "") };
+    return keyed("definition", OS.ui.editBlock({
+      title: T("set.auto.definition"),
+      fields: [
+        { key: "spec", label: T("set.auto.when"), hint: T("set.auto.whenHint"), value: base.spec },
+        { key: "prompt", label: T("set.auto.prompt"), kind: "textarea", rows: 6, value: base.prompt },
+      ],
+      onSave: async (v) => {
+        const spec = String(v.spec || "").trim();
+        const prompt = String(v.prompt || "").trim();
+        if (!spec || !prompt) return { ok: false, reason: "invalid", message: T("set.auto.needBoth") };
+        const body = {};
+        if (spec !== base.spec.trim()) body.spec = spec;
+        if (prompt !== base.prompt.trim()) body.prompt = prompt;
+        if (!Object.keys(body).length) return { ok: true };
+        let r;
+        try {
+          r = await apiFetch("/api/schedules/" + enc(rawId(it)), { method: "PATCH", body: JSON.stringify(body) });
+        } catch (e) {
+          return { ok: false, reason: "invalid", message: (e && e.message) || String(e) };
+        }
+        if (!r.ok) return { ok: false, reason: "invalid", message: (await readError(r)).message };
+        base = { spec, prompt };
+        OS.ui.toast(T("set.auto.saved", { name: it.name }));
+        // Not awaited: the block is marked saved before the repaint replaces it.
+        refresh();
+        return { ok: true };
+      },
+    }));
+  }
+
+  function aboutBlock(it, job) {
+    const box = el("div", "sx-auto-about");
+    const loop = it.kind === "loop";
+    box.appendChild(infoRow(T("set.auto.nextRun"), timeEl(job.next_run)));
+    box.appendChild(infoRow(T("set.auto.lastRun"), timeEl(job.last_run)));
+    box.appendChild(infoRow(T("set.auto.runsDone"), String(job.runs || 0)));
+    const max = Number(job.max_runs) || 0;
+    box.appendChild(infoRow(T("set.auto.maxRuns"), max > 0 ? String(max) : T("set.auto.unlimited")));
+    if (!loop) box.appendChild(infoRow(T("set.auto.squad"), squadLabel(job.squad)));
+    if (job.session_id) box.appendChild(infoRow(T(loop ? "set.auto.boundSession" : "set.auto.targetSession"), chatLink(job.session_id)));
+    else if (!loop) box.appendChild(infoRow(T("set.auto.targetSession"), T("set.auto.freshSession")));
+    box.appendChild(OS.ui.toggleField({
+      label: T("set.auto.enabled"),
+      hint: T("set.auto.enabledHint"),
+      checked: !!job.enabled,
+      onChange: (on) => setJobEnabled(it, on),
+    }));
+    return box;
+  }
+
+  async function deleteRun(it, job, run) {
+    const ok = await uiConfirm({
+      title: T("set.auto.deleteRunTitle"),
+      message: T(M.runDeletesSession(job, run) ? "set.auto.deleteRunMsgSession" : "set.auto.deleteRunMsg"),
+      confirmText: T("set.auto.delete"),
+      cancelText: T("common.cancel"),
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await send("/api/schedules/" + enc(rawId(it)) + "/history/" + enc(run.id), { method: "DELETE" });
+      OS.ui.toast(T("set.auto.runDeleted"));
+    } catch (e) { failed(e); }
+    await refresh();
+  }
+
+  async function clearRuns(it, job) {
+    const sessions = M.runsNewestFirst(job).some((r) => M.runDeletesSession(job, r));
+    const ok = await uiConfirm({
+      title: T("set.auto.clearRunsTitle"),
+      message: T(sessions ? "set.auto.clearRunsMsgSessions" : "set.auto.clearRunsMsg"),
+      confirmText: T("set.auto.clearRuns"),
+      cancelText: T("common.cancel"),
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await send("/api/schedules/" + enc(rawId(it)) + "/history", { method: "DELETE" });
+      OS.ui.toast(T("set.auto.runsCleared", { name: it.name }));
+    } catch (e) { failed(e); }
+    await refresh();
+  }
+
+  function runsBlock(it, job) {
+    const box = el("div", "sx-auto-runs");
+    const runs = M.runsNewestFirst(job);
+    if (!runs.length) {
+      box.appendChild(el("p", "settings-hint", T("set.auto.noRuns")));
+      return box;
+    }
+    const head = el("div", "sx-auto-runs-head");
+    head.appendChild(el("span", "sx-meta", typeof trN === "function" ? trN("set.auto.runsRecorded", runs.length) : String(runs.length)));
+    const clear = el("button", "sx-action", T("set.auto.clearRuns"));
+    clear.type = "button";
+    clear.addEventListener("click", () => clearRuns(it, job));
+    head.appendChild(clear);
+    box.appendChild(head);
+    const list = el("div", "sx-auto-run-list");
+    for (const r of runs) {
+      const row = el("div", "sx-auto-run");
+      const failedRun = r.status === "error";
+      const dot = el("span", "sx-auto-run-dot" + (failedRun ? " is-error" : r.status === "ok" ? " is-ok" : ""));
+      dot.setAttribute("data-tip", T(failedRun ? "set.auto.runFailed" : r.status === "ok" ? "set.auto.runOk" : "set.auto.runUnknown"));
+      dot.setAttribute("aria-label", dot.getAttribute("data-tip"));
+      dot.setAttribute("role", "img");
+      row.appendChild(dot);
+      row.appendChild(timeEl(r.at, "sx-auto-run-when"));
+      row.appendChild(el("span", "sx-auto-run-note", r.note || ""));
+      if (r.session_id) {
+        const open = el("button", "sx-auto-link", T("set.auto.openRun"));
+        open.type = "button";
+        open.addEventListener("click", () => openChat(r.session_id));
+        row.appendChild(open);
+      }
+      if (r.id) {
+        const del = el("button", "sx-auto-run-del", "×");
+        del.type = "button";
+        del.setAttribute("data-tip", T("set.auto.deleteRun"));
+        del.setAttribute("aria-label", T("set.auto.deleteRun"));
+        del.addEventListener("click", () => deleteRun(it, job, r));
+        row.appendChild(del);
+      }
+      list.appendChild(row);
+    }
+    box.appendChild(list);
+    return box;
+  }
+
+  function paintJobPage(host, it, job) {
+    OS.ui.detailPage(host, {
+      crumbs: crumbs([{ label: it.name }]),
+      title: it.name,
+      badges: jobBadges(it, job),
+      menu: jobMenu(it, job, { page: true }),
+      blocks: [
+        { el: definitionBlock(it, job) },
+        { title: T("set.auto.about"), el: aboutBlock(it, job) },
+        { title: T("set.auto.runs"), el: runsBlock(it, job) },
+      ],
+    });
+  }
+
+  // ---- new schedule ----
+  function squadOptions() {
+    const out = [{ value: "", label: T("set.auto.defaultSquad") }];
+    for (const s of src.squads) {
+      if (!s || !s.name || s.hidden) continue;
+      out.push({ value: s.name, label: s.name });
+    }
+    return out;
+  }
+
+  function newScheduleBlock() {
+    const blk = keyed("new", OS.ui.editBlock({
+      fields: [
+        { key: "spec", label: T("set.auto.when"), hint: T("set.auto.whenHint") },
+        { key: "prompt", label: T("set.auto.prompt"), kind: "textarea", rows: 6 },
+        { key: "squad", label: T("set.auto.squad"), kind: "select", options: squadOptions(), value: "" },
+        { key: "max_runs", label: T("set.auto.maxRuns"), hint: T("set.auto.maxRunsHint"), inputClass: "sx-auto-maxruns" },
+      ],
+      onSave: async (v) => {
+        const spec = String(v.spec || "").trim();
+        const prompt = String(v.prompt || "").trim();
+        if (!spec || !prompt) return { ok: false, reason: "invalid", message: T("set.auto.needBoth") };
+        const body = { kind: "schedule", spec, prompt };
+        if (v.squad) body.squad = v.squad;
+        const mr = String(v.max_runs || "").trim();
+        if (mr) {
+          if (!/^\d+$/.test(mr)) return { ok: false, reason: "invalid", message: T("set.auto.badMaxRuns") };
+          if (Number(mr) > 0) body.max_runs = Number(mr);
+        }
+        let r;
+        try {
+          r = await apiFetch("/api/schedules", { method: "POST", body: JSON.stringify(body) });
+        } catch (e) {
+          return { ok: false, reason: "invalid", message: (e && e.message) || String(e) };
+        }
+        if (!r.ok) return { ok: false, reason: "invalid", message: (await readError(r)).message };
+        let job = null;
+        try { job = await r.json(); } catch (_) { /* no body */ }
+        OS.ui.toast(T("set.auto.created", { name: prompt.split("\n")[0].slice(0, 80) }));
+        // After the block is marked saved, so leaving does not ask.
+        setTimeout(() => go(job && job.id
+          ? { section: "automations", item: "schedule:" + job.id }
+          : { section: "automations" }), 0);
+        return { ok: true };
+      },
+    }));
+    const mr = blk.querySelector(".sx-auto-maxruns");
+    if (mr) { mr.type = "number"; mr.min = "0"; mr.step = "1"; mr.inputMode = "numeric"; }
+    return blk;
+  }
+
+  function paintNewSchedule(host) {
+    const title = T("set.auto.newScheduleTitle");
+    OS.ui.detailPage(host, {
+      crumbs: crumbs([{ label: title }]),
+      title,
+      description: T("set.auto.newScheduleHint"),
+      blocks: [{ el: newScheduleBlock() }],
+    });
+  }
+
   function paintItem(host, route) {
     const item = String(route.item || "");
-    if (item === "new:schedule" || item === "new:event") {
-      const title = T(item === "new:schedule" ? "set.auto.newScheduleTitle" : "set.auto.newEventTitle");
+    if (item === "new:schedule") return paintNewSchedule(host);
+    if (item === "new:event") {
+      const title = T("set.auto.newEventTitle");
       OS.ui.detailPage(host, { crumbs: crumbs([{ label: title }]), title });
-      return;
+      return undefined;
     }
     const kind = item.slice(0, item.indexOf(":"));
     const list = kind === "event" ? eventList() : kind === "loop" ? loopList() : scheduleList();
     const it = list.find((x) => x.id === item);
     if (!it) return notFoundPage(host);
-    const isEvent = kind === "event";
-    const raw = isEvent ? subOf(it) : jobOf(it);
+    if (kind !== "event") return paintJobPage(host, it, jobOf(it) || {});
+    const raw = subOf(it);
     OS.ui.detailPage(host, {
       crumbs: crumbs([{ label: it.name }]),
       title: it.name,
-      badges: isEvent ? subBadges(it, raw) : jobBadges(it, raw),
-      menu: isEvent ? subMenu(it, raw, { page: true }) : jobMenu(it, raw, { page: true }),
+      badges: subBadges(it, raw),
+      menu: subMenu(it, raw, { page: true }),
       description: it.meta,
     });
+    return undefined;
   }
 
   async function renderItem(host, route) {

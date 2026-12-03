@@ -359,3 +359,28 @@ textarea.sx-input.sx-skill-md-input {
    the chat-commands hint under it. */
 .sx-conn-note.is-error { color: var(--danger-fg); overflow-wrap: anywhere; }
 .sx-auto-hint { margin: 14px 0 0; font-size: 12px; color: var(--text-muted); overflow-wrap: anywhere; }
+
+/* Schedule / loop page: about lines, the runs list (newest first, capped and
+   scrollable), the chat links. */
+.sx-auto-about { display: flex; flex-direction: column; gap: 8px; }
+.sx-auto-info { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 13px; }
+.sx-auto-info-label { flex: 0 0 auto; min-width: 110px; color: var(--text-muted); }
+.sx-auto-info-value { flex: 1 1 200px; min-width: 0; color: var(--text); overflow-wrap: anywhere; }
+.sx-auto-link {
+  background: none; border: 0; padding: 0; font: inherit; font-size: 13px;
+  color: var(--accent); cursor: pointer; text-decoration: underline; overflow-wrap: anywhere; text-align: left;
+}
+.sx-auto-link:hover { color: var(--text-strong); }
+.sx-auto-runs-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+.sx-auto-run-list { display: flex; flex-direction: column; max-height: 360px; overflow-y: auto; border-top: 1px solid var(--border); }
+.sx-auto-run { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+.sx-auto-run-dot { flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; background: var(--text-muted); }
+.sx-auto-run-dot.is-ok { background: var(--accent); }
+.sx-auto-run-dot.is-error { background: var(--danger-fg); }
+.sx-auto-run-when { flex: 0 0 auto; color: var(--text); }
+.sx-auto-run-note { flex: 1 1 120px; min-width: 0; color: var(--text-muted); overflow-wrap: anywhere; }
+.sx-auto-run-del {
+  flex: 0 0 auto; margin-left: auto; width: 24px; height: 24px; border: 0; border-radius: var(--radius-sm);
+  background: none; color: var(--text-muted); font-size: 16px; line-height: 1; cursor: pointer;
+}
+.sx-auto-run-del:hover { color: var(--danger-fg); background: var(--hover-bg, transparent); }
