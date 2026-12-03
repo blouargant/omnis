@@ -82,6 +82,28 @@ func ReadInstalled(registryDir, skillName string) ([]byte, error) {
 // returned SkillInfo is annotated with Installed=true when a directory of
 // the same name already exists under registryDir.
 func BrowseSkills(ref RepoRef, token, registryDir string) ([]SkillInfo, error) {
+	var dirs []string
+	if registryDir != "" {
+		dirs = []string{registryDir}
+	}
+	return BrowseSkillsIn(ref, token, dirs)
+}
+
+// BrowseSkillsIn is BrowseSkills checking Installed against several skill
+// directories (e.g. the whole skill search chain): a skill is installed when
+// <dir>/<name>/SKILL.md exists in any of them.
+func BrowseSkillsIn(ref RepoRef, token string, installedDirs []string) ([]SkillInfo, error) {
+	installed := func(name string) bool {
+		for _, d := range installedDirs {
+			if d == "" {
+				continue
+			}
+			if _, err := os.Stat(filepath.Join(d, name, "SKILL.md")); err == nil {
+				return true
+			}
+		}
+		return false
+	}
 	entries, err := ref.TreeEntries(token)
 	if err != nil {
 		return nil, err
@@ -115,10 +137,8 @@ func BrowseSkills(ref RepoRef, token, registryDir string) ([]SkillInfo, error) {
 			Group:   group,
 		}
 
-		if registryDir != "" {
-			if _, err := os.Stat(filepath.Join(registryDir, leafDir, "SKILL.md")); err == nil {
-				sk.Installed = true
-			}
+		if installed(leafDir) {
+			sk.Installed = true
 		}
 
 		rawBody, status, err := ref.RawFile(e.Path, token)
@@ -126,10 +146,8 @@ func BrowseSkills(ref RepoRef, token, registryDir string) ([]SkillInfo, error) {
 			fm, _ := ParseFrontmatter(rawBody)
 			if fm.Name != "" {
 				sk.Name = fm.Name
-				if registryDir != "" {
-					if _, err := os.Stat(filepath.Join(registryDir, fm.Name, "SKILL.md")); err == nil {
-						sk.Installed = true
-					}
+				if installed(fm.Name) {
+					sk.Installed = true
 				}
 			}
 			sk.Description = fm.Description
