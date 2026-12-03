@@ -2,10 +2,11 @@
 // Code plugins in one list (Agents / Squads / Plugins tabs), the section
 // actions (add, import, fleet settings, edit as JSON), the agent page
 // (agent:<name>) and the JSON pages (json:agent, json:agent:<name>). The squad,
-// plugin and fleet pages are still placeholders (renderPlaceholder).
+// plugin and fleet pages live in settings/agents-pages.js (handed the shared
+// helpers by pagesKit below).
 // Writes go through the section store (OS.store.default): menus and dialogs
 // with save(), the enable switch with change().
-// Loaded after settings/shell.js and settings/agents-model.js, before settings.js.
+// Loaded after settings/shell.js, agents-model.js and agents-pages.js, before settings.js.
 (function () {
   "use strict";
 
@@ -545,6 +546,7 @@
     current = cur;
     jsonPage = null;
     detail = null;
+    leavePages();
     filterText = ""; // a new visit starts unfiltered
     subscribe();
     host.innerHTML = "";
@@ -558,16 +560,23 @@
   // ---- detail pages ----
   const crumbs = (extra) => [{ label: T("settings.nav.agents"), onClick: () => go({ section: "agents" }) }].concat(extra);
 
-  // A placeholder: the squad, plugin and fleet pages replace it.
-  function renderPlaceholder(host, route) {
-    const name = String(route.item || "");
-    OS.ui.detailPage(host, {
-      crumbs: crumbs([{ label: name }]),
-      title: name,
-      description: T("set.agents.comingSoon"),
-      blocks: [],
-    });
+  // What agents-pages.js needs from this file (built once, on first use).
+  let pagesReady = false;
+  function pagesKit() {
+    if (!pagesReady && OS.agentsPages) {
+      pagesReady = true;
+      OS.agentsPages.init({
+        OS, M, el, go, crumbs, chipsField, withSelected, changedValues, invalid, gone, keyed, lockBlock,
+        paintKeeping, nameError, afterWrite, togglePlugin, deleteSquad, squadBadges, fetchAll,
+        handle, docOf, asArr, agentOf, squadOf, routerName, editableSquad, src, str,
+        icons: ICONS,
+        enter: () => { current = null; jsonPage = null; detail = null; return ++renderSeq; },
+        seq: () => renderSeq,
+      });
+    }
+    return OS.agentsPages;
   }
+  function leavePages() { if (OS.agentsPages) OS.agentsPages.leave(); }
 
   // ---- the agent page: shared bits ----
   const str = (v) => (v == null ? "" : String(v));
@@ -697,6 +706,7 @@
   // that saved has taken its new values (a turn later), the page is repainted,
   // or left for the list when its agent is gone.
   function detailChanged() {
+    if (OS.agentsPages) OS.agentsPages.changed();
     if (!onDetail() || detail.loading) return;
     const d = detail;
     setTimeout(() => {
@@ -716,14 +726,15 @@
 
   // paintAgentKeeping rebuilds the page from the doc, keeping the edit blocks
   // with unsaved edits and the scroll position.
-  function paintAgentKeeping(host, name) {
+  function paintAgentKeeping(host, name) { paintKeeping(host, () => paintAgent(host, name)); }
+  function paintKeeping(host, paintFn) {
     const keep = {};
     for (const b of host.querySelectorAll(".sx-edit-block[data-block-key]")) {
       if (isDirtyBlock(b)) keep[b.dataset.blockKey] = b;
     }
     const scroller = host.closest(".settings-page-body");
     const top = scroller ? scroller.scrollTop : 0;
-    paintAgent(host, name);
+    paintFn();
     for (const b of host.querySelectorAll(".sx-edit-block[data-block-key]")) {
       const old = keep[b.dataset.blockKey];
       if (old && old !== b) b.replaceWith(old);
@@ -734,6 +745,7 @@
   async function renderAgent(host, route, name) {
     current = null;
     jsonPage = null;
+    leavePages();
     const seq = ++renderSeq;
     const d = { host, route, name, loading: true };
     detail = d;
@@ -1073,7 +1085,7 @@
       row.setAttribute("data-tip",
         T("set.agent.lessons.counters", { seen: l.seen, hinted: l.hinted, recovered: l.recovered, repeated: l.repeated }) +
         "\n" + fmt(l.created) + " → " + fmt(l.last_seen));
-      const del = el("button", "btn-small btn-danger", T("set.agent.lessons.delete"));
+      const del = el("button", "sx-action", T("set.agent.lessons.delete"));
       del.type = "button";
       del.addEventListener("click", async () => {
         let ok = false;
@@ -1255,6 +1267,7 @@
   async function renderJson(host, name) {
     current = null;
     detail = null;
+    leavePages();
     const seq = ++renderSeq;
     jsonPage = null;
     subscribe();
@@ -1276,11 +1289,15 @@
     if (item === "json:agent") return renderJson(host, null);
     if (item.startsWith("json:agent:")) return renderJson(host, item.slice("json:agent:".length));
     if (item.startsWith("agent:")) return renderAgent(host, route, item.slice("agent:".length));
+    const pg = pagesKit();
+    if (pg && item === "fleet") return pg.render(host, route, "fleet", "");
+    if (pg && item.startsWith("squad:")) return pg.render(host, route, "squad", item.slice("squad:".length));
+    if (pg && item.startsWith("plugin:")) return pg.render(host, route, "plugin", item.slice("plugin:".length));
     current = null;
     jsonPage = null;
     detail = null;
     ++renderSeq;
-    return renderPlaceholder(host, route);
+    return go({ section: "agents" });
   }
 
   function render(host, route) {

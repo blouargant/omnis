@@ -304,3 +304,10 @@ textarea.sx-input.sx-instr-input { font-family: var(--font-mono, ui-monospace, m
 .sx-lesson { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
 .sx-lesson-tool { font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; color: var(--text-muted); }
 .sx-lesson-text { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; color: var(--text); }
+.sx-secret-row { display: flex; align-items: center; gap: 6px; }
+.sx-secret-row .sx-input { flex: 1 1 auto; min-width: 0; }
+.sx-secret-eye { display: inline-flex; align-items: center; padding: 6px 8px; }
+.sx-test-status { min-height: 1em; margin-top: 4px; font-size: 12px; color: var(--text-muted); overflow-wrap: anywhere; }
+.sx-test-status.is-ok { color: var(--success-fg, var(--accent)); }
+.sx-test-status.is-fail { color: var(--danger-fg); }
+.sx-rows-list .sx-row { border-bottom: 1px solid var(--border); }

@@ -86,7 +86,16 @@
     if (values && values.enabled === true) out.enabled = true;
     return out;
   };
-  const applySquadEdit = (squad, values) => applyEdit(squad, values);
+  // Same rule for a squad's members: emptying a shipped list keeps an explicit [].
+  const applySquadEdit = (squad, values) => {
+    const out = applyEdit(squad, values);
+    if (values && "members" in values) {
+      const v = values.members;
+      const had = isObj(squad) && Array.isArray(squad.members) && squad.members.length > 0;
+      if (had && (v === undefined || v === null || (Array.isArray(v) && v.length === 0))) out.members = [];
+    }
+    return out;
+  };
 
   function checkName(doc, list, from, to, what) {
     if (!NAME_RE.test(String(to))) throw new Error("invalid " + what + " name: " + to);

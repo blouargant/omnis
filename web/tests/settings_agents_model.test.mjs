@@ -44,6 +44,18 @@ test("applySquadEdit keeps hidden", () => {
   assert.deepEqual(r, { name: "s", leader: "l", hidden: true, description: "d" });
 });
 
+test("applySquadEdit keeps [] when a shipped members list is emptied", () => {
+  assert.deepEqual(M.applySquadEdit({ name: "s", leader: "l", members: ["a", "b"] }, { members: [] }),
+    { name: "s", leader: "l", members: [] });
+  assert.deepEqual(M.applySquadEdit({ name: "s", leader: "l", members: ["a"] }, { members: undefined }),
+    { name: "s", leader: "l", members: [] });
+  assert.deepEqual(M.applySquadEdit({ name: "s", leader: "l" }, { members: [] }), { name: "s", leader: "l" });
+  assert.deepEqual(M.applySquadEdit({ name: "s", leader: "l", members: [] }, { members: [] }), { name: "s", leader: "l" });
+  assert.deepEqual(M.applySquadEdit({ name: "s", leader: "l", hidden: true, members: ["a"] }, { description: "x" }),
+    { name: "s", leader: "l", hidden: true, members: ["a"], description: "x" });
+  assert.deepEqual(M.applySquadEdit({ name: "s", leader: "l", hidden: true }, { hidden: undefined }), { name: "s", leader: "l" });
+});
+
 test("renameAgent rewrites references and does not mutate", () => {
   const d = doc();
   const before = JSON.stringify(d);
