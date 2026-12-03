@@ -76,9 +76,9 @@ test("installBody", () => {
 });
 
 test("installResult", () => {
-  const w = M.installResult("agents", { name: "a", enabled: false, enable_error: "boom" });
-  assert.equal(w.warnings.length, 1);
-  assert.match(w.warnings[0], /boom/);
+  const w = M.installResult("agents", { name: "a", enabled: false, enable_error: "boom" },
+    { t: (k, v) => k + ":" + v.error });
+  assert.deepEqual(w.warnings, ["set.reg.enableFailed:boom"]);
   assert.equal(w.message, "set.reg.installedWarn");
   const p = M.installResult("squads", { name: "s", added: false });
   assert.equal(p.message, "set.reg.alreadyPresent");

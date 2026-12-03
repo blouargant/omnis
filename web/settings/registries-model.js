@@ -108,10 +108,11 @@
     return kindOf(kind).id === "agents" ? { enable: !!(opts && opts.enable) } : undefined;
   }
 
-  function installResult(kind, res) {
+  function installResult(kind, res, opts) {
+    const t = (opts && opts.t) || ((k) => k);
     const r = res || {};
     const warnings = arr(r.warnings).map(String);
-    if (r.enable_error) warnings.push("installed but not enabled: " + r.enable_error);
+    if (r.enable_error) warnings.push(t("set.reg.enableFailed", { error: r.enable_error }));
     const added = r.added !== false;
     return {
       name: r.name || "", added, warnings, deps: arr(r.installed_deps),
