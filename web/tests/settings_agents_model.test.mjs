@@ -32,11 +32,30 @@ test("applyAgentEdit deletes empties, keeps unknown keys", () => {
   assert.deepEqual(
     M.applyAgentEdit({ name: "a", subagents: ["w"], turn_reminder: "r", x: 1 }, { description: "d" }),
     { name: "a", subagents: ["w"], turn_reminder: "r", x: 1, description: "d" });
-  assert.deepEqual(M.applyAgentEdit({ name: "a", lessons: false }, { lessons: true }), { name: "a" });
-  assert.deepEqual(M.applyAgentEdit({ name: "a", max_instances: 3 }, { max_instances: 1 }), { name: "a" });
-  assert.deepEqual(M.applyAgentEdit({ name: "a", max_tool_calls: 5 }, { max_tool_calls: 0 }), { name: "a" });
+  assert.equal(M.applyAgentEdit({ name: "a" }, { enabled: true }).enabled, true);
   assert.equal(M.applyAgentEdit({ name: "a" }, { enabled: true }).enabled, true);
   assert.equal(M.applyAgentEdit({ name: "a" }, { enabled: false }).enabled, false);
+});
+
+test("applyAgentEdit sends a default explicitly when the agent had another value", () => {
+  // Shapes of the shipped web_agent and research_critic / reviewer.
+  const web = { name: "web_agent", max_instances: 10, max_tool_calls_per_call: 20, tools: ["web"] };
+  assert.deepEqual(M.applyAgentEdit(web, { max_instances: 1 }), { ...web, max_instances: 1 });
+  const critic = { name: "research_critic", max_tool_calls: 40, max_tool_calls_per_call: 20, subagents: ["web_fetcher"] };
+  assert.deepEqual(M.applyAgentEdit(critic, { max_tool_calls: 0, max_tool_calls_per_call: 0 }),
+    { ...critic, max_tool_calls: 0, max_tool_calls_per_call: 0 });
+  assert.deepEqual(M.applyAgentEdit({ name: "reviewer", read_only: true }, { read_only: false }), { name: "reviewer", read_only: false });
+  assert.deepEqual(M.applyAgentEdit({ name: "reviewer", read_only: true }, { read_only: undefined }), { name: "reviewer", read_only: false });
+  assert.deepEqual(M.applyAgentEdit({ name: "a", lessons: false }, { lessons: true }), { name: "a", lessons: true });
+  assert.deepEqual(M.applyAgentEdit({ name: "a", resumable_sessions: false }, { resumable_sessions: true }), { name: "a", resumable_sessions: true });
+});
+
+test("applyAgentEdit: a default on an agent without the key stays absent", () => {
+  assert.deepEqual(M.applyAgentEdit({ name: "a" }, { max_instances: 1 }), { name: "a" });
+  assert.deepEqual(M.applyAgentEdit({ name: "a" }, { max_tool_calls: 0, max_tool_calls_per_call: 0 }), { name: "a" });
+  assert.deepEqual(M.applyAgentEdit({ name: "a" }, { read_only: false, lessons: true, resumable_sessions: true }), { name: "a" });
+  assert.deepEqual(M.applyAgentEdit({ name: "a", max_instances: 1 }, { max_instances: 1 }), { name: "a" });
+  assert.deepEqual(M.applyAgentEdit({ name: "a", max_instances: 3 }, { max_instances: 5 }), { name: "a", max_instances: 5 });
 });
 
 test("applySquadEdit keeps hidden", () => {
@@ -53,7 +72,8 @@ test("applySquadEdit keeps [] when a shipped members list is emptied", () => {
   assert.deepEqual(M.applySquadEdit({ name: "s", leader: "l", members: [] }, { members: [] }), { name: "s", leader: "l" });
   assert.deepEqual(M.applySquadEdit({ name: "s", leader: "l", hidden: true, members: ["a"] }, { description: "x" }),
     { name: "s", leader: "l", hidden: true, members: ["a"], description: "x" });
-  assert.deepEqual(M.applySquadEdit({ name: "s", leader: "l", hidden: true }, { hidden: undefined }), { name: "s", leader: "l" });
+  assert.deepEqual(M.applySquadEdit({ name: "s", leader: "l", hidden: true }, { hidden: undefined }), { name: "s", leader: "l", hidden: false });
+  assert.deepEqual(M.applySquadEdit({ name: "s", leader: "l" }, { hidden: undefined }), { name: "s", leader: "l" });
 });
 
 test("renameAgent rewrites references and does not mutate", () => {
@@ -142,12 +162,39 @@ test("removeAgent drops a leaderless squad left empty, keeps a led squad's other
   assert.deepEqual(out.squads, [{ name: "led", leader: "l", members: ["b"] }]);
 });
 
-test("removeAgent removes subagents refs and an emptied subagents key", () => {
+test("removeAgent removes subagents refs; an emptied list stays an explicit []", () => {
   const out = M.removeAgent({
-    agents: [{ name: "a" }, { name: "x", subagents: ["a"] }, { name: "y", subagents: ["a", "z"] }],
+    agents: [{ name: "a" }, { name: "x", subagents: ["a"] }, { name: "y", subagents: ["a", "z"] }, { name: "q" }],
   }, "a");
-  assert.ok(!("subagents" in out.agents[0]));
+  assert.deepEqual(out.agents[0].subagents, []);
   assert.deepEqual(out.agents[1].subagents, ["z"]);
+  assert.ok(!("subagents" in out.agents[2]));
+});
+
+test("removeAgent keeps [] for a led squad whose only member it was", () => {
+  const out = M.removeAgent({ agents: [{ name: "a" }, { name: "l" }], squads: [{ name: "s", leader: "l", members: ["a"] }] }, "a");
+  assert.deepEqual(out.squads, [{ name: "s", leader: "l", members: [] }]);
+});
+
+test("dropSubagentEdges / subagentReferrers", () => {
+  const d = { agents: [{ name: "v" }, { name: "e", subagents: ["v"] }, { name: "c", subagents: ["v", "x"] }] };
+  assert.deepEqual(M.subagentReferrers(d, "v"), ["e", "c"]);
+  const out = M.dropSubagentEdges(d, "v");
+  assert.deepEqual(out.agents, [{ name: "v" }, { name: "e", subagents: [] }, { name: "c", subagents: ["x"] }]);
+  assert.deepEqual(d.agents[1].subagents, ["v"]);
+});
+
+test("names: case-insensitive uniqueness, spaces in squad names only", () => {
+  assert.throws(() => M.renameSquad(doc(), "s1", "S2"), /already exists/);
+  assert.throws(() => M.renameAgent(doc(), "w", "A"), /already exists/);
+  assert.equal(M.renameSquad(doc(), "s1", "S1").squads[0].name, "S1");
+  assert.equal(M.renameAgent(doc(), "w", "W").agents[1].name, "W");
+  assert.equal(M.renameSquad(doc(), "s1", "Skill Editor").squads[0].name, "Skill Editor");
+  assert.throws(() => M.renameSquad(doc(), "s1", " lead"));
+  assert.throws(() => M.renameSquad(doc(), "s1", "trail "));
+  assert.throws(() => M.renameAgent(doc(), "w", "my agent"));
+  assert.ok(M.validName("squad", "Session Search"));
+  assert.ok(!M.validName("agent", "Session Search"));
 });
 
 test("new*, search entries", () => {

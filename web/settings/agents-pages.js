@@ -107,7 +107,7 @@
     const renamed = typed !== name;
     const newName = typed;
     if (renamed) {
-      const e = K.nameError(newName, K.asArr(K.docOf().squads).filter((x) => x && x.name !== name));
+      const e = K.nameError(newName, K.asArr(K.docOf().squads).filter((x) => x && x.name !== name), "squad");
       if (e) return K.invalid(e);
     }
     const ch = K.changedValues(init, v);

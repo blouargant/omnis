@@ -63,43 +63,49 @@
     if (isObj(v)) return Object.keys(v).length === 0;
     return false;
   }
-  const DEFAULTS = { lessons: true, resumable_sessions: true, max_instances: 1, max_tool_calls: 0, max_tool_calls_per_call: 0 };
-  function applyEdit(entry, values) {
-    const out = clone(isObj(entry) ? entry : {});
+  // A field's default: sending it is the same as not setting it.
+  const AGENT_DEFAULTS = { lessons: true, resumable_sessions: true, max_instances: 1, max_tool_calls: 0, max_tool_calls_per_call: 0, read_only: false };
+  const SQUAD_DEFAULTS = { hidden: false };
+  // applyEdit: set the edited keys. A value that is empty or the default is
+  // left out — unless the entry HAD a value for that key (a list with items, a
+  // non-default number or boolean): then the default is sent explicitly ([],
+  // 1, 0, false…). Deleting the key would let a lower config layer's value come
+  // back (the delta writer sees no override), so the edit would be lost. An
+  // entry without the key stays without it.
+  function applyEdit(entry, values, defaults) {
+    const prev = isObj(entry) ? entry : {};
+    const out = clone(prev);
     for (const k of Object.keys(values || {})) {
       const v = values[k];
-      if (isEmptyValue(v) || (k in DEFAULTS && v === DEFAULTS[k])) delete out[k];
-      else out[k] = clone(v);
+      const hasDef = Object.prototype.hasOwnProperty.call(defaults, k);
+      const isDefault = isEmptyValue(v) || (hasDef && v === defaults[k]);
+      if (!isDefault) { out[k] = clone(v); continue; }
+      const had = prev[k];
+      const hadValue = !isEmptyValue(had) && !(hasDef && had === defaults[k]);
+      if (hadValue && hasDef) out[k] = defaults[k];
+      else if (hadValue && (Array.isArray(had) || Array.isArray(v))) out[k] = [];
+      else delete out[k];
     }
     return out;
   }
-  // An agent that HAS a non-empty list and gets it emptied keeps an explicit
-  // []: deleting the key would let a lower config layer's list come back
-  // (the delta writer sees no override). An agent with no list stays without.
   const applyAgentEdit = (agent, values) => {
-    const out = applyEdit(agent, values);
-    for (const k of Object.keys(values || {})) {
-      const v = values[k];
-      const had = isObj(agent) && Array.isArray(agent[k]) && agent[k].length > 0;
-      if (had && (v === undefined || v === null || (Array.isArray(v) && v.length === 0))) out[k] = [];
-    }
+    const out = applyEdit(agent, values, AGENT_DEFAULTS);
     if (values && values.enabled === true) out.enabled = true;
     return out;
   };
-  // Same rule for a squad's members: emptying a shipped list keeps an explicit [].
-  const applySquadEdit = (squad, values) => {
-    const out = applyEdit(squad, values);
-    if (values && "members" in values) {
-      const v = values.members;
-      const had = isObj(squad) && Array.isArray(squad.members) && squad.members.length > 0;
-      if (had && (v === undefined || v === null || (Array.isArray(v) && v.length === 0))) out.members = [];
-    }
-    return out;
-  };
+  const applySquadEdit = (squad, values) => applyEdit(squad, values, SQUAD_DEFAULTS);
+
+  // Names are compared without case: the resolver lower-cases squad names and
+  // two agents differing only in case collide on a case-insensitive disk.
+  const sameName = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
+  // Agent names are path segments; squad names may hold inner spaces (shipped
+  // "Skill Editor", "Session Search").
+  const SQUAD_NAME_RE = /^[a-z0-9](?:[a-z0-9_ -]{0,62}[a-z0-9_-])?$/i;
+  const validName = (what, name) => (what === "squad" ? SQUAD_NAME_RE : NAME_RE).test(String(name));
 
   function checkName(doc, list, from, to, what) {
-    if (!NAME_RE.test(String(to))) throw new Error("invalid " + what + " name: " + to);
-    if (arr(doc[list]).some((e) => e && e.name === to)) throw new Error(what + " already exists: " + to);
+    if (!validName(what, to)) throw new Error("invalid " + what + " name: " + to);
+    if (arr(doc[list]).some((e) => e && e.name !== from && sameName(e.name, to))) throw new Error(what + " already exists: " + to);
     if (!arr(doc[list]).some((e) => e && e.name === from)) throw new Error("unknown " + what + ": " + from);
   }
   const swap = (l, from, to) => arr(l).map((n) => (n === from ? to : n));
@@ -171,17 +177,25 @@
       out.squads = out.squads
         .filter((s) => !(s && s.leader === name))
         .map((s) => (s && Array.isArray(s.members) && s.members.includes(name)
-          ? Object.assign({}, s, { members: s.members.filter((m) => m !== name) }) : s))
+          ? applySquadEdit(s, { members: s.members.filter((m) => m !== name) }) : s))
         .filter((s) => !(s && (!s.leader || s.leader === "none") && Array.isArray(s.members) && s.members.length === 0));
     }
-    for (const a of arr(out.agents)) {
-      if (a && Array.isArray(a.subagents) && a.subagents.includes(name)) {
-        a.subagents = a.subagents.filter((n) => n !== name);
-        if (!a.subagents.length) delete a.subagents;
-      }
-    }
+    return dropSubagentEdges(out, name);
+  }
+
+  // dropSubagentEdges: the doc without any agent listing name as a sub-agent.
+  // A list left empty stays an explicit [] (else the shipped edge comes back).
+  function dropSubagentEdges(doc, name) {
+    const out = clone(doc);
+    out.agents = arr(out.agents).map((a) => (a && Array.isArray(a.subagents) && a.subagents.includes(name)
+      ? applyAgentEdit(a, { subagents: a.subagents.filter((n) => n !== name) }) : a));
+    if (!Array.isArray(doc.agents)) delete out.agents;
     return out;
   }
+
+  // subagentReferrers: the agents that list name as a sub-agent.
+  const subagentReferrers = (doc, name) => arr(doc && doc.agents)
+    .filter((a) => a && a.name !== name && arr(a.subagents).includes(name)).map((a) => a.name);
 
   function agentsSearchEntries(items) {
     const label = { agent: "Agents", squad: "Squads", plugin: "Plugins" };
@@ -196,6 +210,7 @@
   const api = {
     agentItems, squadItems, pluginItems, applyAgentEdit, applySquadEdit,
     renameAgent, renameSquad, newAgent, newSquad, teamCandidates, referencers, removeAgent, agentsSearchEntries,
+    dropSubagentEdges, subagentReferrers, sameName, validName,
   };
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;

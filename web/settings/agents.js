@@ -79,6 +79,14 @@
   const squadOf = (name) => asArr(docOf().squads).find((s) => s && s.name === name);
   const routerName = () => String(docOf().router_squad || "omnis").toLowerCase();
   const isCustom = (it) => !it.builtin && !it.plugin && !src.builtin.includes(it.name);
+  // ownAgent: an agent the user created (no layer below the user's ships it).
+  // Only those can be deleted or renamed: a shipped agent comes back from the
+  // system layer, and other config (sub-agent edges, the Kubernetes guard's
+  // hook) names it.
+  const ownAgent = (it) => {
+    const a = agentOf(it.name);
+    return isCustom(it) && !!a && a.shipped !== true && a.source !== "system";
+  };
   const editableSquad = (s) => !!s && !!s.leader && s.leader !== "none";
 
   function warnings() { return handle().warnings(); }
@@ -143,11 +151,29 @@
     if (res && res.ok && name) go({ section: "agents", item: "agent:" + name });
   }
 
-  const setEnabled = (it, on) => handle().change((d) => {
-    const i = asArr(d.agents).findIndex((x) => x && x.name === it.name);
-    if (i < 0) throw new Error(T("set.agents.err.gone", { name: it.name }));
-    d.agents[i] = M.applyAgentEdit(d.agents[i], { enabled: on });
-  }).then(afterWrite);
+  // Disabling an agent that others list as a sub-agent would break the
+  // configuration (a sub-agent must be enabled): ask, then drop those edges in
+  // the same write. Cancelling leaves everything as it was (the toggle repaints).
+  function setEnabled(it, on) {
+    const refs = on ? [] : M.subagentReferrers(docOf(), it.name);
+    const opts = refs.length ? {
+      confirm: {
+        title: T("set.agents.disableTitle"),
+        message: T("set.agents.disableRefs", { name: it.name, refs: refs.join(", ") }),
+        confirmText: T("set.agents.disable"),
+        danger: true,
+      },
+    } : undefined;
+    return handle().change((d) => {
+      const i = asArr(d.agents).findIndex((x) => x && x.name === it.name);
+      if (i < 0) throw new Error(T("set.agents.err.gone", { name: it.name }));
+      d.agents[i] = M.applyAgentEdit(d.agents[i], { enabled: on });
+      if (refs.length) {
+        const next = M.dropSubagentEdges(d, it.name);
+        d.agents = next.agents;
+      }
+    }, opts).then(afterWrite);
+  }
 
   async function deleteAgent(it) {
     const refs = M.referencers(docOf(), it.name);
@@ -168,10 +194,10 @@
 
   async function toggleSquadHidden(it) {
     afterWrite(await handle().save((d) => {
-      const s = asArr(d.squads).find((x) => x && x.name === it.name);
-      if (!s) throw new Error(T("set.agents.err.gone", { name: it.name }));
-      if (s.hidden) delete s.hidden;
-      else s.hidden = true;
+      const i = asArr(d.squads).findIndex((x) => x && x.name === it.name);
+      if (i < 0) throw new Error(T("set.agents.err.gone", { name: it.name }));
+      // Showing a squad a lower layer hides sends hidden:false (else it comes back).
+      d.squads[i] = M.applySquadEdit(d.squads[i], { hidden: d.squads[i].hidden ? undefined : true });
     }));
   }
 
@@ -243,7 +269,7 @@
       if (custom) menu.push({ label: T("set.agents.duplicate"), onClick: () => duplicateAgent(it) });
       const on = !(a && a.enabled === false);
       menu.push({ label: T(on ? "set.agents.disable" : "set.agents.enable"), onClick: () => setEnabled(it, !on) });
-      if (custom) menu.push({ label: T("set.agents.delete"), danger: true, onClick: () => deleteAgent(it) });
+      if (ownAgent(it)) menu.push({ label: T("set.agents.delete"), danger: true, onClick: () => deleteAgent(it) });
     } else {
       const s = squadOf(it.name);
       menu.push({ label: T(s && s.hidden ? "set.agents.show" : "set.agents.hide"), onClick: () => toggleSquadHidden(it) });
@@ -373,11 +399,13 @@
     });
   }
 
-  const NAME_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
-  function nameError(name, list) {
+  // what: "agent" (a path segment: letters, digits, - and _) or "squad" (inner
+  // spaces allowed). Uniqueness ignores case; pass list without the item
+  // being renamed so a case change of its own name stays allowed.
+  function nameError(name, list, what) {
     if (!name) return T("set.agents.err.name");
-    if (!NAME_RE.test(name)) return T("set.agents.err.badName");
-    if (asArr(list).some((e) => e && String(e.name).toLowerCase() === name.toLowerCase())) return T("set.agents.err.nameTaken", { name });
+    if (!M.validName(what || "agent", name)) return T(what === "squad" ? "set.agents.err.badSquadName" : "set.agents.err.badName");
+    if (asArr(list).some((e) => e && M.sameName(e.name, name))) return T("set.agents.err.nameTaken", { name });
     return "";
   }
 
@@ -405,7 +433,7 @@
     if (bad) { OS.ui.toast(bad); return; }
     const res = afterWrite(await handle().save((d) => {
       d.agents = asArr(d.agents);
-      if (d.agents.some((a) => a && a.name === name)) throw new Error(T("set.agents.err.nameTaken", { name }));
+      if (d.agents.some((a) => a && M.sameName(a.name, name))) throw new Error(T("set.agents.err.nameTaken", { name }));
       d.agents.push(M.newAgent(name));
     }));
     if (res && res.ok) go({ section: "agents", item: "agent:" + name });
@@ -428,7 +456,7 @@
           options: enabled.map((a) => ({ value: a.name, label: a.name })), showIf: (x) => x.leader === "none" },
       ],
       validate: (x) => {
-        const e = nameError(x.name.trim(), asArr(handle().doc().squads));
+        const e = nameError(x.name.trim(), asArr(handle().doc().squads), "squad");
         if (e) return e;
         if (x.leader === "none" && !x.member) return T("set.agents.err.member");
         return "";
@@ -771,7 +799,7 @@
     const on = a.enabled !== false;
     menu.push({ label: T(on ? "set.agents.disable" : "set.agents.enable"), onClick: () => setEnabled(it, !on) });
     menu.push({ label: T("set.agents.editJson"), onClick: () => go({ section: "agents", item: "json:agent:" + it.name }) });
-    if (custom) menu.push({ label: T("set.agents.delete"), danger: true, onClick: () => deleteAgent(it) });
+    if (ownAgent(it)) menu.push({ label: T("set.agents.delete"), danger: true, onClick: () => deleteAgent(it) });
     return menu;
   }
 
@@ -780,7 +808,7 @@
     const enabled = OS.ui.toggleField({
       label: T("set.agents.enabled"),
       checked: a.enabled !== false,
-      onChange: (on) => changeAgent(name, { enabled: on }),
+      onChange: (on) => setEnabled({ name }, on),
     });
     // The default squad's leader always runs (as in the old editor).
     if (name === "leader") enabled.querySelector("input").disabled = true;
@@ -814,13 +842,13 @@
     return box;
   }
 
-  function instructionBlock(name, a, custom, ro) {
+  function instructionBlock(name, a, custom, ro, own) {
     const defaults = src.defaults[name] || {};
     const desc = str(a.description) || (ro ? str(defaults.description) : "");
     const instr = str(a.instruction) || (ro ? str(defaults.instruction) : "");
     const init = { description: desc, instruction: instr };
     const fields = [];
-    if (custom) { init.name = name; fields.push({ key: "name", label: T("set.agents.field.name"), value: name }); }
+    if (own) { init.name = name; fields.push({ key: "name", label: T("set.agents.field.name"), value: name }); }
     fields.push({
       key: "description", label: T("set.agent.publicDesc"), kind: "textarea", rows: 3, value: desc,
       placeholder: T("set.agent.descPlaceholder"),
@@ -830,7 +858,7 @@
       placeholder: T("set.agent.instrPlaceholder"), inputClass: "sx-instr-input" });
     const blk = keyed("instruction", OS.ui.editBlock({
       fields,
-      onSave: (v) => saveInstruction(name, custom, init, v),
+      onSave: (v) => saveInstruction(name, own, init, v),
     }));
     const tas = blk.querySelectorAll("textarea");
     const descTa = tas[0];
@@ -858,8 +886,8 @@
     return blk;
   }
 
-  async function saveInstruction(name, custom, init, v) {
-    const newName = custom ? str(v.name).trim() : name;
+  async function saveInstruction(name, own, init, v) {
+    const newName = own ? str(v.name).trim() : name;
     if (newName !== name) {
       const e = nameError(newName, asArr(docOf().agents).filter((x) => x && x.name !== name));
       if (e) return invalid(e);
@@ -1032,7 +1060,7 @@
       label: T("set.agents.readOnly"),
       hint: T("set.agents.readOnlyHint"),
       checked: a.read_only === true,
-      onChange: (on) => changeAgent(name, { read_only: on ? true : undefined }),
+      onChange: (on) => changeAgent(name, { read_only: on }),
     }));
     const init = {
       max_tool_calls: capOf(a.max_tool_calls),
@@ -1153,7 +1181,7 @@
     const ro = a.builtin === true || src.builtin.includes(name);
     const blocks = [
       { title: T("set.agents.block.general"), el: generalBlock(name, a) },
-      { title: T("set.agents.block.instruction"), el: instructionBlock(name, a, custom, ro) },
+      { title: T("set.agents.block.instruction"), el: instructionBlock(name, a, custom, ro, ownAgent(it)) },
       { title: T("set.agents.block.tools"), el: toolsBlock(name, a) },
       { title: T("set.hdr.team"), el: teamBlock(name, a) },
       { title: T("set.agents.block.skills"), el: skillsBlock(name, a) },

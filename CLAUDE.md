@@ -9226,6 +9226,28 @@ in later plans.
   - squad names stay as authored (the GET keeps shipped ones capitalised: `Coding`,
     `Skill Editor`); `system`/router checks and uniqueness are case-insensitive,
     and any different typed name (a case change included) is a rename.
+  - Delete and Rename are offered only on agents the user created
+    (`ownAgent`: not builtin/plugin, GET `shipped` false — a system-layer
+    registry has no `agent.json` for it — and `source !== "system"`); a shipped
+    agent comes back from the system layer and other config names it
+    (`k8s_validator`, the k8s hook). Duplicate stays.
+  - **Never let a lower layer's value come back**: `applyEdit` sends a default
+    explicitly (`[]`, `1`, `0`, `false`; squad `hidden:false`) when the entry
+    had another value, and leaves the key absent otherwise; `removeAgent` /
+    `dropSubagentEdges` keep an emptied `subagents`/`members` as `[]`. The GET
+    surfaces every key some layer's `agent.json` declares (non-null), default
+    value included (`declaredAgentKeys`), or the next save would drop the
+    override.
+  - Disabling an agent other agents list as a sub-agent asks, then drops those
+    edges in the same write.
+  - Names are unique without case; squad names may hold inner spaces.
+  - **PUT resolve check** (section `agent`): the write is staged (`configTxn`,
+    [server/config_txn.go](server/config_txn.go): every file snapshotted,
+    written unjournaled), the configuration re-resolved, and a result that no
+    longer resolves is rolled back and answered `422 {error}` — nothing written,
+    nothing journaled (`configedit.RecordChanges` journals a kept write as one
+    batch). Only enforced when the configuration resolved before the write (a
+    save may be the repair). The orphan sweep runs after the check.
   - **Known gap:** `/api/plugins` returns no skills/hooks counts, so the plugin
     page cannot show them.
 - **Not done yet (later plans)**: Skills & commands,
