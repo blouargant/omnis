@@ -5,7 +5,7 @@
 // Every write goes through the section store (OS.store.default) and asks
 // first (a confirm object); Undo does not ask. A rule the server refuses (422)
 // shows its message inline in the edit block.
-// Loaded after settings/shell.js and settings/permissions-model.js, before settings.js.
+// Loaded after settings/shell.js and settings/permissions-model.js.
 (function () {
   "use strict";
 

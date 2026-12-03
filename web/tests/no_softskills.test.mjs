@@ -21,7 +21,7 @@ function cssFiles(dir) {
 }
 
 test("no soft-skill, curator or /learn code in the web UI", () => {
-  for (const file of ["../app.js", "../settings.js", "../tool-summary.js"]) {
+  for (const file of ["../app.js", "../tool-summary.js"]) {
     const src = read(file);
     for (const needle of ["softskill", "/learn-now", '"/learn"', "/curate"]) {
       assert.equal(src.includes(needle), false, `${file} still contains ${needle}`);

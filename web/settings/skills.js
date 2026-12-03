@@ -5,7 +5,7 @@
 // Skills and commands do not use the section store: skills go through
 // /api/skills/registry, commands through window.UserCommands (web/app.js). The
 // agent doc is only read, for "Used by".
-// Loaded after settings/shell.js and settings/skills-model.js, before settings.js.
+// Loaded after settings/shell.js and settings/skills-model.js.
 (function () {
   "use strict";
 

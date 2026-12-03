@@ -6,7 +6,7 @@
 // a matcher that does not compile, a command with no command line) shows its
 // message inline in the edit block.
 // Loaded after settings/shell.js, settings/permissions-model.js and
-// settings/hooks-model.js, before settings.js.
+// settings/hooks-model.js.
 (function () {
   "use strict";
 

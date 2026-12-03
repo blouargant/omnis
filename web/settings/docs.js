@@ -5,7 +5,7 @@
 // No store: every visit is GET-only. The markdown files are first-party
 // assets, rendered with marked; a link to another document opens it in place,
 // any other link opens a new tab.
-// Loaded after settings/shell.js and settings/docs-model.js, before settings.js.
+// Loaded after settings/shell.js and settings/docs-model.js.
 (function () {
   "use strict";
 

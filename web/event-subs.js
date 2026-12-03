@@ -1,5 +1,5 @@
 // MCP event subscription helpers (Settings → Automation, /watch). Loaded before
-// app.js and settings.js (window globals) and by the node tests (module.exports).
+// app.js and the settings modules (window globals) and by the node tests (module.exports).
 
 // parseWatchCommand parses the argument of `/watch <server> <event>
 // [json-arguments]: <instructions>`. It returns {server, event, arguments,

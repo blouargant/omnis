@@ -1,12 +1,12 @@
 // i18n runtime — omnis Web UI string localisation.
 //
-// Loaded (deferred) BEFORE app.js / settings.js, so `tr()` exists by the time
+// Loaded (deferred) BEFORE app.js / the settings modules, so `tr()` exists by the time
 // those scripts render. The catalogue data lives in the synchronously-loaded
 // `web/i18n/locales.js` bundle (window.OMNIS_I18N = { en:{…}, fr:{…}, … }),
 // generated from web/i18n/<locale>.json by `make i18n`.
 //
 // These are classic (non-module) scripts, so everything assigned to `window`
-// here is visible to app.js / settings.js, and conversely this file may call
+// here is visible to app.js / the settings modules, and conversely this file may call
 // their globals (authHeaders, BASE_PATH) — but only from `setLocale`, which
 // runs at click time, long after app.js has loaded.
 (function () {
@@ -202,7 +202,7 @@
     location.reload();
   }
 
-  // reconcileServerLocale(serverLocale): called from settings.js after it loads
+  // reconcileServerLocale(serverLocale): called from settings/prefs.js after it loads
   // the server preferences. If the server has a different locale than the local
   // cache, adopt it and reload once (guarded) so a second browser/device
   // converges to the saved choice. Returns true if it triggered a reload.

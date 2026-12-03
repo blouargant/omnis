@@ -5,7 +5,7 @@
 // Helper which section is on screen so it scopes its answers and changes.
 // The shell attaches it once, to the page area, so it shows on every section.
 // Reuses app.js globals: apiFetch, parseSSE, renderMarkdown, isRoutingTool, tr.
-// Loaded after settings/shell.js, before settings.js.
+// Loaded after settings/shell.js.
 (function () {
   "use strict";
 

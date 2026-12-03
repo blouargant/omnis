@@ -6,7 +6,7 @@
 // helpers by pagesKit below).
 // Writes go through the section store (OS.store.default): menus and dialogs
 // with save(), the enable switch with change().
-// Loaded after settings/shell.js, agents-model.js and agents-pages.js, before settings.js.
+// Loaded after settings/shell.js, agents-model.js and agents-pages.js.
 (function () {
   "use strict";
 
@@ -612,7 +612,7 @@
   const gone = (name) => new Error(T("set.agents.err.gone", { name }));
   const enc = encodeURIComponent;
 
-  // Tool groups offered as chips (carried over from settings.js). The web
+  // Tool groups offered as chips (carried over from the old editor). The web
   // search providers each register a "WebSearch" tool, so at most one may be on.
   const TOOL_GROUPS = ["Bash", "Read", "Write", "Edit", "Grep", "Glob", "revert", "mime", "mcp", "Skill", "calc", "ddg", "serper", "serpapi", "web", "registries", "code_search", "docs"];
   const TOOL_MUTEX = {

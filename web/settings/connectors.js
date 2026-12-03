@@ -4,7 +4,7 @@
 // of each kind, and the JSON editors. Writes go through the section store
 // (OS.store.default), which shows the Saved/Undo toast: selects and toggles
 // with change() (one write per burst), edit blocks and menus with save().
-// Loaded after settings/shell.js and settings/connectors-model.js, before settings.js.
+// Loaded after settings/shell.js and settings/connectors-model.js.
 (function () {
   "use strict";
 

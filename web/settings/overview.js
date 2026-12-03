@@ -2,7 +2,7 @@
 // sign-ins, unreachable providers, a pending update/restart, failing event
 // subscriptions…) and one tile per domain. collectAttention and tiles are
 // pure and exported for the node tests (module.exports).
-// Loaded after settings/shell.js (it registers with the shell), before settings.js.
+// Loaded after settings/shell.js (it registers with the shell).
 (function () {
   "use strict";
 
@@ -224,7 +224,6 @@
   const go = (route) => OS.shell && OS.shell.go(route);
 
   async function runAction(it, rerender) {
-    const L = window.SettingsLegacy;
     if (it.action === "signIn") {
       if (typeof window.mcpOAuthConnect === "function") await window.mcpOAuthConnect(it.server);
     } else if (it.action === "update") {

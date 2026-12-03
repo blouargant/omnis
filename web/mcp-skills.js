@@ -1,5 +1,5 @@
 // Skills over MCP helpers (Settings → MCP → a server's Skills block). Loaded
-// before settings.js (window globals) and by the node tests (module.exports).
+// before the settings modules (window globals) and by the node tests (module.exports).
 
 // English fallbacks for the i18n keys, used when no translator is given.
 const MCP_SKILLS_EN = {

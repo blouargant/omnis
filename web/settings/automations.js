@@ -5,7 +5,7 @@
 // Automations do not use the section store: they go through /api/schedules and
 // /api/event-subscriptions. The agent doc (squads) and /api/collections are
 // only read, for the item pages.
-// Loaded after settings/shell.js and settings/automations-model.js, before settings.js.
+// Loaded after settings/shell.js and settings/automations-model.js.
 (function () {
   "use strict";
 

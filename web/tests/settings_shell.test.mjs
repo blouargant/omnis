@@ -38,28 +38,26 @@ test("a route is a detail page only on a registered section", () => {
   assert.equal(action, "close");
 });
 
-test("menuEntries adds one entry per old editor of a grouped item", () => {
+test("menuEntries adds one entry per sub-entry of an item", () => {
   const labels = {
     "settings.navGroup.use": "Use", "settings.nav.connectors": "Connectors", "settings.nav.agents": "Agents & squads",
-    "settings.nav.skills": "Skills & commands", "settings.menu.mcp": "MCP", "settings.menu.a2a": "A2A",
-    "settings.menu.skills": "Skills", "settings.menu.user-commands": "Commands", "settings.menu.agent": "Agents",
+    "settings.menu.mcp": "MCP", "settings.menu.a2a": "A2A", "settings.menu.connectors": "Connectors",
   };
   const T = (k) => labels[k] || k;
   const groups = [{ key: "use", items: [
-    { id: "connectors", legacy: ["mcp", "a2a"] },
-    { id: "agents", legacy: ["agent"] },
-    { id: "skills", legacy: ["skills", "user-commands"] },
+    { id: "connectors", subEntries: ["mcp", "a2a", "connectors"] },
+    { id: "agents" },
   ] }];
-  const by = Object.fromEntries(menuEntries(groups, T).map((e) => [e.label, e]));
-  assert.deepEqual(by.MCP.route, { section: "connectors", legacy: "mcp" });
+  const entries = menuEntries(groups, T);
+  const by = Object.fromEntries(entries.map((e) => [e.label, e]));
+  assert.deepEqual(by.MCP.route, { section: "connectors" });
   assert.deepEqual(by.MCP.path, ["Connectors"]);
-  assert.deepEqual(by.A2A.route, { section: "connectors", legacy: "a2a" });
-  assert.deepEqual(by.Commands.route, { section: "skills", legacy: "user-commands" });
-  assert.deepEqual(by.Skills.route, { section: "skills", legacy: "skills" });
-  // A single old editor adds nothing (its section entry covers it).
-  assert.equal(by.Agents, undefined);
+  assert.deepEqual(by.A2A.route, { section: "connectors" });
+  // A sub-entry named like its section adds nothing.
+  assert.equal(entries.filter((e) => e.label === "Connectors").length, 1);
   assert.deepEqual(by.Connectors.route, { section: "connectors" });
   assert.deepEqual(by.Connectors.path, ["Use"]);
+  assert.deepEqual(by["Agents & squads"].route, { section: "agents" });
 });
 
 const { allowLeave } = require("../settings/shell.js");
@@ -82,13 +80,13 @@ test("allowLeave: same route or accepted confirmation lets go", async () => {
 
 const { requireRestart } = require("../settings/shell.js");
 
-test("requireRestart sets the sticky flag and asks the legacy banner", () => {
+test("requireRestart sets the sticky flag and shows the restart banner", () => {
   const store = {};
   const storage = { setItem: (k, v) => { store[k] = v; } };
   let shown = 0;
   requireRestart(storage, { requireRestart: () => { shown++; } });
   assert.equal(store.agent_toolkit_restart_required, "1");
   assert.equal(shown, 1);
-  // Without a legacy banner or storage it still does not throw.
+  // Without a banner or storage it still does not throw.
   requireRestart(null, null);
 });

@@ -13630,7 +13630,7 @@ async function deleteUserCommand(name) {
   userCommandsListeners.forEach(fn => { try { fn(userSlashCommands); } catch (_) {} });
 }
 
-// Expose a tiny façade so settings.js can drive the same modal and CRUD
+// Expose a tiny façade so the Settings sections can drive the same modal and CRUD
 // without duplicating fetch logic.
 window.UserCommands = {
   list: getUserCommands,

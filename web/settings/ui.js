@@ -1,7 +1,7 @@
 // Shared page widgets of the Settings dialog: grouped list, row, detail page,
 // toast and the ⋯ menu. Pure helpers (groupItems, filterItems) are also
 // exported for the node tests; the DOM builders need a browser.
-// Loaded before settings.js (window.OmnisSettings.ui).
+// Loaded before the section modules (window.OmnisSettings.ui).
 (function () {
   "use strict";
 

@@ -1,11 +1,10 @@
 // The Settings dialog shell: the modal frame, the grouped section menu, routing
-// and the Escape/Ctrl+, keys. It owns window.Settings. A section registered with
-// registerSection renders itself; any other section is bridged to the old
-// editor (window.SettingsLegacy.mount) until it is rewritten.
+// and the Escape/Ctrl+, keys. It owns window.Settings. Every section registers
+// with registerSection and renders itself.
 // nextEscapeAction, isDetailRoute and menuEntries are pure and exported for the
 // node tests (module.exports).
 // Loaded after settings/nav.js and settings/ui.js, before settings/assistant.js
-// (whose attach runs when the dialog is first built) and settings.js.
+// (whose attach runs when the dialog is first built).
 (function () {
   "use strict";
 
@@ -23,14 +22,14 @@
   }
 
   // A route shows a detail page (Escape goes back to the list) only on a
-  // rewritten section: a bridged one ignores route.item and shows its editor.
+  // registered section.
   function isDetailRoute(route, registered) {
     return !!(registered && route && route.item);
   }
 
-  // The menu's search entries: one per menu item, plus one per old editor of an
-  // item that groups several (Connectors → MCP, A2A), so typing an editor's
-  // name opens its tab. An old editor named like its section adds nothing.
+  // The menu's search entries: one per menu item, plus one per sub-entry of an
+  // item (Connectors → MCP, A2A), so typing an old editor's name opens its
+  // section. A sub-entry named like its section adds nothing.
   function menuEntries(groups, T) {
     const out = [];
     for (const g of groups) {
@@ -38,11 +37,10 @@
       for (const it of g.items) {
         const label = T("settings.nav." + it.id);
         out.push({ label, path: groupLabel ? [groupLabel] : [], route: { section: it.id } });
-        if (it.legacy.length < 2) continue;
-        for (const id of it.legacy) {
+        for (const id of it.subEntries || []) {
           const sub = T("settings.menu." + id);
           if (sub.toLowerCase() === label.toLowerCase()) continue;
-          out.push({ label: sub, path: [label], route: { section: it.id, legacy: id } });
+          out.push({ label: sub, path: [label], route: { section: it.id } });
         }
       }
     }
@@ -71,7 +69,6 @@
   const OS = (window.OmnisSettings = window.OmnisSettings || {});
   const nav = OS.nav;
   const T = (key, vars) => (typeof tr === "function" ? tr(key, vars) : key);
-  const L = () => window.SettingsLegacy;
 
   const svg = (inner) => `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
   const ICONS = {
@@ -91,9 +88,8 @@
   const SEARCH_ICON = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>`;
 
   const sections = new Map(); // id → {render, title, search?}
-  const lastLegacy = {};      // section → legacy id last shown in its switch
-  const st = { open: false, route: { section: "overview", item: null, legacy: null }, seq: 0, nav: 0 };
-  let modalEl, navListEl, searchEl, emptyEl, resultsEl, titleEl, switchEl, bodyEl;
+  const st = { open: false, route: { section: "overview", item: null }, seq: 0, nav: 0 };
+  let modalEl, navListEl, searchEl, emptyEl, resultsEl, titleEl, bodyEl;
   let hits = [], hitIdx = 0;
 
   function el(tag, cls, text) {
@@ -103,10 +99,6 @@
     return e;
   }
 
-  function navItem(id) {
-    for (const g of nav.NAV_GROUPS) for (const it of g.items) if (it.id === id) return it;
-    return null;
-  }
   const navLabel = (id) => T("settings.nav." + id);
 
   function build() {
@@ -131,7 +123,6 @@
           <section class="settings-modal-page">
             <div class="settings-page-head">
               <h2 class="settings-page-title"></h2>
-              <div class="settings-page-switch" role="tablist" hidden></div>
             </div>
             <div class="settings-page-frame">
               <div class="settings-page-body"></div>
@@ -155,7 +146,6 @@
     emptyEl = modalEl.querySelector(".settings-nav-empty");
     emptyEl.textContent = T("settings.search.empty");
     titleEl = modalEl.querySelector(".settings-page-title");
-    switchEl = modalEl.querySelector(".settings-page-switch");
     bodyEl = modalEl.querySelector(".settings-page-body");
 
     for (const g of nav.NAV_GROUPS) {
@@ -180,40 +170,28 @@
     if (OS.assistant) {
       OS.assistant.attach(modalEl.querySelector(".settings-page-frame"), {
         context: assistantContext,
-        // A rewritten section's unsaved edit blocks count too: refreshing would
-        // empty the page and drop their text.
-        hasUnsaved: () => (sections.has(st.route.section)
-          ? !!(OS.ui && OS.ui.pageDirty && OS.ui.pageDirty())
-          : !!(st.route.legacy && L() && L().hasUnsaved(st.route.legacy))),
+        // Unsaved edit blocks: refreshing would empty the page and drop their text.
+        hasUnsaved: () => !!(OS.ui && OS.ui.pageDirty && OS.ui.pageDirty()),
         onChanged: refreshAfterAssistant,
       });
     }
   }
 
-  // The section label the assistant gives the Helper: the page title, plus the
-  // editor picked in its switch (e.g. "Connectors › MCP").
+  // The section label the assistant gives the Helper: the page title.
   function assistantContext() {
     const def = sections.get(st.route.section);
-    if (def) return def.title();
-    const item = navItem(st.route.section);
-    const label = navLabel(st.route.section);
-    if (item && item.legacy.length > 1 && st.route.legacy) return label + " › " + T("settings.menu." + st.route.legacy);
-    return label;
+    return def ? def.title() : navLabel(st.route.section);
   }
 
-  // After the assistant changed a setting: re-render a rewritten section (its
-  // render reloads its docs from the server, e.g. Connectors' fetchAll(true),
-  // so the change shows; never reached with unsaved edits, see hasUnsaved); for a
-  // bridged one, drop the editor's loaded copy and mount it again (an editor
-  // with no server file is left as it is).
+  // After the assistant changed a setting: re-render the section (its render
+  // reloads its docs from the server, e.g. Connectors' fetchAll(true), so the
+  // change shows; never reached with unsaved edits, see hasUnsaved).
   function refreshAfterAssistant() {
     if (!st.open) return;
-    const bridged = !sections.has(st.route.section) && st.route.legacy;
-    if (bridged && !(L() && L().invalidate(st.route.legacy))) return;
     go(st.route);
   }
 
-  // Every menu item (and old editor of a grouped item) is a result, plus whatever each registered section lists
+  // Every menu item (and sub-entry) is a result, plus whatever each registered section lists
   // through its search().
   function allEntries() {
     const out = menuEntries(nav.NAV_GROUPS, T);
@@ -311,54 +289,26 @@
     }
   }
 
-  function renderSwitch(item) {
-    switchEl.innerHTML = "";
-    const ids = item ? item.legacy : [];
-    switchEl.hidden = ids.length < 2;
-    if (ids.length < 2) return;
-    for (const id of ids) {
-      const b = el("button", "settings-page-switch-btn", T("settings.menu." + id));
-      b.type = "button";
-      b.setAttribute("role", "tab");
-      const on = id === st.route.legacy;
-      b.classList.toggle("active", on);
-      b.setAttribute("aria-selected", on ? "true" : "false");
-      b.addEventListener("click", () => { if (!on) go({ section: item.id, legacy: id }); });
-      switchEl.appendChild(b);
-    }
-  }
-
-  // go shows a route: {section, item?, legacy?, tab?}. A section without legacy id
-  // reopens the one last picked in its switch, else its first. It resolves to
-  // the route's sequence number (st.seq moves on when another route starts).
+  // go shows a route: {section, item?, tab?}. It resolves to the route's
+  // sequence number (st.seq moves on when another route starts).
   async function go(route, anchor) {
     build();
     const changing = !st.route || st.route.section !== route.section
-      || (route.legacy && route.legacy !== st.route.legacy)
       || (route.item || null) !== (st.route.item || null);
     const ticket = ++st.nav;
     const allowed = await allowLeave(changing, OS.ui && OS.ui.confirmLeave);
     if (ticket !== st.nav) return st.seq; // a newer go() started meanwhile
     if (!allowed) { syncNav(); return st.seq; }
     const section = route.section;
-    const item = navItem(section);
-    let legacy = route.legacy || null;
-    if (item && item.legacy.length) {
-      if (!legacy || !item.legacy.includes(legacy)) legacy = lastLegacy[section] || item.legacy[0];
-      lastLegacy[section] = legacy;
-    }
     const def = sections.get(section);
-    // A bridged section has no detail page: drop the item (an Overview row may
-    // name one), so Escape closes the dialog instead of "going back" first.
-    st.route = { section, item: isDetailRoute(route, !!def) ? route.item : null, legacy };
+    // An unregistered section has no detail page: drop the item, so Escape
+    // closes the dialog instead of "going back" first.
+    st.route = { section, item: isDetailRoute(route, !!def) ? route.item : null };
     // A tab hint (e.g. the old "user-commands" id) is for the section's list.
     if (def && route.tab) st.route.tab = route.tab;
     const seq = ++st.seq;
     syncNav();
     titleEl.textContent = def ? def.title() : navLabel(section);
-    const legacyId = def ? null : legacy;
-    renderSwitch(def ? null : item);
-    bodyEl.classList.toggle("is-bridged", !!legacyId);
     if (def) {
       // A fresh host per render: a slower, superseded render paints into a
       // detached element instead of over the newer page.
@@ -366,12 +316,8 @@
       bodyEl.innerHTML = "";
       bodyEl.appendChild(host);
       await def.render(host, st.route);
-    } else if (legacyId && L()) {
-      // Keep the legacy panel element (and its state); drop anything else.
-      for (const c of Array.from(bodyEl.children)) if (c.id !== "settings-panel") c.remove();
-      await L().mount(bodyEl, legacyId);
     } else {
-      bodyEl.innerHTML = ""; // Overview until Task 5 registers it
+      bodyEl.innerHTML = "";
     }
     // A newer go() started while this one awaited: it owns the page now.
     if (seq !== st.seq) return seq;
@@ -390,7 +336,6 @@
     st.open = true;
     modalEl.hidden = false;
     document.body.classList.add("settings-modal-open");
-    if (L() && L().onDialogToggle) L().onDialogToggle(true);
     if (OS.restart) OS.restart.placeBanner();
   }
 
@@ -407,14 +352,12 @@
     return go(nav.resolveSection(id), anchor);
   }
 
-  // Closing keeps every unsaved edit of the bridged editors (their state lives
-  // in settings.js), so reopening shows them; no confirmation.
+  // close is the code-driven close: synchronous, no confirmation.
   function close() {
     if (!st.open) return;
     st.open = false;
     modalEl.hidden = true;
     document.body.classList.remove("settings-modal-open");
-    if (L() && L().onDialogToggle) L().onDialogToggle(false);
     if (OS.restart) OS.restart.placeBanner();
   }
 
@@ -427,8 +370,8 @@
 
   function isOpen() { return st.open; }
 
-  // registerSection installs the renderer of a rewritten section; it replaces
-  // the bridge for that id (re-rendering it when it is on screen).
+  // registerSection installs the renderer of a section (re-rendering it when it
+  // is on screen).
   function registerSection(id, def) {
     sections.set(id, def);
     if (st.open && st.route.section === id) go(st.route);
@@ -457,7 +400,7 @@
     } else if (action === "clearSearch") {
       clearSearch();
     } else if (action === "back") {
-      go({ section: st.route.section, legacy: st.route.legacy });
+      go({ section: st.route.section });
     } else requestClose();
   }
   document.addEventListener("keydown", onKeydown, true);
@@ -470,7 +413,7 @@
   });
 
   // refreshSection calls the refresh() of a registered section when it is on
-  // screen; false when it is not (the caller then falls back to legacy).
+  // screen, and does nothing otherwise.
   function refreshSection(id) {
     const def = sections.get(id);
     if (!st.open || st.route.section !== id || !def || typeof def.refresh !== "function") return false;
@@ -483,21 +426,13 @@
     open, close, isOpen, openSection,
     prefsReady: OS.prefs ? OS.prefs.prefsReady : Promise.resolve(null),
     saveNotifications: (enabled) => (OS.prefs ? OS.prefs.saveNotifications(enabled) : Promise.resolve()),
-    // On the rewritten Automations section the section refreshes itself;
-    // anywhere else the legacy editor decides (it refreshes only its own panel).
-    refreshSchedules: () => {
-      if (refreshSection("automations")) return;
-      if (L()) L().refreshSchedules();
-    },
+    // Each refreshes the section concerned when it is on screen.
+    refreshSchedules: () => { refreshSection("automations"); },
     refreshMcpAuth: () => {
-      if (L()) L().refreshMcpAuth();
       if (st.open && st.route.section === "overview" && OS.overview) OS.overview.refresh();
       if (st.open && st.route.section === "connectors" && OS.connectors) OS.connectors.refresh();
     },
-    refreshEventSubs: () => {
-      if (refreshSection("automations")) return;
-      if (L()) L().refreshEventSubs();
-    },
+    refreshEventSubs: () => { refreshSection("automations"); },
   };
   // refreshSearch re-runs the typed query, for a section whose search entries
   // arrived after the keystroke.

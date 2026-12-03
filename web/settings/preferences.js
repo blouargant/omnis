@@ -1,7 +1,7 @@
 // The Preferences page of the Settings dialog: theme, language, prompt
 // suggestions and desktop notifications. Every choice applies at once and is
 // saved by settings/prefs.js. Loaded after settings/shell.js (it registers with
-// the shell), before settings.js.
+// the shell).
 (function () {
   "use strict";
 

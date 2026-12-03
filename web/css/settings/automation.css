@@ -1,6 +1,6 @@
 /* Automation page (Settings → Automation): the grouped loops & schedules lists,
  * each row's inline editor + run history, and the add-routine form. Backed by
- * the /api/schedules routes (see renderAutomation in settings.js). */
+ * the /api/schedules routes (see settings/automations.js). */
 
 .sched-section { margin-bottom: 1.25rem; }
 .sched-section > h3 {

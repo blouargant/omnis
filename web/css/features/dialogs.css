@@ -626,7 +626,7 @@
 
 /* ── Agent-instruction drafting assistant ─────────────────────────────────
    A modal that drafts an agent's System Instruction + public Description with a
-   Helper-backed chat (settings.js openAgentInstructionAssistant). It SHARES the
+   Helper-backed chat (settings/agent-assistant.js). It SHARES the
    unscoped .cc-asst* / .cc-field* chat classes above with the collection-context
    assistant; only the split-modal scaffolding and the two field editors below
    are agent-specific. */

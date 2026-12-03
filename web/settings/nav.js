@@ -1,44 +1,46 @@
 // The Settings navigation model: which sections the menu shows, in what order
 // and grouping, and how the ids of the old flat menu map onto them.
 //
-// Each item: {id, icon, legacy}. `icon` is a short key the shell maps to an
-// SVG; `legacy` lists the ids of the old flat menu this section absorbed, so a
-// saved or linked id still lands on the right place.
-// Loaded before settings.js (window global) and by the node tests (module.exports).
+// Each item: {id, icon, subEntries?}. `icon` is a short key the shell maps to an
+// SVG; `subEntries` lists old editor ids (labels settings.menu.<id>) the menu
+// search offers as their own results, opening the section.
+// Loaded before the other settings modules (window global) and by the node
+// tests (module.exports).
 
 (function () {
   "use strict";
 
   const NAV_GROUPS = [
     { key: "overview", items: [
-      { id: "overview", icon: "overview", legacy: [] },
+      { id: "overview", icon: "overview" },
     ] },
     { key: "you", items: [
-      { id: "preferences", icon: "preferences", legacy: [] },
+      { id: "preferences", icon: "preferences" },
     ] },
     { key: "use", items: [
-      { id: "connectors", icon: "connectors", legacy: ["mcp", "a2a"] },
-      { id: "agents", icon: "agents", legacy: ["agent"] },
-      { id: "skills", icon: "skills", legacy: [] }, // rewritten: the old id "skills" is its own
-      { id: "automations", icon: "automations", legacy: [] }, // rewritten: the old id "automation" is an alias
+      { id: "connectors", icon: "connectors", subEntries: ["mcp", "a2a"] },
+      { id: "agents", icon: "agents" },
+      { id: "skills", icon: "skills" },
+      { id: "automations", icon: "automations" },
     ] },
     { key: "admin", items: [
-      { id: "models", icon: "models", legacy: [] }, // rewritten: the old id "models" is its own
-      { id: "permissions", icon: "permissions", legacy: [] }, // rewritten: the old id "permissions" is its own
-      { id: "hooks", icon: "hooks", legacy: [] }, // rewritten: the old id "hooks" is its own
-      { id: "registries", icon: "registries", legacy: [] }, // rewritten: the old id "registries" is its own
+      { id: "models", icon: "models" },
+      { id: "permissions", icon: "permissions" },
+      { id: "hooks", icon: "hooks" },
+      { id: "registries", icon: "registries" },
     ] },
     { key: "help", items: [
-      { id: "documentation", icon: "documentation", legacy: [] }, // rewritten: the old id "documentation" is its own
+      { id: "documentation", icon: "documentation" },
     ] },
   ];
 
-  // Old ids that are not a `legacy` entry of any item but still resolve (the
-  // former Appearance section, folded into Preferences with no legacy id kept).
+  // Ids of the old flat menu that are not a section id, and where they land.
   // A value may name a tab of its section ({section, tab}): the old Commands
   // editor opens the Commands tab of Skills & commands.
-  const EXTRA_ALIASES = {
-    appearance: "preferences", squads: "agents", plugins: "agents",
+  const ALIASES = {
+    mcp: "connectors", a2a: "connectors",
+    agent: "agents", squads: "agents", plugins: "agents",
+    appearance: "preferences",
     "user-commands": { section: "skills", tab: "commands" },
     automation: "automations",
   };
@@ -51,21 +53,15 @@
     return out;
   }
 
+  // resolveSection maps a section id, or an old one, to {section, tab?}; an
+  // unknown id lands on the Overview.
   function resolveSection(id) {
-    for (const g of NAV_GROUPS) {
-      for (const it of g.items) {
-        if (it.id === id) {
-          return { section: it.id, legacy: it.legacy.length ? it.legacy[0] : null };
-        }
-        if (it.legacy.includes(id)) return { section: it.id, legacy: id };
-      }
+    if (sectionIds().includes(id)) return { section: id };
+    if (Object.prototype.hasOwnProperty.call(ALIASES, id)) {
+      const a = ALIASES[id];
+      return typeof a === "object" ? { section: a.section, tab: a.tab } : { section: a };
     }
-    if (Object.prototype.hasOwnProperty.call(EXTRA_ALIASES, id)) {
-      const a = EXTRA_ALIASES[id];
-      if (typeof a === "object") return { section: a.section, legacy: null, tab: a.tab };
-      return { section: a, legacy: null };
-    }
-    return { section: FALLBACK_SECTION, legacy: null };
+    return { section: FALLBACK_SECTION };
   }
 
   const nav = { NAV_GROUPS, sectionIds, resolveSection };

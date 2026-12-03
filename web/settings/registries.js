@@ -13,7 +13,7 @@
 // only through renderSafeMarkdown (registriesModel.renderContent), anything
 // else as text.
 // Loaded after settings/shell.js, settings/skills-model.js and
-// settings/registries-model.js, before settings.js.
+// settings/registries-model.js.
 (function () {
   "use strict";
 

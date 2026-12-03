@@ -13,7 +13,7 @@
 // isRoutingTool, showToast, escHtml, tr) and the unscoped .cc-asst* chat CSS.
 // API: window.OmnisSettings.agentAssistant.open(agent, {instruction, description}),
 // the two arguments being the page's textareas.
-// Loaded before settings.js (which delegates to it).
+// Loaded after settings/shell.js.
 (function () {
   "use strict";
 

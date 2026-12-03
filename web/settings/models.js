@@ -6,7 +6,7 @@
 // Writes go through the section store (OS.store.default): selects and toggles
 // with change(), edit blocks and menus with save(). The store's afterWrite
 // hook arms the restart banner when the embedder changes.
-// Loaded after settings/shell.js and settings/models-model.js, before settings.js.
+// Loaded after settings/shell.js and settings/models-model.js.
 (function () {
   "use strict";
 

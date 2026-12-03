@@ -242,9 +242,6 @@
   const OS = (window.OmnisSettings = window.OmnisSettings || {});
   const t = (k, v) => (typeof window.tr === "function" ? window.tr(k, v) : k);
   const toast = (msg, o) => { if (OS.ui && OS.ui.toast) OS.ui.toast(msg, o); };
-  const invalidate = (name) => {
-    try { if (window.SettingsLegacy && window.SettingsLegacy.invalidate) window.SettingsLegacy.invalidate(name); } catch (_) { /* ignore */ }
-  };
 
   async function fetchJSON(path, opts) {
     opts = opts || {};
@@ -275,11 +272,9 @@
     confirm: (c) => (typeof window.uiConfirm === "function" ? window.uiConfirm(c) : Promise.resolve(true)),
     notify(e) {
       if (e.type === "saved") {
-        invalidate(e.section);
         if (e.reloadFailed) toast(t("set.store.notApplied"), { actionLabel: t("set.toast.undo"), onAction: () => e.undo() });
         else toast(e.message || t("set.store.saved"), { actionLabel: t("set.toast.undo"), onAction: () => e.undo() });
       } else if (e.type === "undone") {
-        invalidate(e.section);
         toast(e.reloadFailed ? t("set.store.notApplied") : t("set.store.undone"));
       } else if (e.type === "conflict") {
         toast(t(e.undo ? "set.store.undoStale" : "set.store.conflict"), {
