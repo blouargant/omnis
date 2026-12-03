@@ -13,7 +13,10 @@ import (
 // Merge combines base with overlays, concatenating each event's matchers in
 // order (base first, then each overlay). Hooks are additive — overlays add
 // commands rather than replacing them — so a user-layer hooks.json augments the
-// project/system layer rather than shadowing it. nil inputs are tolerated.
+// project/system layer rather than shadowing it. After a layer's additions its
+// own tombstones apply: hooks_removed drops whole events, hook_matchers_removed
+// drops entries deep-equal to the listed ones (internal/configedit's rule). The
+// merged Config carries no tombstones. nil inputs are tolerated.
 func Merge(base *Config, overlays ...*Config) *Config {
 	out := Empty()
 	add := func(c *Config) {
@@ -22,6 +25,22 @@ func Merge(base *Config, overlays ...*Config) *Config {
 		}
 		for ev, ms := range c.events {
 			out.events[ev] = append(out.events[ev], ms...)
+		}
+		for _, ev := range c.removedEvents {
+			delete(out.events, ev)
+		}
+		for ev, keys := range c.removedMatchers {
+			ms, ok := out.events[ev]
+			if !ok {
+				continue
+			}
+			kept := ms[:0:0]
+			for _, m := range ms {
+				if !keys[m.identity()] {
+					kept = append(kept, m)
+				}
+			}
+			out.events[ev] = kept
 		}
 	}
 	add(base)
@@ -144,6 +163,9 @@ func (r *Reloader) reload(force bool) error {
 			}
 			continue
 		}
+		// Plugin layers merge after every config layer, and their own
+		// tombstones are ignored: a plugin never removes the operator's hooks.
+		pc.removedEvents, pc.removedMatchers = nil, nil
 		ref := &PluginRef{Name: pl.Name, Root: pl.Root}
 		for ev, ms := range pc.events {
 			tagged := make([]Matcher, len(ms))

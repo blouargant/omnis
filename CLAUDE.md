@@ -3638,7 +3638,8 @@ per-user `agents.json` no longer freezes the whole config. The engine lives in
   `squads` merge **by `name`** (scalar fields higher-wins, `members` replaced when
   the overlay sets them); `providers`/`models`/`claude_model_map`/mcp `servers`/
   a2a `agents`/`plugin_mcp_servers`/`prompts` are **maps deep-merged by key**; `inputs` merge by `id`; permission `allow`/`ask`/
-  `deny` tiers **union**; `hooks.<event>` arrays concat; all other scalars/objects
+  `deny` tiers **union** (dedup by deep-equal); `hooks.<event>` arrays concat
+  (dedup by deep-equal); all other scalars/objects
   are generic deep-merge (higher layer wins, nested objects recurse). Per-agent
   `registry/agents/<name>/agent.json` also deep-merges across layers (generic:
   scalars higher-wins, arrays replace) so editing one field of a package agent
@@ -3648,7 +3649,19 @@ per-user `agents.json` no longer freezes the whole config. The engine lives in
   `models_removed`, `providers_removed`, `claude_model_map_removed`,
   `mcp_servers`→`servers_removed`,
   a2a `agents_removed`, permission `allow_removed`/`ask_removed`/`deny_removed`,
-  `hooks_removed`. Tombstone keys are stripped from the effective config.
+  `hooks_removed` (whole events) and `hook_matchers_removed` (`{"<Event>":
+  [<matcher entry>…]}`, single entries by deep-equal). Per layer, low → high,
+  the layer's additions come first, then its own tombstones; a value list
+  tombstone removes by **deep-equal of the decoded JSON** (a string rule `"X"`
+  and an object `{"rule":"X"}` are different entries). Tombstone keys are
+  stripped from the effective config. The permission and hook tombstones are
+  **honoured by the runtime too** (`core/permissions` `Merge`, via an unexported
+  `Rule.key` = canonical JSON of the decoded rule; `internal/hooks` `Merge`,
+  same per matcher entry) — they used to be honoured only by the Settings
+  editor's view, so a removed shipped rule or hook kept applying. A skill's
+  `permissions.json` and a plugin's `hooks.json` never remove anything (their
+  tombstones are dropped), and `PermSet.MarshalJSON` writes the `*_removed`
+  lists back verbatim so an "Allow always" rewrite keeps them.
 - **Delta-write (only the modified data)**: a save persists **only the diff**
   against the merge of all layers *below* the write target
   ([configedit.OverlayBytes](internal/configedit/overlay.go) /
@@ -6072,25 +6085,23 @@ so an existing Claude Code config is portable.
   `cleanAgent`-style key allowlist, so it round-trips through the generic
   `configedit.OverlayBytes` delta write.
 
-  **GOTCHA — editing a SHIPPED hook through this form ADDS an entry, it does not
-  override one, and the hook then runs TWICE.** Hook layering is deliberately
-  additive (`internal/hooks/reloader.go`: "Hooks are additive — overlays add
-  commands rather than replacing them"), and `mergeHooks`/`valueListUnion` treat
-  a whole `{matcher, hooks:[…]}` block as one opaque value compared by
-  `reflect.DeepEqual`. So unticking `fail_closed` on the shipped Kubernetes hook
-  writes a user-layer entry *without* the flag while the system-layer entry
-  *with* it remains — verified by driving the real `DiffSection`/`MergeSection`:
-  2 matcher entries survive, 1 still `fail_closed: true`. Since
-  `Config.Match` accumulates commands from **every** matching matcher entry, the
-  guard then executes twice per `Bash` call — two interpreter starts, two
-  `kubectl diff`/dry-run round-trips against the cluster — and still blocks,
-  because the original entry is untouched. The checkbox therefore reads as a
-  control over a shipped hook and is not one. This is pre-existing and systemic
-  (editing a shipped hook's `command` or `timeout` behaves identically), not
-  specific to `fail_closed`; the fix would be identity-aware merging of hook
-  matchers so a user layer can override a shipped entry instead of duplicating
-  it. Until then, disable a shipped hook with a `hooks_removed` tombstone, not by
-  editing its fields.
+  **Editing a SHIPPED hook through this form overrides it.** Hook layering is
+  additive (a user layer adds matcher entries beside the shipped ones), and a
+  whole `{matcher, hooks:[…]}` block is one value compared by deep-equal. So the
+  delta writer (`diffHooks`) writes, for an event still present, the edited entry
+  **plus a per-matcher tombstone** for the old one:
+  `hook_matchers_removed: {"PreToolUse": [<old entry>]}`. The merge applies it
+  after the layer's additions, so unticking `fail_closed` on the shipped
+  Kubernetes hook leaves exactly ONE entry, without the flag
+  (`TestHooksDiffWritesMatcherTombstone`). The **runtime honours the same
+  tombstones** (`internal/hooks` `Merge`: `hooks_removed` drops an event,
+  `hook_matchers_removed` drops deep-equal entries, per layer after its own
+  additions; `TestHooksMergeHonoursTombstones`). Before, the runtime ignored
+  every tombstone and an edited shipped hook ran **twice** per `Bash` call (two
+  interpreter starts, two `kubectl diff` round-trips) while the original, still
+  `fail_closed`, kept blocking. Plugin hook layers merge after every config
+  layer and their own tombstones are dropped, so a tombstone never touches a
+  plugin hook and a plugin never removes the operator's.
 - **No-op contract**: an absent/empty `hooks.json` mounts an inert engine and the
   behaviour is byte-identical to a build without hooks. **Limitations (v1):**
   Stop/SubagentStop hooks fire as notifications but cannot force-continue; PreCompact

@@ -112,6 +112,13 @@ type PermSet struct {
 	Ask                   []Rule   `json:"ask"`
 	Deny                  []Rule   `json:"deny"`
 	AdditionalDirectories []string `json:"additionalDirectories,omitempty"`
+	// AllowRemoved / AskRemoved / DenyRemoved are this layer's tombstones: a
+	// rule deep-equal to one of them (same decoded JSON value — a string "X"
+	// and an object {"rule":"X"} differ) is dropped from the merge after this
+	// layer's own additions. See Merge.
+	AllowRemoved []Rule `json:"allow_removed,omitempty"`
+	AskRemoved   []Rule `json:"ask_removed,omitempty"`
+	DenyRemoved  []Rule `json:"deny_removed,omitempty"`
 	// ModeSet reports that the file named a defaultMode (even "default"), so a
 	// layer can set it back to "default" over a lower layer's other mode.
 	ModeSet bool `json:"-"`
@@ -136,17 +143,62 @@ func (p *PermSet) UnmarshalJSON(data []byte) error {
 // would hand the mode back to a lower layer.
 func (p PermSet) MarshalJSON() ([]byte, error) {
 	type out struct {
-		DefaultMode           string   `json:"defaultMode,omitempty"`
-		Allow                 []Rule   `json:"allow"`
-		Ask                   []Rule   `json:"ask"`
-		Deny                  []Rule   `json:"deny"`
-		AdditionalDirectories []string `json:"additionalDirectories,omitempty"`
+		DefaultMode           string            `json:"defaultMode,omitempty"`
+		Allow                 []Rule            `json:"allow"`
+		Ask                   []Rule            `json:"ask"`
+		Deny                  []Rule            `json:"deny"`
+		AdditionalDirectories []string          `json:"additionalDirectories,omitempty"`
+		AllowRemoved          []json.RawMessage `json:"allow_removed,omitempty"`
+		AskRemoved            []json.RawMessage `json:"ask_removed,omitempty"`
+		DenyRemoved           []json.RawMessage `json:"deny_removed,omitempty"`
 	}
-	o := out{Allow: p.Allow, Ask: p.Ask, Deny: p.Deny, AdditionalDirectories: p.AdditionalDirectories}
+	o := out{Allow: p.Allow, Ask: p.Ask, Deny: p.Deny, AdditionalDirectories: p.AdditionalDirectories,
+		AllowRemoved: rawRules(p.AllowRemoved), AskRemoved: rawRules(p.AskRemoved), DenyRemoved: rawRules(p.DenyRemoved)}
 	if p.ModeSet || p.DefaultMode != ModeDefault {
 		o.DefaultMode = p.DefaultMode.String()
 	}
 	return json.Marshal(o)
+}
+
+// rawRules writes tombstones in the exact form they were read (their identity),
+// never re-shaped by Rule.MarshalJSON ({"rule":"X"} would become "X", which is
+// another entry).
+func rawRules(rs []Rule) []json.RawMessage {
+	if len(rs) == 0 {
+		return nil
+	}
+	out := make([]json.RawMessage, 0, len(rs))
+	for _, r := range rs {
+		if k := r.identity(); k != "" {
+			out = append(out, json.RawMessage(k))
+		}
+	}
+	return out
+}
+
+// removeRules drops every rule whose identity is in removed.
+func removeRules(rs, removed []Rule) []Rule {
+	if len(removed) == 0 || len(rs) == 0 {
+		return rs
+	}
+	drop := make(map[string]bool, len(removed))
+	for _, r := range removed {
+		drop[r.identity()] = true
+	}
+	out := rs[:0:0]
+	for _, r := range rs {
+		if !drop[r.identity()] {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// applyRemoved applies one layer's tombstones to the merged tiers.
+func (p *PermSet) applyRemoved(layer *PermSet) {
+	p.Allow = removeRules(p.Allow, layer.AllowRemoved)
+	p.Ask = removeRules(p.Ask, layer.AskRemoved)
+	p.Deny = removeRules(p.Deny, layer.DenyRemoved)
 }
 
 // Config is the top-level permissions.json document.
@@ -195,6 +247,7 @@ func Merge(base *Config, overlays ...*Config) *Config {
 		Ask:                   append([]Rule(nil), base.Permissions.Ask...),
 		Deny:                  append([]Rule(nil), base.Permissions.Deny...),
 	}}
+	merged.Permissions.applyRemoved(&base.Permissions)
 	for _, o := range overlays {
 		if o == nil {
 			continue
@@ -203,6 +256,9 @@ func Merge(base *Config, overlays ...*Config) *Config {
 		merged.Permissions.Ask = append(merged.Permissions.Ask, o.Permissions.Ask...)
 		merged.Permissions.Deny = append(merged.Permissions.Deny, o.Permissions.Deny...)
 		merged.Permissions.AdditionalDirectories = append(merged.Permissions.AdditionalDirectories, o.Permissions.AdditionalDirectories...)
+		// A layer's tombstones apply after its own additions, by identity (the
+		// same rule as internal/configedit's merge).
+		merged.Permissions.applyRemoved(&o.Permissions)
 		switch {
 		case o.Permissions.ModeSet:
 			merged.Permissions.DefaultMode = o.Permissions.DefaultMode

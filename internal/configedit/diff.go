@@ -22,7 +22,8 @@ import "reflect"
 //   - mapColl (providers, models, servers, a2a agents): each added key is
 //     emitted whole, each changed key as a minimal recursive field-diff;
 //     "<key>_removed" holds dropped keys.
-//   - hooks: per-event added matchers; "hooks_removed" holds dropped events.
+//   - hooks: per-event added matchers; "hooks_removed" holds dropped events,
+//     "hook_matchers_removed" the dropped entries of an event still present.
 //   - everything else: a scalar/object that differs is emitted (minimal for
 //     nested objects). Removing a plain scalar a lower layer sets is not
 //     expressible as an overlay (set it to a new value instead).
@@ -227,6 +228,7 @@ func diffHooks(base, desired, overlay map[string]any) {
 	bh, _ := base["hooks"].(map[string]any)
 	dh, _ := desired["hooks"].(map[string]any)
 	added := map[string]any{}
+	removedMatchers := map[string]any{}
 	for event, dv := range dh {
 		da, _ := dv.([]any)
 		ba, _ := bh[event].([]any)
@@ -238,6 +240,18 @@ func diffHooks(base, desired, overlay map[string]any) {
 		}
 		if len(evAdd) > 0 {
 			added[event] = evAdd
+		}
+		// Base entries the desired event no longer holds (an edited or deleted
+		// matcher) are tombstoned one by one, so an edit overrides the lower
+		// layer's entry instead of running beside it.
+		var evRm []any
+		for _, e := range ba {
+			if !containsValue(da, e) {
+				evRm = append(evRm, e)
+			}
+		}
+		if len(evRm) > 0 {
+			removedMatchers[event] = evRm
 		}
 	}
 	var removedEvents []any
@@ -251,6 +265,9 @@ func diffHooks(base, desired, overlay map[string]any) {
 	}
 	if len(removedEvents) > 0 {
 		overlay["hooks_removed"] = removedEvents
+	}
+	if len(removedMatchers) > 0 {
+		overlay["hook_matchers_removed"] = removedMatchers
 	}
 }
 

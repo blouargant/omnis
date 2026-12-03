@@ -172,6 +172,7 @@ func MergeSection(filename string, layers []map[string]any) map[string]any {
 	}
 	if filename == "hooks.json" {
 		delete(acc, "hooks_removed")
+		delete(acc, "hook_matchers_removed")
 	}
 	return acc
 }
@@ -216,6 +217,7 @@ func mergeLayer(filename string, acc, over map[string]any) map[string]any {
 	if filename == "hooks.json" {
 		skip["hooks"] = true
 		skip["hooks_removed"] = true
+		skip["hook_matchers_removed"] = true
 	}
 
 	// Generic deep-merge for every non-collection, non-tombstone top-level key.
@@ -279,13 +281,22 @@ func mergeCollection(sp collectionSpec, base, over any) any {
 }
 
 func removeFromCollection(sp collectionSpec, coll, removed any) any {
+	if coll == nil {
+		return coll
+	}
+	if sp.kind == valueList {
+		// A valueList tombstone may hold non-string entries (an object
+		// permission rule); they remove by deep-equal too.
+		if rv := removedValues(removed); len(rv) > 0 {
+			return valueListRemove(coll.([]any), rv)
+		}
+		return coll
+	}
 	names := toStringSlice(removed)
-	if len(names) == 0 || coll == nil {
+	if len(names) == 0 {
 		return coll
 	}
 	switch sp.kind {
-	case valueList:
-		return valueListRemove(coll.([]any), removedValues(removed))
 	case objList:
 		return objListRemove(coll.([]any), sp.idField, names)
 	case mapColl:
@@ -298,9 +309,13 @@ func removeFromCollection(sp collectionSpec, coll, removed any) any {
 	return coll
 }
 
-// mergeHooks concats each event's matcher array (dedup by deep-equal) and
-// honours a top-level hooks_removed = [eventName,...] tombstone. hooks.json
-// shape: { "hooks": { "PreToolUse": [ {matcher, hooks:[...]}, ... ], ... } }.
+// mergeHooks concats each event's matcher array (dedup by deep-equal), then
+// honours the layer's tombstones: a top-level hooks_removed = [eventName,...]
+// drops whole events, and hook_matchers_removed = {"<Event>": [entry,...]}
+// drops the entries deep-equal to the listed ones (how an edited shipped hook
+// overrides instead of running twice). internal/hooks applies the same rule at
+// runtime. hooks.json shape:
+// { "hooks": { "PreToolUse": [ {matcher, hooks:[...]}, ... ], ... } }.
 func mergeHooks(acc, over map[string]any) {
 	ob, _ := over["hooks"].(map[string]any)
 	if ob != nil {
@@ -319,6 +334,17 @@ func mergeHooks(acc, over map[string]any) {
 		if ab, ok := acc["hooks"].(map[string]any); ok {
 			for _, ev := range removed {
 				delete(ab, ev)
+			}
+		}
+	}
+	if rm, _ := over["hook_matchers_removed"].(map[string]any); len(rm) > 0 {
+		if ab, ok := acc["hooks"].(map[string]any); ok {
+			for ev, entries := range rm {
+				ba, ok := ab[ev].([]any)
+				if !ok {
+					continue
+				}
+				ab[ev] = valueListRemove(ba, removedValues(entries))
 			}
 		}
 	}

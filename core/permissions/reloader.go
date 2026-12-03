@@ -119,6 +119,8 @@ func (r *Reloader) reload(force bool) error {
 		}
 		rulesOnly := *so
 		rulesOnly.Permissions.DefaultMode, rulesOnly.Permissions.ModeSet = ModeDefault, false
+		// …nor removes a config layer's rules.
+		rulesOnly.Permissions.AllowRemoved, rulesOnly.Permissions.AskRemoved, rulesOnly.Permissions.DenyRemoved = nil, nil, nil
 		overlays = append(overlays, &rulesOnly)
 	}
 

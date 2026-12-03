@@ -68,17 +68,68 @@ type Matcher struct {
 	// (never read from disk): its commands run with ${CLAUDE_PLUGIN_ROOT} and
 	// see Claude-shaped tool names and inputs (see plugin.go).
 	Plugin *PluginRef `json:"-"`
+	// key is the entry's identity for hook_matchers_removed: the canonical
+	// JSON of the decoded entry it was read from (see identity).
+	key string
+}
+
+// UnmarshalJSON decodes a matcher entry and records its identity.
+func (m *Matcher) UnmarshalJSON(data []byte) error {
+	type plain Matcher
+	var p plain
+	if err := json.Unmarshal(data, &p); err != nil {
+		return err
+	}
+	*m = Matcher(p)
+	m.key = canonicalJSON(data)
+	return nil
+}
+
+// identity returns the entry's tombstone key: the key it was read with, else
+// the canonical JSON of its marshalled form (a Matcher built in Go).
+func (m Matcher) identity() string {
+	if m.key != "" {
+		return m.key
+	}
+	type plain Matcher
+	b, err := json.Marshal(plain(m))
+	if err != nil {
+		return ""
+	}
+	return canonicalJSON(b)
+}
+
+// canonicalJSON re-encodes JSON bytes from their decoded value, so two entries
+// that decode to deep-equal values give the same string (map keys sorted).
+func canonicalJSON(data []byte) string {
+	var v any
+	if err := json.Unmarshal(data, &v); err != nil {
+		return string(data)
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return string(data)
+	}
+	return string(b)
 }
 
 // File is the on-disk hooks.json shape: { "hooks": { "<Event>": [ Matcher ] } }.
+// hooks_removed and hook_matchers_removed are the layer's tombstones (the same
+// keys internal/configedit writes): a whole event, or single matcher entries
+// deep-equal to the listed ones, dropped after this layer's own additions.
 type File struct {
-	Hooks map[string][]Matcher `json:"hooks"`
+	Hooks           map[string][]Matcher         `json:"hooks"`
+	HooksRemoved    []string                     `json:"hooks_removed,omitempty"`
+	MatchersRemoved map[string][]json.RawMessage `json:"hook_matchers_removed,omitempty"`
 }
 
 // Config is a parsed, ready-to-query hook set. The zero value is not usable;
 // build one via Load, Parse, or Empty.
 type Config struct {
 	events map[string][]Matcher
+	// This layer's tombstones, applied by Merge after the layer's additions.
+	removedEvents   []string
+	removedMatchers map[string]map[string]bool // event → matcher identity
 
 	mu  sync.Mutex
 	rec map[string]*regexp.Regexp // compiled-matcher cache
@@ -116,6 +167,18 @@ func Parse(data []byte) (*Config, error) {
 	var f File
 	if err := json.Unmarshal(data, &f); err != nil {
 		return c, err
+	}
+	c.removedEvents = f.HooksRemoved
+	for ev, entries := range f.MatchersRemoved {
+		for _, e := range entries {
+			if c.removedMatchers == nil {
+				c.removedMatchers = map[string]map[string]bool{}
+			}
+			if c.removedMatchers[ev] == nil {
+				c.removedMatchers[ev] = map[string]bool{}
+			}
+			c.removedMatchers[ev][canonicalJSON(e)] = true
+		}
 	}
 	if f.Hooks != nil {
 		c.events = f.Hooks

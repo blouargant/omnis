@@ -33,6 +33,38 @@ type Rule struct {
 
 	spec *Spec          // parsed from Rule (nil for regex rules)
 	re   *regexp.Regexp // compiled from Regex (nil for spec rules)
+	// key is the rule's identity for tombstones: the canonical JSON of the
+	// decoded value it was read from (set by UnmarshalJSON). A string "X" and an
+	// object {"rule":"X"} have different keys. See identity.
+	key string
+}
+
+// canonicalJSON re-encodes JSON bytes from their decoded value, so two
+// documents that decode to deep-equal values give the same string (map keys
+// sorted). Invalid input is returned as is.
+func canonicalJSON(data []byte) string {
+	var v any
+	if err := json.Unmarshal(data, &v); err != nil {
+		return string(data)
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return string(data)
+	}
+	return string(b)
+}
+
+// identity returns the rule's tombstone key: the key it was read with, else
+// the canonical JSON of its marshalled form (a Rule built in Go).
+func (r Rule) identity() string {
+	if r.key != "" {
+		return r.key
+	}
+	b, err := json.Marshal(r)
+	if err != nil {
+		return ""
+	}
+	return canonicalJSON(b)
 }
 
 // ruleObj is the object shape used for (un)marshalling, kept separate so the
@@ -53,7 +85,7 @@ func (r *Rule) UnmarshalJSON(data []byte) error {
 		if err := json.Unmarshal(data, &s); err != nil {
 			return err
 		}
-		r.Rule = s
+		*r = Rule{Rule: s, key: canonicalJSON(data)}
 		return nil
 	}
 	var o ruleObj
@@ -65,6 +97,7 @@ func (r *Rule) UnmarshalJSON(data []byte) error {
 	r.Reason = o.Reason
 	r.CWD = o.CWD
 	r.Tools = o.Tools
+	r.key = canonicalJSON(data)
 	return nil
 }
 
