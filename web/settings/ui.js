@@ -170,12 +170,14 @@
     host.appendChild(page);
 
     // Filtering hides rows by their visible text; groups left empty vanish.
+    // o.extraGroups ([{label, items}]) come after the three state groups.
+    const defs = GROUPS.map(([key, i18n, fb]) => ({ label: T(i18n, fb), items: (o.groups && o.groups[key]) || [] }))
+      .concat(o.extraGroups || []);
     const sections = [];
-    for (const [key, i18n, fb] of GROUPS) {
-      const items = (o.groups && o.groups[key]) || [];
-      if (!items.length) continue;
+    for (const { label, items } of defs) {
+      if (!items || !items.length) continue;
       const sec = el("section", "sx-group");
-      sec.appendChild(el("h3", "sx-group-title", T(i18n, fb)));
+      sec.appendChild(el("h3", "sx-group-title", label));
       const rows = [];
       for (const it of items) {
         const r = o.renderRow(it);

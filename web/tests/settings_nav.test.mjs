@@ -26,7 +26,11 @@ test("a legacy id with no new home maps to the section that absorbed it", () => 
 test("legacy ids keep their old name as legacy", () => {
   assert.deepEqual(resolveSection("agent"), { section: "agents", legacy: "agent" });
   assert.deepEqual(resolveSection("a2a"), { section: "connectors", legacy: "a2a" });
-  assert.deepEqual(resolveSection("user-commands"), { section: "skills", legacy: "user-commands" });
+});
+
+test("the old commands id opens the Commands tab of Skills & commands", () => {
+  assert.deepEqual(resolveSection("user-commands"), { section: "skills", legacy: null, tab: "commands" });
+  assert.deepEqual(resolveSection("skills"), { section: "skills", legacy: null });
 });
 
 test("a new id maps to itself, with its first legacy id", () => {

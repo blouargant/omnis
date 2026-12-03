@@ -19,7 +19,7 @@
     { key: "use", items: [
       { id: "connectors", icon: "connectors", legacy: ["mcp", "a2a"] },
       { id: "agents", icon: "agents", legacy: ["agent"] },
-      { id: "skills", icon: "skills", legacy: ["skills", "user-commands"] },
+      { id: "skills", icon: "skills", legacy: [] }, // rewritten: the old id "skills" is its own
       { id: "automations", icon: "automations", legacy: ["automation"] },
     ] },
     { key: "admin", items: [
@@ -35,7 +35,12 @@
 
   // Old ids that are not a `legacy` entry of any item but still resolve (the
   // former Appearance section, folded into Preferences with no legacy id kept).
-  const EXTRA_ALIASES = { appearance: "preferences", squads: "agents", plugins: "agents" };
+  // A value may name a tab of its section ({section, tab}): the old Commands
+  // editor opens the Commands tab of Skills & commands.
+  const EXTRA_ALIASES = {
+    appearance: "preferences", squads: "agents", plugins: "agents",
+    "user-commands": { section: "skills", tab: "commands" },
+  };
 
   const FALLBACK_SECTION = "overview";
 
@@ -55,7 +60,9 @@
       }
     }
     if (Object.prototype.hasOwnProperty.call(EXTRA_ALIASES, id)) {
-      return { section: EXTRA_ALIASES[id], legacy: null };
+      const a = EXTRA_ALIASES[id];
+      if (typeof a === "object") return { section: a.section, legacy: null, tab: a.tab };
+      return { section: a, legacy: null };
     }
     return { section: FALLBACK_SECTION, legacy: null };
   }

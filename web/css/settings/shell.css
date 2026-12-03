@@ -327,3 +327,7 @@ textarea.sx-input.sx-instr-input { font-family: var(--font-mono, ui-monospace, m
 .sx-models-limits { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); column-gap: 12px; }
 .sx-models-limits > .sx-edit-error, .sx-models-limits > .sx-edit-actions { grid-column: 1 / -1; }
 .sx-models-limits .sx-field-label { overflow-wrap: anywhere; }
+
+/* Skills & commands page (web/settings/skills.js): the Skills tab is a drop
+   zone for skill archives. */
+.sx-list.drop-active { outline: 2px dashed var(--accent); outline-offset: 4px; border-radius: var(--radius-md); }

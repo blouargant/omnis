@@ -328,7 +328,7 @@
     }
   }
 
-  // go shows a route: {section, item?, legacy?}. A section without legacy id
+  // go shows a route: {section, item?, legacy?, tab?}. A section without legacy id
   // reopens the one last picked in its switch, else its first. It resolves to
   // the route's sequence number (st.seq moves on when another route starts).
   async function go(route, anchor) {
@@ -351,6 +351,8 @@
     // A bridged section has no detail page: drop the item (an Overview row may
     // name one), so Escape closes the dialog instead of "going back" first.
     st.route = { section, item: isDetailRoute(route, !!def) ? route.item : null, legacy };
+    // A tab hint (e.g. the old "user-commands" id) is for the section's list.
+    if (def && route.tab) st.route.tab = route.tab;
     const seq = ++st.seq;
     syncNav();
     titleEl.textContent = def ? def.title() : navLabel(section);
