@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/blouargant/omnis/internal/configedit"
 )
 
 func userAgentJSON(t *testing.T, home, name string) map[string]any {
@@ -41,6 +40,14 @@ func TestShippedAgentTurnReminderCanBeCleared(t *testing.T) {
 	}
 	if v, ok := userAgentJSON(t, home, "leader")["turn_reminder"]; !ok || v != "" {
 		t.Errorf("overlay should hold turn_reminder \"\": %v", v)
+	}
+	// An unrelated save must not lose the clear.
+	third, etag3 := getParsed(t, r, "agent")
+	if w := doIfMatch(t, r, http.MethodPut, "/api/config/parsed/agent", map[string]any{"data": third.Data}, etag3); w.Code != http.StatusOK {
+		t.Fatalf("put 2: %d %s", w.Code, w.Body.String())
+	}
+	if v, ok := userAgentJSON(t, home, "leader")["turn_reminder"]; !ok || v != "" {
+		t.Errorf("clear lost after a no-op save: %v", v)
 	}
 }
 
@@ -149,5 +156,3 @@ func TestModelsPutRefusesDanglingModelRef(t *testing.T) {
 		t.Fatalf("valid put: %d %s", w.Code, w.Body.String())
 	}
 }
-
-var _ = configedit.EnableHistory

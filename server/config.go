@@ -1426,7 +1426,7 @@ func parsedView(files *configFiles, name string) (data any, warnings []string, s
 					if len(a.DeferredTools) > 0 || declared["deferred_tools"] {
 						agentMap["deferred_tools"] = nonNilStrings(a.DeferredTools)
 					}
-					if a.TurnReminder != "" {
+					if a.TurnReminder != "" || declared["turn_reminder"] {
 						agentMap["turn_reminder"] = a.TurnReminder
 					}
 					if a.ReadOnly || declared["read_only"] {
