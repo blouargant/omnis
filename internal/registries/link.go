@@ -9,7 +9,10 @@ import (
 )
 
 // AddSkillToAgent appends skillName to the agent's skills list in its
-// agent.json. readDir is searched for the existing file (first-existing-wins);
+// agent.json. Legacy single-layer writer, still used by the web UI routes in
+// server/skills.go: it reads one layer and writes the whole file, so it can
+// narrow an "all skills" agent and freeze fields against package updates. The
+// Helper's link_skill_to_agent uses configedit.LinkAgentSkill instead. readDir is searched for the existing file (first-existing-wins);
 // writeDir is where the updated file is saved (always $OMNIS_HOME in the web
 // UI, implementing fork-on-first-edit). The operation is idempotent.
 func AddSkillToAgent(readDir, writeDir, agentName, skillName string) (added bool, err error) {
