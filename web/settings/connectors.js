@@ -567,6 +567,7 @@
     const seq = ++detailSeq;
     detail = { host, route };
     openInput = null;
+    skillsCache = { data: null, errors: {} };
     subscribe();
     host.innerHTML = "";
     host.appendChild(el("div", "sx-meta", T("set.overview.loading")));
@@ -678,22 +679,33 @@
 
     // General: immediate selects.
     const gen = el("div", "sx-conn-general");
-    gen.appendChild(OS.ui.selectField({
+    const typeField = OS.ui.selectField({
       label: T("set.mcp.type"),
       value: http ? "http" : "stdio",
       options: [
         { value: "stdio", label: T("set.mcp.typeStdio") },
         { value: "http", label: T("set.mcp.typeHttp") },
       ],
-      onChange: (v) => changeEntry("mcp", name, (srv) => {
-        if (v === "http") srv.type = "http";
-        else {
-          delete srv.type;
-          // A server with a URL and no command still reads as http: say stdio.
-          if (!srv.command && srv.url) srv.type = "stdio";
+      onChange: async (v) => {
+        // The Connection block shows the other transport's fields after the
+        // change: unsaved edits there are asked about first (Keep ⇒ no change).
+        const conn = host.querySelector('.sx-edit-block[data-block-key="connection"]');
+        if (conn && isDirtyBlock(conn) && !(await OS.ui.confirmLeave())) {
+          typeSel.value = http ? "http" : "stdio";
+          return;
         }
-      }),
-    }));
+        changeEntry("mcp", name, (srv) => {
+          if (v === "http") srv.type = "http";
+          else {
+            delete srv.type;
+            // A server with a URL and no command still reads as http: say stdio.
+            if (!srv.command && srv.url) srv.type = "stdio";
+          }
+        });
+      },
+    });
+    const typeSel = typeField.querySelector("select");
+    gen.appendChild(typeField);
     gen.appendChild(OS.ui.selectField({
       label: T("set.mcp.deferred"),
       hint: T("set.mcp.deferredHint"),
@@ -844,6 +856,18 @@
     return box;
   }
 
+  // GET /api/mcp/skills once per detail visit (each write repaints the page);
+  // refetched after a Sync, whose error is kept so a repaint still shows it.
+  let skillsCache = { data: null, errors: {} };
+  async function skillsData(force) {
+    const c = skillsCache;
+    if (!force && c.data) return c.data;
+    if (!force && c.pending) return c.pending;
+    const p = getJSON("/api/mcp/skills").then((d) => { if (skillsCache === c) c.data = d || null; return d; });
+    c.pending = p;
+    try { return await p; } finally { if (c.pending === p) c.pending = null; }
+  }
+
   function skillsBlock(name, s) {
     const box = el("div", "sx-conn-skills");
     box.appendChild(OS.ui.selectField({
@@ -862,9 +886,10 @@
     const status = el("div", "sx-conn-skills-status");
     box.appendChild(status);
     const locale = () => (window.I18N && window.I18N.locale) || "en";
-    const paint = async (syncError) => {
-      const data = await getJSON("/api/mcp/skills");
+    const paint = async () => {
+      const data = await skillsData(false);
       if (!status.isConnected) return;
+      const syncError = skillsCache.errors[name] || "";
       status.innerHTML = "";
       const row = data && Array.isArray(data.servers) ? data.servers.find((x) => x.server === name) : null;
       if (!row) return; // not known to the server yet
@@ -892,7 +917,13 @@
             err = (body && body.error) || "HTTP " + res.status;
           }
         } catch (e) { err = String((e && e.message) || e); }
-        paint(err);
+        const c = skillsCache;
+        await skillsData(true);
+        if (skillsCache !== c) return; // another visit started meanwhile
+        c.errors[name] = err;
+        // The page may have been repainted during the sync: paint the block on screen.
+        if (status.isConnected) paint();
+        else detailChanged();
       });
       head.appendChild(b);
       status.appendChild(head);
@@ -904,7 +935,7 @@
       const names = Array.isArray(row.skills) ? row.skills : [];
       if (names.length) status.appendChild(el("div", "sx-meta", names.join(", ")));
     };
-    paint("");
+    paint();
     return box;
   }
 
@@ -960,9 +991,14 @@
   }
 
   // ---- inputs pages ----
-  let openInput = null; // {kind, index}: the input whose editor is open (-1: a new one)
+  // The input whose editor is open, by id (never by position: a delete,
+  // here or elsewhere, would shift it onto another input). NEW_INPUT: a new one.
+  const NEW_INPUT = "\u0000new";
+  let openInput = null; // {kind, id}
+  const isNewOpen = (kind) => !!openInput && openInput.kind === kind && openInput.id === NEW_INPUT;
 
-  function inputEditor(kind, inputs, index) {
+  function inputEditor(kind, inputs, openId) {
+    const index = openId === NEW_INPUT ? -1 : inputs.findIndex((x) => x && x.id === openId);
     const inp = index >= 0 ? inputs[index] || {} : {};
     const init = {
       id: str(inp.id),
@@ -1007,6 +1043,12 @@
         }
         const oldId = init.id;
         const h = handleOf(kind);
+        // Renaming an id breaks the ${input:old} references: confirm first.
+        const confirm = index >= 0 && id !== oldId ? {
+          title: T("set.conn.renameInputTitle"),
+          message: T("set.conn.renameInputMsg", { from: oldId, to: id }),
+          confirmText: T("common.rename"),
+        } : undefined;
         const res = afterWrite(await h.save((d) => {
           const list = Array.isArray(d.inputs) ? d.inputs : [];
           if (list.some((x, i) => x && x.id === id && (index < 0 || x.id !== oldId))) {
@@ -1019,8 +1061,12 @@
             list[at] = M.applyMcpEdit(list[at], edit);
           }
           d.inputs = list;
-        }));
-        if (res && res.ok && index < 0) setTimeout(() => { openInput = null; detailChanged(); }, 0);
+        }, confirm ? { confirm } : undefined));
+        if (res && res.ok) {
+          // A new input closes its editor; a renamed one keeps it open under its new id.
+          if (index < 0) setTimeout(() => { openInput = null; detailChanged(); }, 0);
+          else if (id !== oldId && openInput && openInput.kind === kind && openInput.id === oldId) openInput = { kind, id };
+        }
         return res;
       },
     });
@@ -1044,14 +1090,17 @@
     const d = handleOf(kind).doc() || {};
     const inputs = Array.isArray(d.inputs) ? d.inputs : [];
     if (!openInput || openInput.kind !== kind) openInput = null;
+    // The open input is gone (deleted here or elsewhere): close its editor.
+    if (openInput && openInput.id !== NEW_INPUT && !inputs.some((x) => x && x.id === openInput.id)) openInput = null;
     const list = el("div", "sx-conn-inputs");
-    inputs.forEach((inp, i) => {
+    inputs.forEach((inp) => {
       const id = str(inp && inp.id);
       const typeLabel = inp && inp.type === "pickString" ? T("set.conn.inputType.pick") : T("set.conn.inputType.prompt");
+      const isOpen = () => !!openInput && openInput.kind === kind && openInput.id === id;
       const toggle = async () => {
         // Switching editors drops the open one: ask first when it has edits.
         if (!(await OS.ui.confirmLeave())) return;
-        openInput = openInput && openInput.index === i ? null : { kind, index: i };
+        openInput = isOpen() ? null : { kind, id };
         detailChanged();
       };
       list.appendChild(OS.ui.rowEl({
@@ -1064,13 +1113,13 @@
         ],
         onOpen: toggle,
       }));
-      if (openInput && openInput.index === i) list.appendChild(inputEditor(kind, inputs, i));
+      if (isOpen()) list.appendChild(inputEditor(kind, inputs, id));
     });
-    if (!inputs.length && !(openInput && openInput.index < 0)) {
+    if (!inputs.length && !isNewOpen(kind)) {
       list.appendChild(el("p", "settings-hint", kind === "a2a" ? T("set.a2a.noInputs") : T("set.mcp.noInputs")));
     }
-    if (openInput && openInput.index < 0) {
-      list.appendChild(inputEditor(kind, inputs, -1));
+    if (isNewOpen(kind)) {
+      list.appendChild(inputEditor(kind, inputs, NEW_INPUT));
       const close = el("button", "btn-small", T("set.conn.closeNewInput"));
       close.type = "button";
       close.addEventListener("click", async () => {
@@ -1084,10 +1133,10 @@
     add.type = "button";
     add.addEventListener("click", async () => {
       if (!(await OS.ui.confirmLeave())) return;
-      openInput = { kind, index: -1 };
+      openInput = { kind, id: NEW_INPUT };
       detailChanged();
     });
-    if (!(openInput && openInput.index < 0)) list.appendChild(add);
+    if (!isNewOpen(kind)) list.appendChild(add);
     const title = kind === "a2a" ? T("set.conn.a2aInputs") : T("set.conn.mcpInputs");
     OS.ui.detailPage(host, {
       crumbs: crumbs([{ label: title }]),

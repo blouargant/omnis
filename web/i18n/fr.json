@@ -1382,5 +1382,7 @@
   "set.conn.err.json": "JSON invalide : {error}",
   "set.conn.err.jsonObject": "Le JSON doit être un objet ({ … }).",
   "set.conn.err.gone": "« {name} » n'existe plus.",
-  "set.conn.err.inputId": "Un ID ne peut contenir que des lettres, chiffres, _ . et -."
+  "set.conn.err.inputId": "Un ID ne peut contenir que des lettres, chiffres, _ . et -.",
+  "set.conn.renameInputTitle": "Renommer l'entrée",
+  "set.conn.renameInputMsg": "Renommer l'entrée {from} en {to} ? Les champs qui utilisent ${input:{from}} ne seront plus remplis tant que vous ne les aurez pas changés en ${input:{to}}."
 }
