@@ -21,6 +21,7 @@ test("collectAttention lists oauth, provider, then subscription problems", () =>
   });
   assert.deepEqual(items.map((i) => i.kind), ["oauth", "provider", "subscription"]);
   assert.equal(items[0].action, "signIn");
+  assert.deepEqual(items[0].route, { section: "connectors", item: "mcp:aiforge" });
   assert.equal(items[1].detail, "timeout");
   assert.deepEqual(items[1].route, { section: "models", item: "scw" });
   assert.equal(items[2].action, "retrySub");

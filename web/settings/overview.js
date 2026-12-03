@@ -37,7 +37,7 @@
         title: T("set.overview.att.oauth", { server: s.name }, "Sign in to {server}"),
         detail: s.url || "",
         actionLabel: T("set.overview.act.signIn", null, "Sign in"),
-        route: { section: "connectors", item: s.name },
+        route: { section: "connectors", item: "mcp:" + s.name },
         action: "signIn",
         server: s.name,
       });
@@ -83,7 +83,7 @@
         title: T("set.overview.att.skills", { server: s.server }, "Skills sync failed for {server}"),
         detail: s.last_error,
         actionLabel: T("set.overview.act.open", null, "Open"),
-        route: { section: "connectors", item: s.server },
+        route: { section: "connectors", item: "mcp:" + s.server },
       });
     }
     for (const w of asArr(src.configWarnings)) {

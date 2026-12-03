@@ -460,6 +460,7 @@
     refreshMcpAuth: () => {
       if (L()) L().refreshMcpAuth();
       if (st.open && st.route.section === "overview" && OS.overview) OS.overview.refresh();
+      if (st.open && st.route.section === "connectors" && OS.connectors) OS.connectors.refresh();
     },
     refreshEventSubs: () => (L() ? L().refreshEventSubs() : undefined),
   };

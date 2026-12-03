@@ -244,3 +244,11 @@ textarea.sx-input { resize: vertical; }
 .sx-edit-actions { display: flex; gap: 8px; margin-top: 8px; }
 .sx-edit-actions[hidden] { display: none; }
 .sx-edit-actions .sx-save { background: var(--accent); color: #ffffff; border-color: var(--accent); }
+
+/* Connectors page (web/settings/connectors.js): notes under the list and the
+   add/import dialogs (built in the app's .ui-modal shell). */
+.sx-conn-note { margin: 8px 0 0; }
+.sx-dialog-hint { font-size: 11px; color: var(--text-muted); }
+.sx-dialog-error { font-size: 12px; color: var(--danger-fg); }
+.sx-dialog-error[hidden], .user-cmd-field[hidden] { display: none; }
+.user-cmd-field textarea.sx-dialog-textarea { min-height: 180px; }
