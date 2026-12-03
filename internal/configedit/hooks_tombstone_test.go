@@ -82,3 +82,24 @@ func TestPermissionsObjectTombstoneRemoves(t *testing.T) {
 		t.Fatalf("merge = %v", merged)
 	}
 }
+
+// A removal-only edit of a permission tier writes only the tombstone: the
+// generic pass over "permissions" must not leave the rest of the base list in
+// the overlay (it would fork every shipped rule into the user layer).
+func TestPermissionsRemovalWritesOnlyTombstone(t *testing.T) {
+	base := decodeJSON(t, `{"permissions":{"defaultMode":"default","allow":["Read","Grep","Glob"],"deny":["Bash(rm *)"]}}`)
+	desired := decodeJSON(t, `{"permissions":{"defaultMode":"default","allow":["Read","Glob"],"deny":["Bash(rm *)"]}}`)
+	overlay := DiffSection("permissions.json", base, desired)
+	want := decodeJSON(t, `{"permissions":{"allow_removed":["Grep"]}}`)
+	if !reflect.DeepEqual(overlay, want) {
+		t.Fatalf("overlay = %v", overlay)
+	}
+	if merged := MergeSection("permissions.json", []map[string]any{base, overlay}); !reflect.DeepEqual(merged, desired) {
+		t.Fatalf("round trip = %v", merged)
+	}
+	// A reorder alone writes nothing.
+	reordered := decodeJSON(t, `{"permissions":{"defaultMode":"default","allow":["Glob","Read","Grep"],"deny":["Bash(rm *)"]}}`)
+	if ov := DiffSection("permissions.json", base, reordered); ov != nil {
+		t.Fatalf("reorder overlay = %v", ov)
+	}
+}

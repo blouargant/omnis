@@ -98,6 +98,16 @@ func diffCollection(sp collectionSpec, base, desired, overlay map[string]any) {
 				removed = append(removed, e)
 			}
 		}
+		// A nested list (permissions.allow) was also diffed by the generic pass
+		// of its parent, which emits the WHOLE list when it changed. Only the
+		// additions belong in the overlay: drop that copy, and the parent when
+		// it is left empty (a removal-only edit must not fork the base list).
+		if len(sp.path) > 1 {
+			delPath(overlay, sp.path)
+			if p, ok := getPath(overlay, sp.path[:len(sp.path)-1]).(map[string]any); ok && len(p) == 0 {
+				delPath(overlay, sp.path[:len(sp.path)-1])
+			}
+		}
 		if len(added) > 0 {
 			setPath(overlay, sp.path, added)
 		}
