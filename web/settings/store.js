@@ -37,6 +37,9 @@
     const setT = deps.setTimeout || ((f, ms) => setTimeout(f, ms));
     const clearT = deps.clearTimeout || ((id) => clearTimeout(id));
     const notify = (e) => { try { if (deps.notify) deps.notify(e); } catch (_) { /* notifier must not break a write */ } };
+    const after = (name, before, next) => {
+      try { if (deps.afterWrite) deps.afterWrite(name, clone(before), clone(next)); } catch (_) { /* a hook must not break a write */ }
+    };
     const sections = new Map();
     // One queue per store: writes never overlap.
     let queue = Promise.resolve();
@@ -104,7 +107,7 @@
         return { ok: false, reason: "error", message };
       }
 
-      function undoOf(before, writeEtag) {
+      function undoOf(before, writeEtag, written) {
         let used = false;
         return () => {
           if (used) return Promise.resolve({ ok: false, reason: "error", message: "already undone" });
@@ -113,6 +116,7 @@
             const res = await put(before, writeEtag);
             if (res.status !== 200) return refused(res, true);
             doc = clone(before);
+            after(name, written, before);
             writes++;
             etag = (res.body && res.body.etag) || etag;
             const reloadFailed = await reload();
@@ -143,10 +147,11 @@
         const res = await put(draft, etag);
         if (res.status !== 200) return refused(res);
         doc = draft;
+        after(name, before, draft);
         writes++;
         etag = (res.body && res.body.etag) || (res.headers && res.headers.etag) || etag;
         const reloadFailed = await reload();
-        const ev = { type: "saved", section: name, undo: undoOf(before, etag) };
+        const ev = { type: "saved", section: name, undo: undoOf(before, etag, draft) };
         if (g.message) ev.message = g.message;
         if (reloadFailed) ev.reloadFailed = true;
         notify(ev);
@@ -239,9 +244,18 @@
     return { status: res.status, body, headers: { etag: res.headers.get("ETag") || "" } };
   }
 
+  // A write that changes the embedder identity needs a server restart.
+  const afterWrite = (section, before, after) => {
+    if (section !== "models") return;
+    const mm = OS.modelsModel;
+    if (!mm || !mm.embedderFingerprint) return;
+    if (mm.embedderFingerprint(before) !== mm.embedderFingerprint(after) && OS.shell && OS.shell.requireRestart) OS.shell.requireRestart();
+  };
+
   let def = null;
   def = createStore({
     fetchJSON,
+    afterWrite,
     reload: async () => {
       const res = await window.apiFetch("/api/config/reload", { method: "POST" });
       if (!res.ok) throw new Error("reload failed: HTTP " + res.status);

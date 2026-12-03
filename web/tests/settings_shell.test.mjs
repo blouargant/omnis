@@ -79,3 +79,16 @@ test("allowLeave: same route or accepted confirmation lets go", async () => {
   assert.equal(await allowLeave(true, async () => true), true);
   assert.equal(await allowLeave(true, null), true);
 });
+
+const { requireRestart } = require("../settings/shell.js");
+
+test("requireRestart sets the sticky flag and asks the legacy banner", () => {
+  const store = {};
+  const storage = { setItem: (k, v) => { store[k] = v; } };
+  let shown = 0;
+  requireRestart(storage, { showRestartBanner: () => { shown++; } });
+  assert.equal(store.agent_toolkit_restart_required, "1");
+  assert.equal(shown, 1);
+  // Without a legacy banner or storage it still does not throw.
+  requireRestart(null, null);
+});

@@ -56,8 +56,15 @@
     return !!(await confirmLeave());
   }
 
+  // requireRestart records that a restart is pending (sticky flag, read by the
+  // Overview and the legacy banner) and shows the legacy editor's restart banner.
+  function requireRestart(storage, legacy) {
+    try { if (storage) storage.setItem("agent_toolkit_restart_required", "1"); } catch (_) { /* ignore */ }
+    try { if (legacy && legacy.showRestartBanner) legacy.showRestartBanner(); } catch (_) { /* ignore */ }
+  }
+
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { nextEscapeAction, isDetailRoute, menuEntries, allowLeave };
+    module.exports = { nextEscapeAction, isDetailRoute, menuEntries, allowLeave, requireRestart };
     return;
   }
 
@@ -470,5 +477,6 @@
     },
     refreshEventSubs: () => (L() ? L().refreshEventSubs() : undefined),
   };
-  OS.shell = { registerSection, go, route: () => Object.assign({}, st.route), nextEscapeAction, isDetailRoute };
+  OS.shell = { registerSection, go, route: () => Object.assign({}, st.route), nextEscapeAction, isDetailRoute,
+    requireRestart: () => requireRestart(window.localStorage, window.SettingsLegacy) };
 })();

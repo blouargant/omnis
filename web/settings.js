@@ -10341,6 +10341,7 @@ const BASE_PATH = window.BASE_PATH || "";
     mount, hasUnsaved, invalidate, onDialogToggle,
     refreshSchedules, refreshMcpAuth, refreshEventSubs,
     restart: () => doRestart(),
+    showRestartBanner: () => showBanner(true),
   };
 
   document.addEventListener("DOMContentLoaded", () => {

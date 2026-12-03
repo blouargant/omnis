@@ -27,7 +27,7 @@ function fakeTimers() {
 
 // fetchJSON fake: GET answers the loaded doc; PUT answers from a script of
 // responses (objects or functions returning a promise).
-function harness({ data = { a: 1, b: [1] }, etag = "e1", puts = [], confirm = async () => true } = {}) {
+function harness({ data = { a: 1, b: [1] }, etag = "e1", puts = [], confirm = async () => true, afterWrite } = {}) {
   const calls = [];
   const events = [];
   let reloads = 0;
@@ -47,6 +47,7 @@ function harness({ data = { a: 1, b: [1] }, etag = "e1", puts = [], confirm = as
     reload: async () => { reloads++; },
     confirm,
     notify: (e) => events.push(e),
+    afterWrite,
     setTimeout: timers.setTimeout,
     clearTimeout: timers.clearTimeout,
   });
@@ -318,4 +319,32 @@ test("a forced load that answers after a write does not overwrite it", async () 
   await forced;
   assert.deepEqual(s.doc(), { a: 2 });
   assert.equal(s.etag(), "e2");
+});
+
+test("afterWrite gets the pre and post docs once per write and once per undo", async () => {
+  const seen = [];
+  const h = harness({ afterWrite: (n, b, a) => seen.push([n, b, a]), puts: [{ status: 200, body: { etag: "e2" }, headers: {} }, { status: 200, body: { etag: "e3" }, headers: {} }] });
+  const s = h.store.section("models");
+  await s.load();
+  const p = s.change((d) => { d.a = 2; });
+  await h.timers.tick(600);
+  await p;
+  assert.deepEqual(seen, [["models", { a: 1, b: [1] }, { a: 2, b: [1] }]]);
+  await h.events.find((e) => e.type === "saved").undo();
+  assert.equal(seen.length, 2);
+  assert.deepEqual(seen[1], ["models", { a: 2, b: [1] }, { a: 1, b: [1] }]);
+});
+
+test("afterWrite is not called after a 409 or an error, and may throw", async () => {
+  let n = 0;
+  const h = harness({ afterWrite: () => { n++; }, puts: [{ status: 409, body: {}, headers: {} }, { status: 500, body: { error: "x" }, headers: {} }] });
+  const s = h.store.section("models");
+  await s.load();
+  await s.save((d) => { d.a = 2; });
+  await s.save((d) => { d.a = 3; });
+  assert.equal(n, 0);
+  const h2 = harness({ afterWrite: () => { throw new Error("boom"); } });
+  const s2 = h2.store.section("models");
+  await s2.load();
+  assert.deepEqual(await s2.save((d) => { d.a = 2; }), { ok: true });
 });
