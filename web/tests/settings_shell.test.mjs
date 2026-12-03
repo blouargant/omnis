@@ -86,7 +86,7 @@ test("requireRestart sets the sticky flag and asks the legacy banner", () => {
   const store = {};
   const storage = { setItem: (k, v) => { store[k] = v; } };
   let shown = 0;
-  requireRestart(storage, { showRestartBanner: () => { shown++; } });
+  requireRestart(storage, { requireRestart: () => { shown++; } });
   assert.equal(store.agent_toolkit_restart_required, "1");
   assert.equal(shown, 1);
   // Without a legacy banner or storage it still does not throw.

@@ -57,10 +57,10 @@
   }
 
   // requireRestart records that a restart is pending (sticky flag, read by the
-  // Overview and the legacy banner) and shows the legacy editor's restart banner.
-  function requireRestart(storage, legacy) {
+  // Overview and the banner) and shows the restart banner (settings/restart.js).
+  function requireRestart(storage, restart) {
     try { if (storage) storage.setItem("agent_toolkit_restart_required", "1"); } catch (_) { /* ignore */ }
-    try { if (legacy && legacy.showRestartBanner) legacy.showRestartBanner(); } catch (_) { /* ignore */ }
+    try { if (restart && restart.requireRestart) restart.requireRestart(); } catch (_) { /* ignore */ }
   }
 
   if (typeof module !== "undefined" && module.exports) {
@@ -391,6 +391,7 @@
     modalEl.hidden = false;
     document.body.classList.add("settings-modal-open");
     if (L() && L().onDialogToggle) L().onDialogToggle(true);
+    if (OS.restart) OS.restart.placeBanner();
   }
 
   function open() {
@@ -414,6 +415,7 @@
     modalEl.hidden = true;
     document.body.classList.remove("settings-modal-open");
     if (L() && L().onDialogToggle) L().onDialogToggle(false);
+    if (OS.restart) OS.restart.placeBanner();
   }
 
   // requestClose is the user-initiated close (✕, Escape): it asks first when
@@ -503,5 +505,5 @@
     if (st.open && searchEl && searchEl.value.trim()) updateSearch();
   }
   OS.shell = { registerSection, go, refreshSearch, route: () => Object.assign({}, st.route), nextEscapeAction, isDetailRoute,
-    requireRestart: () => requireRestart(window.localStorage, window.SettingsLegacy) };
+    requireRestart: () => requireRestart(window.localStorage, OS.restart) };
 })();

@@ -71,13 +71,6 @@ const BASE_PATH = window.BASE_PATH || "";
     { id: "env-vars",        file: "16-env-vars.md",        label: "Environment Variables", group: "Core Concepts" },
   ];
 
-  const RESTART_FLAG = "agent_toolkit_needs_restart";
-  // Sticky flag: a pending config change touches the embedder, which is built
-  // once on Infrastructure and survives hot-reload — only a full server
-  // restart applies it. Set at save time by detecting an embedder-identity
-  // change in models.json; cleared only by an actual restart.
-  const RESTART_REQUIRED_FLAG = "agent_toolkit_restart_required";
-  const BANNER_DISMISS_FLAG = "agent_toolkit_restart_dismissed";
   const ACTIVE_AGENT_KEY = "agent_toolkit_active_agent";
   const TOOL_GROUPS = ["Bash", "Read", "Write", "Edit", "Grep", "Glob", "revert", "mime", "mcp", "Skill", "calc", "ddg", "serper", "serpapi", "web", "registries", "code_search", "docs"];
   const TOOL_DESCRIPTIONS = {
@@ -195,161 +188,33 @@ const BASE_PATH = window.BASE_PATH || "";
   }
 
   // ─── Banner ────────────────────────────────────────────────────────────
-  // Two mutually-exclusive modes, decided at save time:
-  //   • "reload"  — the change is hot-reloadable; offer Reload only (no
-  //                 downtime, no SSE interruption — in-flight sessions stay
-  //                 on their current generation, new ones get the new config).
-  //   • "restart" — the change touches the embedder, which hot-reload cannot
-  //                 swap (it is process-wide on Infrastructure); offer Restart
-  //                 only, since Reload would silently leave it unapplied.
-  // The restart option is therefore proposed *only* when an embedder change
-  // is pending — every other edit shows Reload.
-  function bannerMode() {
-    return localStorage.getItem(RESTART_REQUIRED_FLAG) === "1" ? "restart" : "reload";
-  }
-
-  function ensureBanner() {
-    let b = document.getElementById("restart-banner");
-    if (b) return b;
-    b = document.createElement("div");
-    b.id = "restart-banner";
-    b.hidden = true;
-    placeBanner(b);
-    return b;
-  }
-
-  // placeBanner puts the reload/restart banner where the user is looking: at the
-  // top of the settings page while the dialog is open (the dialog covers the
-  // chat), otherwise at the top of #chat-area (the flex column) above #chat (the
-  // pane row), so it is a full-width bar — never a flex item inside the pane row
-  // (where it once became a phantom column). A pending reload thus stays visible
-  // after the dialog is closed.
-  function placeBanner(b) {
-    b = b || document.getElementById("restart-banner");
-    if (!b) return;
-    const page = dialogOpen() && document.querySelector("#settings-modal .settings-modal-page");
-    if (page) {
-      if (page.firstChild !== b) page.insertBefore(b, page.firstChild);
-      return;
-    }
-    const area = document.getElementById("chat-area") || document.getElementById("chat");
-    if (b.parentNode !== area || area.firstChild !== b) area.insertBefore(b, area.firstChild);
-  }
-
-  // renderBannerContent (re)builds the banner's text + buttons for the given
-  // mode and (re)binds their handlers. Called on every show so a save that
-  // flips the mode updates the controls in place.
-  function renderBannerContent(b, mode) {
-    if (mode === "restart") {
-      b.innerHTML = `
-        <span class="restart-banner-text">
-          ${escHtml(tr("set.banner.restartText"))}
-        </span>
-        <button type="button" id="restart-banner-btn" class="reload-primary">${escHtml(tr("set.banner.restartBtn"))}</button>
-        <button type="button" id="restart-banner-dismiss" data-tip="${escHtml(tr("set.banner.dismiss"))}">×</button>
-      `;
-      b.querySelector("#restart-banner-btn").addEventListener("click", () => doRestart());
-    } else {
-      b.innerHTML = `
-        <span class="restart-banner-text">
-          ${escHtml(tr("set.banner.reloadText"))}
-        </span>
-        <button type="button" id="restart-banner-reload" class="reload-primary">${escHtml(tr("set.banner.reloadBtn"))}</button>
-        <button type="button" id="restart-banner-dismiss" data-tip="${escHtml(tr("set.banner.dismiss"))}">×</button>
-      `;
-      b.querySelector("#restart-banner-reload").addEventListener("click", () => doReload());
-    }
-    b.querySelector("#restart-banner-dismiss").addEventListener("click", () => {
-      // Persistent dismissal until the next successful save re-arms the banner.
-      localStorage.setItem(BANNER_DISMISS_FLAG, "1");
-      b.hidden = true;
-    });
-  }
-
-  // showBanner arms the banner after a save. restartRequired sets the sticky
-  // embedder flag (it is never cleared here — a later hot-reloadable save must
-  // not downgrade a still-pending embedder restart back to Reload; only an
-  // actual restart clears it).
+  // The restart banner, the restart overlay and the generation pill live in
+  // settings/restart.js (OmnisSettings.restart); the reload mode is gone. These
+  // are thin delegates so the editors below keep working until this file goes.
+  const restartMod = () => (window.OmnisSettings && window.OmnisSettings.restart) || null;
+  function placeBanner() { /* the shell places the banner */ }
   function showBanner(restartRequired) {
-    localStorage.setItem(RESTART_FLAG, "1");
-    if (restartRequired) localStorage.setItem(RESTART_REQUIRED_FLAG, "1");
-    // Re-arm visibility: a fresh save invalidates any earlier dismissal.
-    localStorage.removeItem(BANNER_DISMISS_FLAG);
-    const b = ensureBanner();
-    renderBannerContent(b, bannerMode());
-    // Clear any leftover fade-out state from a previous successful reload
-    // before un-hiding, otherwise the banner would appear in its 0-opacity
-    // / 0-height collapsed state.
-    b.classList.remove("is-fading-out");
-    b.hidden = false;
+    const r = restartMod();
+    if (restartRequired && r) r.requireRestart();
+  }
+  function refreshBannerVisibility() { /* the shell shows a pending banner */ }
+  function refreshGenerationPill() {
+    const r = restartMod();
+    if (r) r.refreshGenerationPill();
+  }
+  function doRestart() {
+    const r = restartMod();
+    return r ? r.restartServer() : Promise.resolve();
   }
 
-  function refreshBannerVisibility() {
-    if (localStorage.getItem(RESTART_FLAG) !== "1") return;
-    if (localStorage.getItem(BANNER_DISMISS_FLAG) === "1") return;
-    const b = ensureBanner();
-    placeBanner(b);
-    renderBannerContent(b, bannerMode());
-    b.classList.remove("is-fading-out");
-    b.hidden = false;
-  }
-
-  function showRestartingOverlay(msg) {
-    let el = document.getElementById("restart-overlay");
-    if (!el) {
-      el = document.createElement("div");
-      el.id = "restart-overlay";
-      el.innerHTML = `
-        <div id="restart-overlay-spinner"></div>
-        <div id="restart-overlay-msg"></div>
-      `;
-      document.body.appendChild(el);
-    }
-    el.querySelector("#restart-overlay-msg").textContent = msg || tr("set.overlay.restarting");
-    el.hidden = false;
-  }
-
-  function hideRestartingOverlay() {
-    const el = document.getElementById("restart-overlay");
-    if (el) el.hidden = true;
-  }
-
-  // doReload performs a hot-reload of the agent generation without
-  // restarting the server. New sessions immediately use the reloaded
-  // config; in-flight sessions stay on the previous generation until
-  // they finish (draining), so streams are never interrupted.
-  //
-  // UX: the banner enters a loading state (spinner on the Reload button,
-  // both action buttons disabled), then fades out on success. On error
-  // the banner stays put so the user can see the failure reason inline
-  // and retry.
+  // doReload hot-reloads the agent generation (no downtime: in-flight sessions
+  // stay on their generation until they finish).
   async function doReload() {
-    const banner = document.getElementById("restart-banner");
-    const reloadBtn = banner && banner.querySelector("#restart-banner-reload");
-    const restartBtn = banner && banner.querySelector("#restart-banner-btn");
-    const textEl = banner && banner.querySelector(".restart-banner-text");
-    const origText = textEl ? textEl.textContent : "";
-    const origReloadHtml = reloadBtn ? reloadBtn.innerHTML : "";
-
-    const setLoading = (on) => {
-      if (!banner) return;
-      banner.classList.toggle("is-loading", !!on);
-      if (reloadBtn) {
-        reloadBtn.disabled = !!on;
-        reloadBtn.innerHTML = on
-          ? `<span class="reload-spinner" aria-hidden="true"></span>${escHtml(tr("set.reload.reloading"))}`
-          : origReloadHtml;
-      }
-      if (restartBtn) restartBtn.disabled = !!on;
-    };
-
     if (hasAnyUnsaved()) {
       if (!await appConfirm(tr("set.reload.unsavedConfirm"))) return;
       await saveActive();
       if (hasUnsavedActive()) return;
     }
-
-    setLoading(true);
     setStatus(tr("set.status.reloadingAgent"));
     try {
       const r = await fetch(BASE_PATH + "/api/config/reload", { method: "POST", headers: authHeaders() });
@@ -358,131 +223,17 @@ const BASE_PATH = window.BASE_PATH || "";
         throw new Error(j.error || `HTTP ${r.status}`);
       }
       const body = await r.json().catch(() => ({}));
-      localStorage.removeItem(RESTART_FLAG);
-      localStorage.removeItem(RESTART_REQUIRED_FLAG);
-      localStorage.removeItem(BANNER_DISMISS_FLAG);
-
       const draining = body.draining_sessions || 0;
-      const summary = draining > 0
+      setStatus(draining > 0
         ? tr("set.reload.summaryDraining", { generation: body.generation, count: draining })
-        : tr("set.reload.summary", { generation: body.generation });
-      setStatus(summary);
-
-      // Animate the banner out before hiding it. The is-fading-out class
-      // stays on the element while hidden so the reverse transition can
-      // never play; showBanner clears the class on re-show.
-      if (banner) {
-        if (textEl) textEl.textContent = tr("set.banner.reloaded");
-        setLoading(false);
-        banner.classList.add("is-fading-out");
-        let done = false;
-        const onEnd = (e) => {
-          // transitionend fires once per animated property; ignore repeats.
-          if (done) return;
-          // Only react to the property we expect to last the full duration.
-          if (e && e.propertyName && e.propertyName !== "opacity") return;
-          done = true;
-          banner.removeEventListener("transitionend", onEnd);
-          banner.hidden = true;
-          if (textEl) textEl.textContent = origText;
-        };
-        banner.addEventListener("transitionend", onEnd);
-        // Fallback for prefers-reduced-motion or browsers that suppress
-        // transitionend (e.g. tab in background).
-        setTimeout(() => onEnd(), 400);
-      }
+        : tr("set.reload.summary", { generation: body.generation }));
       refreshGenerationPill();
-      // Invalidate every parsed-config cache so the next render re-fetches
-      // the on-disk state the runtime just reloaded. Without this, an
-      // editor panel keeps its in-memory copy and the user may see the
-      // pre-save value of fields that weren't directly touched (e.g. the
-      // providers URL after a Save+Reload). Unsaved changes were already
-      // either persisted or discarded by the hasAnyUnsaved check above.
       for (const k of Object.keys(state.parsed)) delete state.parsed[k];
       for (const k of Object.keys(state.raw)) delete state.raw[k];
       if (state.activeFile) renderBody();
-      // Notify the main app shell so it can refresh anything cached from the
-      // server side (squad picker, etc.) without a full page reload.
       window.dispatchEvent(new CustomEvent("omnis:config-reloaded", { detail: { generation: body.generation } }));
     } catch (e) {
-      setLoading(false);
-      if (textEl) {
-        textEl.textContent = tr("set.reload.failedBanner", { error: e.message });
-      }
       setStatus(tr("set.reload.failed", { error: e.message }));
-    }
-  }
-
-  // refreshGenerationPill polls /api/config/status and updates a small
-  // pill in the header that shows the current generation + number of
-  // sessions still draining on previous generations. The pill is hidden
-  // entirely when nothing is draining.
-  let generationPollHandle = null;
-  async function refreshGenerationPill() {
-    try {
-      const r = await fetch(BASE_PATH + "/api/config/status", { headers: authHeaders() });
-      if (!r.ok) return;
-      const body = await r.json();
-      let pill = document.getElementById("generation-pill");
-      if (!pill) {
-        pill = document.createElement("span");
-        pill.id = "generation-pill";
-        pill.className = "generation-pill";
-        const anchor = document.querySelector("#header-actions") || document.querySelector("header");
-        if (anchor) anchor.appendChild(pill); else document.body.appendChild(pill);
-      }
-      const draining = body.draining_sessions || 0;
-      if (draining > 0) {
-        pill.textContent = tr("set.pill.gen", { generation: body.generation, count: draining });
-        pill.hidden = false;
-        if (!generationPollHandle) {
-          generationPollHandle = setInterval(refreshGenerationPill, 5000);
-        }
-      } else {
-        pill.hidden = true;
-        if (generationPollHandle) {
-          clearInterval(generationPollHandle);
-          generationPollHandle = null;
-        }
-      }
-    } catch (_) { /* ignore */ }
-  }
-
-  async function doRestart() {
-    if (!await appConfirm(tr("set.restart.confirm"))) return;
-    setStatus(tr("set.restart.restarting"));
-    showRestartingOverlay(tr("set.overlay.restartingFull"));
-    try {
-      const r = await fetch(BASE_PATH + "/api/server/restart", { method: "POST", headers: authHeaders() });
-      if (!r.ok) {
-        const j = await r.json().catch(() => ({}));
-        throw new Error(j.error || `HTTP ${r.status}`);
-      }
-      localStorage.removeItem(RESTART_FLAG);
-      localStorage.removeItem(RESTART_REQUIRED_FLAG);
-      localStorage.removeItem(BANNER_DISMISS_FLAG);
-      const b = document.getElementById("restart-banner");
-      if (b) b.hidden = true;
-      setStatus(tr("set.restart.pageReload"));
-      showRestartingOverlay(tr("set.overlay.restartingFull"));
-      // Poll /api/health until reachable, then reload.
-      const start = Date.now();
-      const tick = async () => {
-        try {
-          const h = await fetch(BASE_PATH + "/api/health");
-          if (h.ok) { window.location.reload(); return; }
-        } catch (_) { /* not yet up */ }
-        if (Date.now() - start > 30000) {
-          hideRestartingOverlay();
-          setStatus(tr("set.restart.notBack"));
-          return;
-        }
-        setTimeout(tick, 750);
-      };
-      setTimeout(tick, 1000);
-    } catch (e) {
-      hideRestartingOverlay();
-      setStatus(tr("set.restart.failed", { error: e.message }));
     }
   }
 
@@ -10345,12 +10096,6 @@ const BASE_PATH = window.BASE_PATH || "";
   window.SettingsLegacy = {
     mount, hasUnsaved, invalidate, onDialogToggle,
     refreshSchedules, refreshMcpAuth, refreshEventSubs,
-    restart: () => doRestart(),
-    showRestartBanner: () => showBanner(true),
   };
 
-  document.addEventListener("DOMContentLoaded", () => {
-    refreshBannerVisibility();
-    refreshGenerationPill();
-  });
 })();

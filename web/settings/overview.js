@@ -230,7 +230,8 @@
     } else if (it.action === "update") {
       await openUpdate(it);
     } else if (it.action === "restart") {
-      if (L && L.restart) await L.restart();
+      const R = window.OmnisSettings && window.OmnisSettings.restart;
+      if (R) await R.restartServer();
     } else if (it.action === "retrySub") {
       try {
         const r = await apiFetch("/api/event-subscriptions/" + encodeURIComponent(it.id), {
