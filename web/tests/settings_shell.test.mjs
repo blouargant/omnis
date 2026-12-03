@@ -90,3 +90,12 @@ test("requireRestart sets the sticky flag and shows the restart banner", () => {
   // Without a banner or storage it still does not throw.
   requireRestart(null, null);
 });
+
+const { shouldWarnOnUnload } = require("../settings/shell.js");
+
+test("shouldWarnOnUnload warns only while an edit block is dirty", () => {
+  assert.equal(shouldWarnOnUnload(() => true), true);
+  assert.equal(shouldWarnOnUnload(() => false), false);
+  assert.equal(shouldWarnOnUnload(undefined), false);
+  assert.equal(shouldWarnOnUnload(() => { throw new Error("x"); }), false);
+});

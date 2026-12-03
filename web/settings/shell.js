@@ -61,8 +61,14 @@
     try { if (restart && restart.requireRestart) restart.requireRestart(); } catch (_) { /* ignore */ }
   }
 
+  // shouldWarnOnUnload: a tab reload or close asks first while an edit block
+  // holds unsaved text (pageDirty is OS.ui.pageDirty, absent => no).
+  function shouldWarnOnUnload(pageDirty) {
+    try { return typeof pageDirty === "function" && !!pageDirty(); } catch (_) { return false; }
+  }
+
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { nextEscapeAction, isDetailRoute, menuEntries, allowLeave, requireRestart };
+    module.exports = { nextEscapeAction, isDetailRoute, menuEntries, allowLeave, requireRestart, shouldWarnOnUnload };
     return;
   }
 
@@ -410,6 +416,13 @@
     if (e.key !== "," || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
     e.preventDefault();
     if (!st.open) open(); // already open: stay on the current section
+  });
+
+  // Reloading or closing the tab with unsaved text in an edit block asks first.
+  window.addEventListener("beforeunload", (e) => {
+    if (!shouldWarnOnUnload(OS.ui && OS.ui.pageDirty)) return;
+    e.preventDefault();
+    e.returnValue = "";
   });
 
   // refreshSection calls the refresh() of a registered section when it is on

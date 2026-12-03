@@ -147,3 +147,11 @@ test("mergeImport R3: different input renamed and refs rewritten", () => {
   // Existing servers are never touched.
   assert.deepEqual(r.doc.servers.a, doc.servers.a);
 });
+
+// Replaces the old settings.js whitelist test: an MCP save keeps deferred,
+// read_only and requires when another field is edited.
+test("applyMcpEdit keeps deferred, read_only and requires", () => {
+  const server = { command: "x", deferred: true, read_only: true, requires: [{ command: "gh", install: "brew install gh" }] };
+  assert.deepEqual(M.applyMcpEdit(server, { command: "y" }), { ...server, command: "y" });
+  assert.deepEqual(M.applyMcpEdit({ command: "x", deferred: true }, { deferred: false }), { command: "x", deferred: false });
+});
