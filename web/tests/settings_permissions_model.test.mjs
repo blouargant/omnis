@@ -104,4 +104,6 @@ test("search entries", () => {
   assert.ok(e.some((x) => x.label === "Bash(rm *)"));
   assert.ok(e.some((x) => x.label.startsWith("T:")));
   assert.equal(e[0].route.section, "permissions");
+  const deny = e.find((x) => x.label === "Bash(rm *)");
+  assert.equal(deny.route.item, "rule:deny:" + M.canonical("Bash(rm *)"));
 });

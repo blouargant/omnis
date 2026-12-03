@@ -120,7 +120,7 @@
           label: it.text,
           path: [t("set.perm.title"), t("set.perm.tier." + tier)],
           keywords: [tier, it.reason].filter(Boolean),
-          route: { section: "permissions", item: tier + ":" + it.key },
+          route: { section: "permissions", item: "rule:" + tier + ":" + it.key },
         });
       }
     }
