@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"google.golang.org/adk/v2/agent/llmagent"
 	"google.golang.org/adk/v2/model"
@@ -382,7 +383,7 @@ func skillPermissionOverlays(runtime RuntimeSettings) []*permissions.Config {
 			for _, dir := range searchDirs {
 				entries, _ := os.ReadDir(dir)
 				for _, e := range entries {
-					if !e.IsDir() || seenSkill[e.Name()] {
+					if !e.IsDir() || strings.HasPrefix(e.Name(), ".") || seenSkill[e.Name()] {
 						continue
 					}
 					seenSkill[e.Name()] = true

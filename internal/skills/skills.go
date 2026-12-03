@@ -458,7 +458,7 @@ func (d *multiDirRoot) ReadDir(n int) ([]fs.DirEntry, error) {
 		for _, base := range d.bases {
 			all, _ := fs.ReadDir(base, ".")
 			for _, e := range all {
-				if e.IsDir() && !seen[e.Name()] {
+				if e.IsDir() && !strings.HasPrefix(e.Name(), ".") && !seen[e.Name()] {
 					d.entries = append(d.entries, e)
 					seen[e.Name()] = true
 				}

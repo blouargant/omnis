@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -157,13 +159,14 @@ func copySkillDir(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	return copyTree(root, root, dst, 0)
+	return copyTree(root, root, dst, map[string]bool{})
 }
 
-func copyTree(root, dir, dst string, depth int) error {
-	if depth > 16 {
-		return nil
-	}
+// copyTree copies dir (a resolved real path) into dst. stack holds the real
+// dirs on the current recursion path, so a link back to an ancestor is skipped.
+func copyTree(root, dir, dst string, stack map[string]bool) error {
+	stack[dir] = true
+	defer delete(stack, dir)
 	if err := os.MkdirAll(dst, 0o755); err != nil {
 		return err
 	}
@@ -190,7 +193,10 @@ func copyTree(root, dir, dst string, depth int) error {
 		}
 		switch {
 		case info.IsDir():
-			if err := copyTree(root, p, target, depth+1); err != nil {
+			if stack[p] {
+				continue
+			}
+			if err := copyTree(root, p, target, stack); err != nil {
 				return err
 			}
 		case info.Mode().IsRegular():
@@ -819,6 +825,7 @@ func registerSkillsRoutes(rg *gin.RouterGroup, deps skillsDeps) {
 				return
 			}
 			defer os.RemoveAll(tmp)
+			_ = os.Chmod(tmp, 0o755)
 			if err := copySkillDir(sourceDir, tmp); err != nil {
 				c.JSON(http.StatusInternalServerError, skillsErr("FS_ERROR", err.Error()))
 				return
@@ -829,11 +836,31 @@ func registerSkillsRoutes(rg *gin.RouterGroup, deps skillsDeps) {
 				c.JSON(http.StatusInternalServerError, skillsErr("FS_ERROR", err.Error()))
 				return
 			}
+			// Never remove a dir we did not create: a concurrent fork (or the
+			// user's own files) may already be there.
+			conflict := func() {
+				body := gin.H{"error": "file changed on disk since it was loaded"}
+				if st, err := os.Stat(writeSkillMD); err == nil {
+					body["mtime"] = st.ModTime()
+				}
+				c.JSON(http.StatusConflict, body)
+			}
+			if _, err := os.Stat(writeSkillMD); err == nil {
+				conflict()
+				return
+			}
 			if _, err := os.Stat(writeDir); err == nil {
-				// Only reachable when the dir holds no SKILL.md (not a skill).
-				_ = os.RemoveAll(writeDir)
+				// A dir with no SKILL.md (stray files): only an empty one can be replaced.
+				if err := os.Remove(writeDir); err != nil {
+					conflict()
+					return
+				}
 			}
 			if err := os.Rename(tmp, writeDir); err != nil {
+				if errors.Is(err, syscall.EEXIST) || errors.Is(err, syscall.ENOTEMPTY) {
+					conflict()
+					return
+				}
 				c.JSON(http.StatusInternalServerError, skillsErr("FS_ERROR", err.Error()))
 				return
 			}
