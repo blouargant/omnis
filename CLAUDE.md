@@ -8631,7 +8631,9 @@ A Helper-backed **drafting** chat for a **custom** agent's **System Instruction*
 section. It is the agent-side analogue of the **collection-context drafting
 assistant** (see "Drafting assistant (web UI)" under Collection context) — same
 propose-then-commit contract — but tuned for agent authoring. Entirely in
-[web/settings.js](web/settings.js) `openAgentInstructionAssistant`; **no server
+[web/settings/agent-assistant.js](web/settings/agent-assistant.js)
+(`OmnisSettings.agentAssistant.open`; the new agent page and the legacy
+`openAgentInstructionAssistant` delegate both call it); **no server
 changes** (reuses the Helper squad + `POST /api/sessions[/:id/messages]` + the
 `hidden` session flag).
 
@@ -9190,8 +9192,15 @@ in later plans.
   plan 3 hashes the authored view.
 - **Agents & squads (plan 3, in progress)**: [agents.js](web/settings/agents.js)
   is the registered section (list page with Agents / Squads / Plugins tabs, row ⋯
-  menus, section menu, `json:agent` page; agent/squad/plugin/fleet detail routes
-  are a placeholder until later tasks); pure helpers in
+  menus, section menu, `json:agent` and `json:agent:<name>` pages, and the agent
+  page `agent:<name>`: General / Instruction / Tools / Sub-agents / Skills /
+  Connectors / Behaviour / Lessons / Advanced blocks — selects, toggles and chips
+  write at once through `store.change`, text fields through edit blocks; a
+  built-in agent is read-only except Enabled; squad/plugin/fleet routes are a
+  placeholder until later tasks); the instruction drafting assistant moved to
+  [agent-assistant.js](web/settings/agent-assistant.js)
+  (`OmnisSettings.agentAssistant.open(agent, {instruction, description})`,
+  settings.js delegates to it); pure helpers in
   [agents-model.js](web/settings/agents-model.js). Old ids `squads`/`plugins`
   resolve to it. A plugin switch is a `PUT /api/plugins/:name`, not a store
   write (no Undo).

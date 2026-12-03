@@ -276,3 +276,31 @@ textarea.sx-input.sx-json-input {
   font-size: 12px; line-height: 1.5; white-space: pre; overflow-wrap: normal; overflow-x: auto;
   min-height: 240px; tab-size: 2;
 }
+
+/* Agent page: toggle chips (tool groups, team, skills, connectors), the
+   instruction's token estimate and assistant button, lessons. */
+.sx-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.sx-chip {
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.sx-chip:hover:not(:disabled) { background: var(--bg-raised-hover); color: var(--text); }
+.sx-chip.is-on { color: var(--accent); border-color: var(--accent); background: var(--accent-bg-soft); }
+.sx-chip:disabled { opacity: 0.5; cursor: default; }
+.sx-agent-page .sx-field-toggle input:disabled + .sx-field-toggle-body { opacity: 0.6; }
+.sx-agent-page textarea.sx-input:disabled, .sx-agent-page input.sx-input:disabled, .sx-agent-page select.sx-input:disabled { opacity: 0.7; }
+.sx-agent-tools > .sx-edit-block, .sx-agent-behaviour > .sx-edit-block { padding-top: 4px; }
+.sx-instr-bar { display: flex; justify-content: flex-start; margin-bottom: 6px; }
+.sx-instr-count { margin-top: 4px; }
+textarea.sx-input.sx-instr-input { font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; line-height: 1.5; min-height: 200px; }
+.sx-lessons { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.sx-lesson { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+.sx-lesson-tool { font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; color: var(--text-muted); }
+.sx-lesson-text { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; color: var(--text); }
