@@ -46,9 +46,9 @@ test("applyRuleEdit switches rule/regex, keeps unknown keys, drops empties", () 
 
 const doc = () => ({ permissions: { defaultMode: "default", allow: ["Read", { rule: "Edit", reason: "r" }], deny: ["Bash(rm *)"] } });
 
-test("ruleItems aligns origins and handles missing", () => {
+test("ruleItems looks origins up by identity and handles missing", () => {
   const d = doc();
-  const it = M.ruleItems(d, { "permissions.allow": ["system", "user"] }, {});
+  const it = M.ruleItems(d, { "permissions.allow": { [M.canonical("Read")]: "system" } }, {});
   assert.equal(it.allow[0].origin, "system");
   assert.equal(it.allow[0].shipped, true);
   assert.equal(it.allow[1].origin, "user");
@@ -57,10 +57,24 @@ test("ruleItems aligns origins and handles missing", () => {
   assert.equal(it.allow[1].key, M.canonical({ rule: "Edit", reason: "r" }));
   assert.deepEqual(it.ask, []);
   const no = M.ruleItems(d, undefined, {});
-  assert.equal(no.deny[0].origin, "");
+  assert.equal(no.deny[0].origin, "user");
   assert.equal(no.deny[0].shipped, false);
   assert.equal(no.deny[0].tier, "deny");
   assert.deepEqual(M.ruleItems(null, null, {}), { deny: [], ask: [], allow: [] });
+});
+
+// The review's repro: deny = [S1, S2 (system), U1]; after deleting S1 the
+// origins hold S2 and U1 only. The Undo restores S1 in front: S2 must still
+// read as shipped (it used to shift onto U1's "user" slot).
+test("ruleItems origins survive a reordered list (Undo)", () => {
+  const origins = { "permissions.deny": { [M.canonical("S2")]: "system", [M.canonical("U1")]: "user" } };
+  const restored = { permissions: { deny: ["S1", "S2", "U1"] } };
+  const it = M.ruleItems(restored, origins, {});
+  assert.deepEqual(it.deny.map((r) => r.origin), ["user", "system", "user"]);
+  assert.equal(it.deny[1].shipped, true);
+  // An edited shipped rule is a new identity: user, not shipped.
+  const edited = { permissions: { deny: [{ rule: "S2", reason: "x" }] } };
+  assert.equal(M.ruleItems(edited, origins, {}).deny[0].shipped, false);
 });
 
 test("findRule", () => {

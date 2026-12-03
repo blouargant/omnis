@@ -360,6 +360,32 @@ test("meta() returns the origins of the last load, {} before one", async () => {
   assert.deepEqual(s.meta(), { origins });
 });
 
+test("meta() takes the origins a write and its Undo answer", async () => {
+  const origins = { "permissions.deny": { '"S1"': "system", '"S2"': "system" } };
+  const afterDelete = { "permissions.deny": { '"S2"': "system" } };
+  const afterUndo = { "permissions.deny": { '"S1"': "system", '"S2"': "system" } };
+  const h = harness({ origins, puts: [
+    { status: 200, body: { etag: "e2", origins: afterDelete }, headers: {} },
+    { status: 200, body: { etag: "e3", origins: afterUndo }, headers: {} },
+  ] });
+  const s = h.store.section("permissions");
+  await s.load();
+  await s.save((d) => { d.a = 2; });
+  assert.deepEqual(s.meta(), { origins: afterDelete });
+  const saved = h.events.find((e) => e.type === "saved");
+  await saved.undo();
+  assert.deepEqual(s.meta(), { origins: afterUndo });
+});
+
+test("meta() keeps the origins when a write answers none", async () => {
+  const origins = { "permissions.allow": { '"Read"': "system" } };
+  const h = harness({ origins });
+  const s = h.store.section("permissions");
+  await s.load();
+  await s.save((d) => { d.a = 2; });
+  assert.deepEqual(s.meta(), { origins });
+});
+
 test("meta() origins are empty when the GET carries none", async () => {
   const h = harness();
   const s = h.store.section("mcp");

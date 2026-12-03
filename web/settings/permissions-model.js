@@ -29,14 +29,22 @@
 
   const perms = (doc) => (isObj(doc) && isObj(doc.permissions) ? doc.permissions : {});
 
+  // originOf looks an entry up in a server origins map ({canonical: layer}):
+  // an entry it does not list is the user's own ("user", never shipped).
+  function originOf(map, key) {
+    const o = isObj(map) && typeof map[key] === "string" ? map[key] : "";
+    return o || "user";
+  }
+
+  // origins: {"permissions.<tier>": {<canonical rule>: layer}} from the server.
   function ruleItems(doc, origins, opts) { // eslint-disable-line no-unused-vars
     const p = perms(doc);
     const out = { deny: [], ask: [], allow: [] };
     for (const tier of TIERS) {
-      const org = arr(origins && origins["permissions." + tier]);
-      out[tier] = arr(p[tier]).map((rule, i) => {
+      const org = origins && origins["permissions." + tier];
+      out[tier] = arr(p[tier]).map((rule) => {
         const o = isObj(rule) ? rule : {};
-        const origin = typeof org[i] === "string" ? org[i] : "";
+        const origin = originOf(org, canonical(rule));
         return {
           tier,
           key: canonical(rule),
@@ -127,7 +135,7 @@
     return out;
   }
 
-  const api = { TIERS, MODES, canonical, ruleText, ruleItems, findRule, applyRuleEdit,
+  const api = { TIERS, MODES, canonical, originOf, ruleText, ruleItems, findRule, applyRuleEdit,
     setRules, removeRule, moveRule, addRule, permissionsSearchEntries };
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;

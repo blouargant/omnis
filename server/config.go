@@ -798,13 +798,7 @@ func registerConfigRoutes(rg *gin.RouterGroup, files configFiles, restart *resta
 		}
 		// Which layer each permission rule / hook matcher comes from. Not part
 		// of the ETag (it covers data only).
-		if name == "permissions" || name == "hooks" {
-			if fname, ok := configedit.FileNameForSection(name); ok {
-				if origins, oerr := sectionOrigins(fname); oerr == nil {
-					resp["origins"] = origins
-				}
-			}
-		}
+		attachOrigins(resp, name)
 		c.JSON(http.StatusOK, resp)
 	})
 
@@ -1231,6 +1225,9 @@ func registerConfigRoutes(rg *gin.RouterGroup, files configFiles, restart *resta
 			c.Header("ETag", newTag)
 			resp["etag"] = newTag
 		}
+		// The layers after this write, so the client's shipped/user marks
+		// follow the written (or undone) entries.
+		attachOrigins(resp, name)
 		c.JSON(http.StatusOK, resp)
 	})
 }

@@ -81,6 +81,12 @@
         return p;
       }
 
+      // A write (or Undo) answers the layers after it (permissions/hooks):
+      // the GET's are stale once the doc changed.
+      function takeOrigins(res) {
+        if (res && res.body && res.body.origins) origins = res.body.origins;
+      }
+
       async function put(data, ifMatch) {
         try {
           return await deps.fetchJSON(path, { method: "PUT", headers: { "If-Match": ifMatch }, body: { data } });
@@ -120,6 +126,7 @@
             after(name, written, before);
             writes++;
             etag = (res.body && res.body.etag) || etag;
+            takeOrigins(res);
             const reloadFailed = await reload();
             notify(reloadFailed ? { type: "undone", section: name, reloadFailed } : { type: "undone", section: name });
             changed();
@@ -151,6 +158,7 @@
         after(name, before, draft);
         writes++;
         etag = (res.body && res.body.etag) || (res.headers && res.headers.etag) || etag;
+        takeOrigins(res);
         const reloadFailed = await reload();
         const ev = { type: "saved", section: name, undo: undoOf(before, etag, draft) };
         if (g.message) ev.message = g.message;
@@ -205,7 +213,8 @@
         doc: () => clone(doc),
         etag: () => etag,
         warnings: () => warnings.slice(),
-        // Sidecar of the last GET (permissions/hooks: the layer of each entry); {} before a load.
+        // Sidecar of the last GET or write (permissions/hooks: the layer of
+        // each entry, keyed by its canonical JSON); {} before a load.
         meta: () => (origins === null ? {} : clone({ origins })),
         change: (mutate, o) => add(mutate, o, false),
         save: (mutate, o) => add(mutate, o, true),

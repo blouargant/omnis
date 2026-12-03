@@ -31,7 +31,7 @@ test("matcherMeaning", () => {
 
 test("hookItems reads the shipped entry with its origin", () => {
   const doc = shipped();
-  const items = m.hookItems(doc, { "hooks.PreToolUse": ["system"] }, {});
+  const items = m.hookItems(doc, { "hooks.PreToolUse": { [canonical(doc.hooks.PreToolUse[0])]: "system" } }, {});
   const it = items.PreToolUse[0];
   assert.equal(it.key, canonical(doc.hooks.PreToolUse[0]));
   assert.equal(it.matcher, "Bash");
@@ -40,6 +40,9 @@ test("hookItems reads the shipped entry with its origin", () => {
   assert.equal(it.origin, "system");
   assert.equal(it.commands.length, 1);
   assert.deepEqual(m.hookItems({}, null, {}).PreToolUse || [], []);
+  // Absent from the map (no origins, or an edited entry): the user's own.
+  assert.equal(m.hookItems(doc, null, {}).PreToolUse[0].origin, "user");
+  assert.equal(m.hookItems(doc, { "hooks.PreToolUse": { other: "system" } }, {}).PreToolUse[0].shipped, false);
   assert.equal(m.findHook(doc, "PreToolUse", it.key), doc.hooks.PreToolUse[0]);
   assert.equal(m.findHook(doc, "Stop", it.key), null);
 });

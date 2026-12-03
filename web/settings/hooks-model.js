@@ -11,12 +11,10 @@
 
   // Read lazily: the browser loads permissions-model.js before this file, but
   // do not depend on load order at definition time.
-  function canonical(v) {
-    const pm = typeof module !== "undefined" && module.exports
-      ? require("./permissions-model.js")
-      : (window.OmnisSettings || {}).permissionsModel;
-    return pm.canonical(v);
-  }
+  const pmodel = () => (typeof module !== "undefined" && module.exports
+    ? require("./permissions-model.js")
+    : (window.OmnisSettings || {}).permissionsModel);
+  const canonical = (v) => pmodel().canonical(v);
 
   function matcherMeaning(event) {
     if (event === "PreToolUse" || event === "PostToolUse") return "tool";
@@ -27,18 +25,21 @@
 
   const hooksOf = (doc) => (isObj(doc) && isObj(doc.hooks) ? doc.hooks : {});
 
+  // origins: {"hooks.<Event>": {<canonical entry>: layer}} from the server; an
+  // entry absent from the map is the user's own.
   function hookItems(doc, origins, opts) { // eslint-disable-line no-unused-vars
     const h = hooksOf(doc);
     const out = {};
     for (const event of Object.keys(h)) {
-      const org = arr(origins && origins["hooks." + event]);
-      out[event] = arr(h[event]).map((entry, i) => {
+      const org = origins && origins["hooks." + event];
+      out[event] = arr(h[event]).map((entry) => {
         const e = isObj(entry) ? entry : {};
         const commands = arr(e.hooks);
-        const origin = typeof org[i] === "string" ? org[i] : "";
+        const key = canonical(entry);
+        const origin = pmodel().originOf(org, key);
         return {
           event,
-          key: canonical(entry),
+          key,
           entry,
           matcher: typeof e.matcher === "string" ? e.matcher : "",
           commands,
