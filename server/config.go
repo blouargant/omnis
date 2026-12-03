@@ -935,7 +935,33 @@ func registerConfigRoutes(rg *gin.RouterGroup, files configFiles, restart *resta
 								if isEmptyOverlayValue(v) {
 									continue
 								}
+								// "builtin": false is the AgentEntry default (a nil *bool
+								// resolves to false), so an echoed false against an agent
+								// whose agent.json has no such key (coder, code_docs,
+								// code_scout) would diff as a new key and fork a
+								// {"builtin": false} overlay on every save. Only a true
+								// value is ever authored; drop the default.
+								if k == "builtin" && v == false {
+									continue
+								}
 								cleanAgent[k] = v
+							}
+						}
+						// The GET hands back the RESOLVED description/tools/skills/
+						// mcp_servers, and the resolver lets the instruction.md
+						// frontmatter override the authored ones (applyInstructionFrontmatter).
+						// A value equal to what the frontmatter dictates is therefore not
+						// an authored override: echoing it back (omnis: description in
+						// instruction.md vs registry agent.json) forked a stray overlay.
+						// Drop it; the frontmatter keeps winning at runtime regardless.
+						if fm := agent.ReadAgentInstructionFrontmatter(agentName); fm.HasAny() {
+							if d, _ := cleanAgent["description"].(string); fm.Description != "" && strings.TrimSpace(d) == fm.Description {
+								delete(cleanAgent, "description")
+							}
+							for key, fmv := range map[string][]string{"tools": fm.Tools, "skills": fm.Skills, "mcp_servers": fm.MCPServers} {
+								if len(fmv) > 0 && sameStringList(cleanAgent[key], fmv) {
+									delete(cleanAgent, key)
+								}
 							}
 						}
 
@@ -1091,13 +1117,20 @@ func registerConfigRoutes(rg *gin.RouterGroup, files configFiles, restart *resta
 			c.JSON(status, body)
 			return
 		}
-		if err := os.MkdirAll(filepath.Dir(writePath), 0o755); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-			return
-		}
-		if err := atomicWriteFile(writePath, out); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-			return
+		// An empty delta against a file that does not exist yet is a no-op
+		// interaction: write nothing (no stray `{}` overlay in the user layer).
+		// An existing file is still rewritten, so restoring to defaults works.
+		_, statErr := os.Stat(writePath)
+		skipWrite := os.IsNotExist(statErr) && strings.TrimSpace(string(out)) == "{}"
+		if !skipWrite {
+			if err := os.MkdirAll(filepath.Dir(writePath), 0o755); err != nil {
+				c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+				return
+			}
+			if err := atomicWriteFile(writePath, out); err != nil {
+				c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+				return
+			}
 		}
 		st, _ := os.Stat(writePath)
 		var mtime time.Time
@@ -1334,4 +1367,33 @@ func parsedView(files *configFiles, name string) (data any, warnings []string, s
 		}
 	}
 	return parsed, configWarnings, 0, nil
+}
+
+// sameStringList reports whether v (a decoded JSON array or []string) holds
+// exactly the strings in want, in order.
+func sameStringList(v any, want []string) bool {
+	var got []string
+	switch t := v.(type) {
+	case []string:
+		got = t
+	case []any:
+		for _, e := range t {
+			str, ok := e.(string)
+			if !ok {
+				return false
+			}
+			got = append(got, str)
+		}
+	default:
+		return false
+	}
+	if len(got) != len(want) {
+		return false
+	}
+	for i := range got {
+		if got[i] != want[i] {
+			return false
+		}
+	}
+	return true
 }
