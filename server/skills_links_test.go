@@ -186,7 +186,14 @@ func TestForceDeleteRefusesEmptyingAgentList(t *testing.T) {
 	f := newFreshSkillsFixture(t, `{"name":"helper","description":"Helper","enabled":true,"leader":false,"builtin":true,"tools":["Read","Skill"],"skills":["x"]}`, nil)
 	dir := writeSkill(t, filepath.Join(f.home, "registry/skills"), "x")
 
-	w := do(t, f.r, http.MethodDelete, "/api/skills/registry/x?force=1", nil)
+	// The plain delete already says a forced one would be refused for helper.
+	w := do(t, f.r, http.MethodDelete, "/api/skills/registry/x", nil)
+	det, _ := skillBody(t, w.Body.Bytes())["details"].(map[string]any)
+	if we, _ := det["would_empty"].([]any); w.Code != http.StatusConflict || len(we) != 1 || we[0] != "helper" {
+		t.Errorf("plain delete: %d %s", w.Code, w.Body.String())
+	}
+
+	w = do(t, f.r, http.MethodDelete, "/api/skills/registry/x?force=1", nil)
 	if w.Code != http.StatusConflict {
 		t.Fatalf("want 409, got %d %s", w.Code, w.Body.String())
 	}

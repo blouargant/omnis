@@ -1670,7 +1670,7 @@
   "set.skills.uploaded": "Skill \"{name}\" uploaded.",
   "set.skills.uploadFailed": "Upload failed: {error}",
   "set.skills.uploadCancelled": "Upload cancelled.",
-  "set.skills.overwriteMsg": "\"{name}\" already exists. Overwrite?",
+  "set.skills.overwriteMsg": "\"{name}\" already exists. Replace it with the uploaded skill? A shipped or plugin copy stays on disk, hidden behind yours.",
   "set.skills.overwrite": "Overwrite",
   "set.skills.dropHint": "Drop a .zip or .tar.gz skill archive here to upload it.",
   "set.skills.newCommand": "New command…",
@@ -1722,5 +1722,7 @@
   "set.skills.reload": "Reload",
   "set.skills.saveFailed": "Save failed: {error}",
   "set.skills.notFound": "Skill \"{name}\" not found.",
-  "set.skills.detailFailed": "The skill could not be loaded: {error}"
+  "set.skills.detailFailed": "The skill could not be loaded: {error}",
+  "set.skills.err.nameTaken": "A skill named \"{name}\" already exists. Pick another name, or open it to edit.",
+  "set.skills.deleteWouldEmpty": "{agents} list only \"{name}\": removing it would leave an empty list, which means every skill. Change those agents' skills first."
 }

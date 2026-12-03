@@ -1670,7 +1670,7 @@
   "set.skills.uploaded": "Skill « {name} » téléversée.",
   "set.skills.uploadFailed": "Échec du téléversement : {error}",
   "set.skills.uploadCancelled": "Téléversement annulé.",
-  "set.skills.overwriteMsg": "« {name} » existe déjà. L'écraser ?",
+  "set.skills.overwriteMsg": "« {name} » existe déjà. La remplacer par la compétence téléversée ? Une copie livrée ou d'un plugin reste sur le disque, masquée par la vôtre.",
   "set.skills.overwrite": "Écraser",
   "set.skills.dropHint": "Déposez ici une archive de skill .zip ou .tar.gz pour la téléverser.",
   "set.skills.newCommand": "Nouvelle commande…",
@@ -1722,5 +1722,7 @@
   "set.skills.reload": "Recharger",
   "set.skills.saveFailed": "Échec de l'enregistrement : {error}",
   "set.skills.notFound": "Skill « {name} » introuvable.",
-  "set.skills.detailFailed": "La skill n'a pas pu être chargée : {error}"
+  "set.skills.detailFailed": "La skill n'a pas pu être chargée : {error}",
+  "set.skills.err.nameTaken": "Une compétence nommée « {name} » existe déjà. Choisissez un autre nom, ou ouvrez-la pour la modifier.",
+  "set.skills.deleteWouldEmpty": "{agents} ne listent que « {name} » : la retirer laisserait une liste vide, ce qui veut dire toutes les compétences. Modifiez d'abord les compétences de ces agents."
 }

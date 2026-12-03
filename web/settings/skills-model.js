@@ -64,16 +64,60 @@
     return { canDelete: deletable && !shadows, canRevert: deletable && shadows };
   }
 
-  function skillsSearchEntries(items) {
+  // skillsSearchEntries builds the search entries; labels ({skills, commands})
+  // are the translated tab names the path starts with.
+  function skillsSearchEntries(items, labels) {
+    const l = labels || {};
     return arr(items).map((it) => ({
       label: it.name,
-      path: [it.kind === "skill" ? "Skills" : "Commands", it.name],
+      path: [(it.kind === "skill" ? l.skills : l.commands) || "", it.name].filter(Boolean),
       keywords: [it.meta].filter(Boolean),
       route: { section: "skills", item: it.id },
     }));
   }
 
-  const api = { skillUsers, skillItems, commandItems, skillActions, skillsSearchEntries };
+  // safeMarkdownOptions returns per-call options for marked (v4) rendering a
+  // SKILL.md preview with its raw HTML shown as text and no script-capable
+  // link or image URL. Skills come from third-party registries and archives,
+  // and the preview is rendered in the omnis origin. The options are passed per
+  // call, so the chat renderer is unaffected.
+  function escapeHtml(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+  // safeUrl keeps a relative URL or an http(s)/mailto one; null otherwise.
+  function safeUrl(href) {
+    const h = String(href == null ? "" : href).trim();
+    // A browser ignores control characters and whitespace inside a scheme.
+    const probe = h.replace(/[\u0000- \u007f]/g, "");
+    const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(probe);
+    if (!scheme) return h;
+    return /^(https?|mailto)$/i.test(scheme[1]) ? h : null;
+  }
+  function safeMarkdownOptions(markedLib) {
+    const r = new markedLib.Renderer();
+    r.html = (html) => escapeHtml(html);
+    r.link = (href, title, text) => {
+      const u = safeUrl(href);
+      if (u == null) return text;
+      return '<a href="' + escapeHtml(u) + '"' + (title ? ' title="' + escapeHtml(title) + '"' : "") +
+        ' rel="noopener noreferrer" target="_blank">' + text + "</a>";
+    };
+    r.image = (href, title, text) => {
+      const u = safeUrl(href);
+      if (u == null) return escapeHtml(text);
+      return '<img src="' + escapeHtml(u) + '" alt="' + escapeHtml(text) + '"' +
+        (title ? ' title="' + escapeHtml(title) + '"' : "") + ">";
+    };
+    return { renderer: r, headerIds: false, mangle: false };
+  }
+  function renderSafeMarkdown(markedLib, md) {
+    return markedLib.parse(String(md || ""), safeMarkdownOptions(markedLib));
+  }
+
+  const api = { skillUsers, skillItems, commandItems, skillActions, skillsSearchEntries,
+    safeMarkdownOptions, renderSafeMarkdown };
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;
     return;

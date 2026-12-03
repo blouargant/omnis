@@ -59,3 +59,32 @@ test("search entries", () => {
   assert.equal(e[0].label, "x");
   assert.deepEqual(e[0].route, { section: "skills", item: "skill:x" });
 });
+
+test("search entries carry the translated tab names", () => {
+  const items = M.skillItems({ skills: [{ name: "x", description: "d" }], agents: [] });
+  const e = M.skillsSearchEntries(items, { skills: "Compétences", commands: "Commandes" });
+  assert.deepEqual(e[0].path, ["Compétences", "x"]);
+});
+
+const marked = require("../marked.min.js");
+
+test("safe preview escapes raw HTML and drops script URLs", () => {
+  const md = "# T\n\n<script>alert(1)</script>\n\n<img src=x onerror=alert(2)>\n\n" +
+    "text <b onclick=x>b</b>\n\n[a](javascript:alert(3)) [b](<JaVa\tScRiPt:alert(4)>) [ok](https://e.com) [rel](docs/x.md)\n\n" +
+    "![i](javascript:alert(5)) ![j](data:text/html,x) ![k](img.png)\n";
+  const html = M.renderSafeMarkdown(marked, md);
+  assert.ok(!/<script/i.test(html), html);
+  assert.ok(!/<img src="x"/i.test(html), html);
+  assert.ok(!/<b onclick/i.test(html), html);
+  assert.ok(!/href="[^"]*script:/i.test(html), html);
+  assert.ok(!/src="(javascript|data):/i.test(html), html);
+  assert.ok(html.includes('href="https://e.com"'), html);
+  assert.ok(html.includes('href="docs/x.md"'), html);
+  assert.ok(html.includes('src="img.png"'), html);
+  assert.ok(html.includes("&lt;script&gt;"), html);
+});
+
+test("safe preview leaves the global marked defaults alone", () => {
+  M.renderSafeMarkdown(marked, "x");
+  assert.equal(marked.parse("<b>x</b>").trim(), "<p><b>x</b></p>");
+});

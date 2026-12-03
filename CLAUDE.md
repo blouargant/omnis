@@ -9110,10 +9110,11 @@ in later plans.
   the dialog.
 - **Search**: typing in `#settings-nav-search` replaces the menu with ranked
   results (`.settings-nav-results`, from `search.js` over `menuEntries` — one per
-  menu item plus one per old editor of a grouped item, e.g. MCP, A2A, Skills,
-  Commands, routed to that switch tab — and the entries sections contribute via
-  `search`); picking one routes to it and **flashes the anchor**; no match shows
-  the empty note.
+  menu item plus one per old editor of a grouped item still bridged, routed to
+  that switch tab — and the entries rewritten sections contribute via `search`:
+  Connectors' servers, Agents, Models, and Skills & commands' skills and
+  commands with their own Skills / Commands tab, translated); picking one routes
+  to it and **flashes the anchor**; no match shows the empty note.
 - **Overview** ([overview.js](web/settings/overview.js)): the landing page. It
   fetches its **sources in parallel**, a failed one just dropping out —
   `GET /api/mcp/oauth`, `/api/update/status`, `/api/event-subscriptions`,
@@ -9292,17 +9293,33 @@ in later plans.
   skipped, modes kept; a concurrent fork or a changed mtime answers 409). A
   skill in a dir searched **above** the write dir (`$OMNIS_HOME/skills`, a local
   `.agents`) is edited in place, since a fork would be shadowed. **DELETE only
-  removes the user copy**: 409 `NOT_IN_USER_LAYER` when the winning copy is
-  elsewhere; deleting a user copy that shadows a lower one is a revert and
+  removes the user copy**: 409 `NOT_IN_USER_LAYER` when there is no user copy
+  (a user copy shadowed by a higher `.agents` copy is still deleted); deleting a
+  user copy that shadows a lower one is a revert and
   leaves agent links alone; otherwise agents still using it give 409
-  `LINKED_IN_AGENTS`, and `?force=1` unlinks them and removes the directory (moved
+  `LINKED_IN_AGENTS` (details `agents` and `would_empty`: the agents whose
+  explicit list is exactly this skill, for which the UI says a forced delete
+  is impossible instead of offering it), and `?force=1` unlinks them and removes the directory (moved
   aside to `.del-*`, deleted after commit). Force-delete, link and unlink write
   through the layered agent writer under `sectionLock("agent")` and `configTxn`
   (journal, rollback), then `agent.RequestReload()` (exported). An unlink that
   would empty an explicit `skills` list is refused 409 `SKILLS_WOULD_BE_EMPTY`
   (an empty list means all skills). Link routes find the skill in any dir per
   request. Dot-directories in a skills dir (`.tmp-*`, `.del-*`) are skipped by
-  the skill loader and the permission-overlay scan. **Known gap:** the Helper's
+  the skill loader and the permission-overlay scan. **The skill dirs are
+  recomputed per request** (`skillsDeps.dirs()` → `allDirsFn`): plugin skill
+  dirs are published by `paths.SetPluginSkillDirs` during runtime resolution,
+  after `resolveSkillsDeps` ran at boot, and change with a plugin toggle — a
+  boot snapshot hid every plugin skill (`TestSkillPluginDirsPublishedAfterDepsAreSeen`).
+  `POST /registry` answers 409 `NAME_TAKEN` for a name in **any** layer (it
+  used to check only the user dir, so an existing shipped skill was replaced by
+  an empty skeleton); upload does too unless `?overwrite=1`, and answers 409
+  `NAME_SHADOWED` when the winning copy sits above the write dir; an oversize
+  upload is 413 `TOO_LARGE`. `resources` lists every file of the skill dir
+  (minus SKILL.md and dot-entries, ≤ 500), not only references/assets/scripts.
+  The page's SKILL.md preview renders with `skillsModel.renderSafeMarkdown`
+  (raw HTML escaped, only relative/http(s)/mailto URLs), never the chat's
+  `renderMarkdown`. **Known gap:** the Helper's
   `link_skill_to_agent` still uses `internal/registries/link.go`, not this path.
 - **Not done yet (later plans)**: Automations, Permissions, Hooks and Registries are still the old editors
   behind the bridge; each gets rewritten (and contributes search entries) in turn.

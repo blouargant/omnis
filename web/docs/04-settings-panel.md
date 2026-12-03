@@ -58,13 +58,18 @@ above their content; Raw JSON switches it to a text editor.
 
 ## Save flow
 
-In the redesigned sections (**Connectors**, Preferences) there is no global Save
-button. Choices (selects, toggles) are saved **immediately**; text fields have
+In the redesigned sections (**Connectors**, **Agents & squads**, **Models**,
+Preferences) there is no global Save button. Choices (selects, toggles) are saved **immediately**; text fields have
 their own **Save** / **Cancel** buttons. After each save the agent reloads on its
 own and a toast appears with an **Undo** button that restores the previous
 value. If you try to leave a page with unsaved text, you are asked first. If the
 file was changed elsewhere (another tab, a hand edit), the page shows **Changed
 elsewhere · Reload** instead of overwriting it.
+
+**Skills & commands** is redesigned too, but it saves differently: each skill
+and command page has its own **Save**, and Delete asks first. Every write is
+deliberate, so there is no Undo. Unsaved text still asks before you leave, and a
+skill changed elsewhere is never overwritten.
 
 The other sections:
 

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -38,20 +39,32 @@ var skillNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 
 // skillsDeps holds resolved filesystem paths for skills management.
 type skillsDeps struct {
-	RegistryDir              string   // abs path to first-existing registry/skills/ (legacy single-dir callers)
-	RegistryAllDirs          []string // abs paths of all skill directories to read, in precedence order
-	RegistryWriteDir         string   // abs path to registry/skills/ write target (always $OMNIS_HOME)
-	AgentYAML                string   // abs path to agent.json (re-read on each request for freshness)
-	AgentsRegistryReadDir    string   // abs path to registry/agents/ (read — first-existing-wins)
-	AgentsRegistryWriteDir   string   // abs path to registry/agents/ write target (always $OMNIS_HOME)
-	RemoteRegistriesCfgWrite string   // abs write target for remote_registries.json
+	RegistryDir              string          // abs path to first-existing registry/skills/ (legacy single-dir callers)
+	RegistryAllDirs          []string        // fixed list of skill dirs (tests); production leaves it nil and uses allDirsFn
+	allDirsFn                func() []string // recomputes the dirs per call (plugin dirs change at runtime)
+	RegistryWriteDir         string          // abs path to registry/skills/ write target (always $OMNIS_HOME)
+	AgentYAML                string          // abs path to agent.json (re-read on each request for freshness)
+	AgentsRegistryReadDir    string          // abs path to registry/agents/ (read — first-existing-wins)
+	AgentsRegistryWriteDir   string          // abs path to registry/agents/ write target (always $OMNIS_HOME)
+	RemoteRegistriesCfgWrite string          // abs write target for remote_registries.json
+}
+
+// dirs returns the skill directories to read, in precedence order. In
+// production it is recomputed on each call: Claude Code plugin skill dirs are
+// published (paths.SetPluginSkillDirs) during runtime resolution, after the
+// server built its deps, and change when a plugin is enabled or disabled.
+func (d skillsDeps) dirs() []string {
+	if d.allDirsFn != nil {
+		return d.allDirsFn()
+	}
+	return d.RegistryAllDirs
 }
 
 // findSkillDir returns the absolute path of the directory that contains the
 // named skill (i.e. <dir>/<name>/SKILL.md exists), searching RegistryAllDirs
 // in precedence order. Returns "" when the skill is not found.
 func (d skillsDeps) findSkillDir(name string) string {
-	for _, dir := range d.RegistryAllDirs {
+	for _, dir := range d.dirs() {
 		if _, err := os.Stat(filepath.Join(dir, name, "SKILL.md")); err == nil {
 			return filepath.Join(dir, name)
 		}
@@ -63,7 +76,7 @@ func (d skillsDeps) findSkillDir(name string) string {
 // a lower-precedence dir also holds a skill of that name.
 func (d skillsDeps) skillLayerOf(name string) (layer string, shadows bool) {
 	found := false
-	for _, dir := range d.RegistryAllDirs {
+	for _, dir := range d.dirs() {
 		if _, err := os.Stat(filepath.Join(dir, name, "SKILL.md")); err != nil {
 			continue
 		}
@@ -79,7 +92,7 @@ func (d skillsDeps) skillLayerOf(name string) (layer string, shadows bool) {
 
 // heldElsewhere reports whether a dir other than the user write dir holds name.
 func (d skillsDeps) heldElsewhere(name string) bool {
-	for _, dir := range d.RegistryAllDirs {
+	for _, dir := range d.dirs() {
 		if filepath.Clean(dir) == filepath.Clean(d.RegistryWriteDir) {
 			continue
 		}
@@ -138,7 +151,7 @@ func (d skillsDeps) deletable(name string) bool {
 func (d skillsDeps) isAboveWriteDir(skillDir string) bool {
 	parent := filepath.Clean(filepath.Dir(skillDir))
 	wd := filepath.Clean(d.RegistryWriteDir)
-	for _, dir := range d.RegistryAllDirs {
+	for _, dir := range d.dirs() {
 		c := filepath.Clean(dir)
 		if c == wd {
 			return false
@@ -238,19 +251,24 @@ func resolveSkillsDeps(cfgFiles configFiles) skillsDeps {
 	}
 	absWriteReg, _ := filepath.Abs(registryWriteDir)
 
-	// Build the full ordered list of skill read directories.
-	allDirs := paths.SkillsAllSearchDirs()
-	if v := os.Getenv("OMNIS_SKILLS_REGISTRY_DIR"); v != "" {
-		// When the env var overrides the registry dir, only that dir is used.
-		absEnv, _ := filepath.Abs(v)
-		allDirs = []string{absEnv}
-	}
-	var absAllDirs []string
-	for _, d := range allDirs {
-		if abs, err := filepath.Abs(d); err == nil {
-			absAllDirs = append(absAllDirs, abs)
+	// The full ordered list of skill read directories, recomputed per call
+	// (plugin skill dirs are published after this runs).
+	allDirsFn := func() []string {
+		allDirs := paths.SkillsAllSearchDirs()
+		if v := os.Getenv("OMNIS_SKILLS_REGISTRY_DIR"); v != "" {
+			// When the env var overrides the registry dir, only that dir is used.
+			absEnv, _ := filepath.Abs(v)
+			allDirs = []string{absEnv}
 		}
+		var out []string
+		for _, d := range allDirs {
+			if abs, err := filepath.Abs(d); err == nil {
+				out = append(out, abs)
+			}
+		}
+		return out
 	}
+	absAllDirs := allDirsFn()
 
 	// Legacy single-dir field: first directory that exists (for callers that
 	// haven't been updated to multi-dir yet).
@@ -274,7 +292,7 @@ func resolveSkillsDeps(cfgFiles configFiles) skillsDeps {
 	absRemoteWrite, _ := filepath.Abs(filepath.Join(paths.ConfigWriteDir(), "remote_registries.json"))
 	return skillsDeps{
 		RegistryDir:              absReadReg,
-		RegistryAllDirs:          absAllDirs,
+		allDirsFn:                allDirsFn,
 		RegistryWriteDir:         absWriteReg,
 		AgentYAML:                cfgFiles.Agent,
 		AgentsRegistryReadDir:    absAgentsRead,
@@ -567,23 +585,49 @@ func detectSkillRoot(tmp string) (string, error) {
 
 // ── Resource listing ───────────────────────────────────────────────────────
 
-// collectResources returns relative paths of files under references/, assets/, scripts/.
+// maxListedResources caps how many files collectResources returns.
+const maxListedResources = 500
+
+// collectResources returns the relative paths (slash-separated, sorted) of
+// every file of the skill directory except SKILL.md, dotfiles, dot-dirs and
+// the sidecars omnis keeps beside a skill. Skills keep detail files anywhere
+// in their directory (resilientSource serves any of them), not only under
+// references/, assets/ and scripts/. At most maxListedResources are returned.
 func collectResources(skillDir string) []string {
-	var out []string
-	for _, sub := range []string{"references", "assets", "scripts"} {
-		entries, err := os.ReadDir(filepath.Join(skillDir, sub))
+	out := []string{}
+	_ = filepath.WalkDir(skillDir, func(p string, e fs.DirEntry, err error) error {
 		if err != nil {
-			continue
-		}
-		for _, e := range entries {
-			if !e.IsDir() {
-				out = append(out, sub+"/"+e.Name())
+			if p == skillDir {
+				return err
 			}
+			return nil
 		}
-	}
-	if out == nil {
-		return []string{}
-	}
+		if p == skillDir {
+			return nil
+		}
+		if strings.HasPrefix(e.Name(), ".") {
+			if e.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if e.IsDir() {
+			return nil
+		}
+		rel, rerr := filepath.Rel(skillDir, p)
+		if rerr != nil {
+			return nil
+		}
+		rel = filepath.ToSlash(rel)
+		if rel == "SKILL.md" {
+			return nil
+		}
+		if len(out) >= maxListedResources {
+			return fs.SkipAll
+		}
+		out = append(out, rel)
+		return nil
+	})
 	return out
 }
 
@@ -604,7 +648,7 @@ func registerSkillsRoutes(rg *gin.RouterGroup, deps skillsDeps) {
 
 	// GET /registry — list all installed skills with linked_in annotation.
 	rg.GET("/registry", func(c *gin.Context) {
-		skills, err := listRegistrySkills(deps.RegistryAllDirs...)
+		skills, err := listRegistrySkills(deps.dirs()...)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, skillsErr("FS_ERROR", err.Error()))
 			return
@@ -635,6 +679,12 @@ func registerSkillsRoutes(rg *gin.RouterGroup, deps skillsDeps) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxUploadCompressed+1)
 		file, header, err := c.Request.FormFile("file")
 		if err != nil {
+			var tooBig *http.MaxBytesError
+			if errors.As(err, &tooBig) {
+				c.JSON(http.StatusRequestEntityTooLarge,
+					skillsErr("TOO_LARGE", fmt.Sprintf("upload exceeds %d MiB", maxUploadCompressed>>20)))
+				return
+			}
 			c.JSON(http.StatusBadRequest, skillsErr("BAD_REQUEST", "missing 'file' field in multipart form"))
 			return
 		}
@@ -659,7 +709,18 @@ func registerSkillsRoutes(rg *gin.RouterGroup, deps skillsDeps) {
 		defer os.RemoveAll(tmp)
 
 		target := filepath.Join(deps.RegistryWriteDir, name)
-		if _, err := os.Stat(target); err == nil && !overwrite {
+		existing := deps.findSkillDir(name)
+		if existing != "" && deps.isAboveWriteDir(existing) {
+			// The upload would land below a copy that keeps winning: refuse
+			// rather than write something that silently never applies.
+			c.JSON(http.StatusConflict,
+				skillsErr("NAME_SHADOWED", fmt.Sprintf("skill %q is defined in a higher-precedence directory (%s); an upload would not replace it", name, existing)))
+			return
+		}
+		_, statErr := os.Stat(target)
+		if (statErr == nil || existing != "") && !overwrite {
+			// Any layer counts: an upload must never shadow a shipped or
+			// plugin skill of the same name without the user's say-so.
 			c.JSON(http.StatusConflict,
 				skillsErr("NAME_TAKEN", fmt.Sprintf("skill %q already exists; add ?overwrite=1 to replace", name)))
 			return
@@ -754,7 +815,10 @@ func registerSkillsRoutes(rg *gin.RouterGroup, deps skillsDeps) {
 			return
 		}
 		skillDir := filepath.Join(deps.RegistryWriteDir, name)
-		if _, err := os.Stat(skillDir); err == nil {
+		_, statErr := os.Stat(skillDir)
+		if statErr == nil || deps.findSkillDir(name) != "" {
+			// A skill of that name in any layer: creating would replace it
+			// (or shadow it) with an empty skeleton.
 			c.JSON(http.StatusConflict, skillsErr("NAME_TAKEN", fmt.Sprintf("skill %q already exists", name)))
 			return
 		}
@@ -901,9 +965,18 @@ func registerSkillsRoutes(rg *gin.RouterGroup, deps skillsDeps) {
 				}
 			}
 			if len(linkedAgents) > 0 && !force {
+				// would_empty names the agents whose explicit list is exactly
+				// this skill: a forced delete would be refused for them, so
+				// the UI can say so instead of offering a doomed retry.
+				wouldEmpty := []string{}
+				for _, a := range agents {
+					if len(a.Skills) == 1 && a.Skills[0] == name {
+						wouldEmpty = append(wouldEmpty, a.Name)
+					}
+				}
 				c.JSON(http.StatusConflict, skillsErrDetail("LINKED_IN_AGENTS",
 					"skill is still used by one or more agents",
-					gin.H{"agents": linkedAgents}))
+					gin.H{"agents": linkedAgents, "would_empty": wouldEmpty}))
 				return
 			}
 			if len(linkedAgents) > 0 {
@@ -1062,7 +1135,7 @@ func registerSkillsRoutes(rg *gin.RouterGroup, deps skillsDeps) {
 		}
 
 		// action == "all": add every registry skill to the agent's list.
-		skillsList, err := listRegistrySkills(deps.RegistryAllDirs...)
+		skillsList, err := listRegistrySkills(deps.dirs()...)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, skillsErr("FS_ERROR", err.Error()))
 			return

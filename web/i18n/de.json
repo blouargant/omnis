@@ -1670,7 +1670,7 @@
   "set.skills.uploaded": "Skill „{name}“ hochgeladen.",
   "set.skills.uploadFailed": "Hochladen fehlgeschlagen: {error}",
   "set.skills.uploadCancelled": "Hochladen abgebrochen.",
-  "set.skills.overwriteMsg": "„{name}“ existiert bereits. Überschreiben?",
+  "set.skills.overwriteMsg": "„{name}“ existiert bereits. Durch den hochgeladenen Skill ersetzen? Eine mitgelieferte oder Plugin-Kopie bleibt auf der Festplatte, hinter Ihrer verborgen.",
   "set.skills.overwrite": "Überschreiben",
   "set.skills.dropHint": "Legen Sie hier ein .zip- oder .tar.gz-Skill-Archiv ab, um es hochzuladen.",
   "set.skills.newCommand": "Neuer Befehl…",
@@ -1722,5 +1722,7 @@
   "set.skills.reload": "Neu laden",
   "set.skills.saveFailed": "Speichern fehlgeschlagen: {error}",
   "set.skills.notFound": "Skill „{name}“ nicht gefunden.",
-  "set.skills.detailFailed": "Der Skill konnte nicht geladen werden: {error}"
+  "set.skills.detailFailed": "Der Skill konnte nicht geladen werden: {error}",
+  "set.skills.err.nameTaken": "Ein Skill namens „{name}“ existiert bereits. Wählen Sie einen anderen Namen oder öffnen Sie ihn zum Bearbeiten.",
+  "set.skills.deleteWouldEmpty": "{agents} führen nur „{name}“: Das Entfernen hinterließe eine leere Liste, was alle Skills bedeutet. Ändern Sie zuerst die Skills dieser Agenten."
 }

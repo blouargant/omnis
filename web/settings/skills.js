@@ -134,6 +134,20 @@
         const e = await readError(r);
         if (e.body.code !== "LINKED_IN_AGENTS") throw new Error(e.message);
         const agents = asArr(e.body.details && e.body.details.agents);
+        // An agent whose explicit list is exactly this skill would be left with
+        // an empty list (= every skill): the forced delete is refused for it,
+        // so say so instead of offering a confirm that can only fail.
+        const lower = it.name.toLowerCase();
+        const wouldEmpty = new Set(asArr(e.body.details && e.body.details.would_empty));
+        for (const a of src.agents) {
+          const sk = asArr(a && a.skills);
+          if (a && a.name && agents.includes(a.name) && sk.length === 1 && String(sk[0]).toLowerCase() === lower) wouldEmpty.add(a.name);
+        }
+        if (wouldEmpty.size) {
+          OS.ui.toast(T("set.skills.deleteWouldEmpty", { name: it.name, agents: Array.from(wouldEmpty).sort().join(", ") }),
+            { timeoutMs: 15000 });
+          return false;
+        }
         const again = await uiConfirm({
           title: T("set.skills.deleteTitle"),
           message: T("set.skills.deleteLinkedMsg", { name: it.name, agents: agents.join(", ") }),
@@ -168,8 +182,21 @@
     if (name == null) return;
     name = String(name).trim();
     if (!SKILL_NAME_RE.test(name)) { OS.ui.toast(T("set.skills.err.badSkillName")); return; }
+    // A skill of that name in any layer: creating would hide it behind an
+    // empty skeleton. The server refuses it too (409 NAME_TAKEN).
+    const taken = () => OS.ui.toast(T("set.skills.err.nameTaken", { name }), {
+      actionLabel: T("set.skills.open"),
+      onAction: () => go({ section: "skills", item: "skill:" + name }),
+      timeoutMs: 15000,
+    });
+    if (src.skills.some((s) => s && s.name === name)) { taken(); return; }
     try {
       const r = await apiFetch("/api/skills/registry", { method: "POST", body: JSON.stringify({ name }) });
+      if (r.status === 409) {
+        const e = await readError(r);
+        if (e.body.code === "NAME_TAKEN") { taken(); return; }
+        throw new Error(e.message);
+      }
       if (!r.ok) throw new Error((await readError(r)).message);
     } catch (e) {
       OS.ui.toast(T("set.skills.actionFailed", { error: (e && e.message) || String(e) }));
@@ -179,8 +206,9 @@
     go({ section: "skills", item: "skill:" + name });
   }
 
-  // uploadArchive posts the archive; a name already in the user layer asks
-  // before resending with ?overwrite=1.
+  // uploadArchive posts the archive; a name already installed in any layer
+  // asks before resending with ?overwrite=1 (the server refuses a name whose
+  // winning copy sits above the user layer, NAME_SHADOWED).
   async function uploadArchive(file, overwrite) {
     if (!ARCHIVE_RE.test(file.name)) { OS.ui.toast(T("set.skills.err.archiveOnly")); return; }
     const fd = new FormData();
@@ -310,6 +338,8 @@
   function skillRemoveItems(it, detail, after) {
     const acts = M.skillActions(it, detail);
     const run = (revert) => async () => {
+      // From the skill page, unsaved SKILL.md text would be lost: ask first.
+      if (!(await OS.ui.confirmLeave())) return;
       if (await deleteSkill(it, revert) && after) after(revert);
     };
     if (acts.canDelete) return [{ label: T("set.skills.delete"), danger: true, onClick: run(false) }];
@@ -450,17 +480,21 @@
     return rest.slice(idx + 4).replace(/^[^\n]*\n?/, "").trimStart();
   }
 
-  async function fetchDetail(p) {
+  // readDetail fetches the skill's detail: {detail, error}.
+  async function readDetail(name) {
     try {
-      const r = await apiFetch("/api/skills/registry/" + enc(p.name));
-      if (r.status === 404) { p.detail = null; p.error = T("set.skills.notFound", { name: p.name }); return; }
+      const r = await apiFetch("/api/skills/registry/" + enc(name));
+      if (r.status === 404) return { detail: null, error: T("set.skills.notFound", { name }) };
       if (!r.ok) throw new Error((await readError(r)).message);
-      p.detail = await r.json();
-      p.error = null;
+      return { detail: await r.json(), error: null };
     } catch (e) {
-      p.detail = null;
-      p.error = T("set.skills.detailFailed", { error: (e && e.message) || String(e) });
+      return { detail: null, error: T("set.skills.detailFailed", { error: (e && e.message) || String(e) }) };
     }
+  }
+  async function fetchDetail(p) {
+    const got = await readDetail(p.name);
+    p.detail = got.detail;
+    p.error = got.error;
   }
 
   async function renderSkillPage(host, name, seq) {
@@ -473,10 +507,24 @@
     paintSkill(p);
   }
 
-  // reloadSkill re-reads the detail (and the list) and repaints the page.
+  // reloadSkill re-reads the detail (and the list) and repaints the page. When
+  // the SKILL.md block holds unsaved text once the read answers, the page is
+  // not repainted (that would drop the text) and only the layer facts are
+  // taken: the mtime stays the one the text was based on, so a later Save of a
+  // file changed elsewhere is refused instead of overwriting it.
   async function reloadSkill(p) {
-    await Promise.all([fetchDetail(p), fetchSkills()]);
-    if (skillPage === p && p.host.isConnected) paintSkill(p);
+    const [got] = await Promise.all([readDetail(p.name), fetchSkills()]);
+    if (skillPage !== p || !p.host.isConnected) return;
+    const dirty = !!p.host.querySelector(".sx-skill-md .sx-edit-block") && OS.ui.pageDirty();
+    if (dirty) {
+      if (got.detail && p.detail) {
+        for (const k of ["layer", "shadows", "deletable"]) p.detail[k] = got.detail[k];
+      }
+      return;
+    }
+    p.detail = got.detail;
+    p.error = got.error;
+    paintSkill(p);
   }
 
   function infoLine(label, valueNode) {
@@ -586,15 +634,8 @@
     if (j && j.mtime) p.detail.mtime = j.mtime;
     OS.ui.toast(T(lower ? "set.skills.savedCopied" : "set.skills.saved", { name: p.name }));
     // Repaint from the server once the block holds no newer text; else keep the
-    // text and only take the new mtime (and layer) for the next Save.
-    setTimeout(async () => {
-      if (skillPage !== p) return;
-      const blk = p.host.querySelector(".sx-skill-md .sx-edit-block");
-      if (blk && !OS.ui.pageDirty()) { reloadSkill(p); return; }
-      const old = p.detail;
-      await Promise.all([fetchDetail(p), fetchSkills()]);
-      if (!p.detail) p.detail = old;
-    }, 0);
+    // text and the mtime this PUT returned, and only take the layer facts.
+    setTimeout(() => { if (skillPage === p) reloadSkill(p); }, 0);
     return { ok: true };
   }
 
@@ -622,7 +663,9 @@
       toggle.textContent = T(on ? "set.skills.edit" : "set.skills.preview");
       if (on) {
         const body = stripFrontmatter(ta ? ta.value : d.content);
-        if (typeof renderMarkdown === "function") renderMarkdown(preview, body);
+        // A skill may come from a third-party registry or archive: render it
+        // without its raw HTML or script URLs (never the chat's renderMarkdown).
+        if (typeof marked !== "undefined") preview.innerHTML = M.renderSafeMarkdown(marked, body);
         else preview.textContent = body;
       }
     });
@@ -793,7 +836,7 @@
     const tabEntries = [{ label: label.commands, path: [], route: { tab: "commands" } }];
     if (!searchLoaded) return tabEntries;
     const items = skillList().concat(commandList());
-    return tabEntries.concat(M.skillsSearchEntries(items).map((e, i) => {
+    return tabEntries.concat(M.skillsSearchEntries(items, label).map((e, i) => {
       const it = items[i];
       const tab = it.kind === "skill" ? "skills" : "commands";
       return Object.assign({}, e, {

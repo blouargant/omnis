@@ -140,10 +140,18 @@ func NormName(s string) string {
 // with prompt content.
 var nameRe = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,40}$`)
 
-// ReservedNames are the built-in commands handled in app.js. User commands
-// cannot shadow them.
+// ReservedNames are the built-in commands handled in app.js
+// (BUILTIN_SLASH_COMMANDS). The composer runs a built-in before any user
+// command of the same name, so such a user command could never run: they are
+// refused here. TestEveryBuiltinIsReserved keeps the two lists in step.
 var ReservedNames = map[string]struct{}{
 	"help":         {},
+	"cost":         {},
+	"usage":        {},
+	"recap":        {},
+	"btw":          {},
+	"export":       {},
+	"plan":         {},
 	"mode":         {},
 	"compress":     {},
 	"create-skill": {},

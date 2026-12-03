@@ -55,11 +55,15 @@ listed with where they come from (the layer they live in) and which agents use
 them; agents that have no explicit skills list use every skill and are shown as
 using "all skills".
 
-- **New skill** creates one in your user layer.
+- **New skill** creates one in your user layer. A name already used by a skill
+  in any layer is refused (open that skill to edit it instead).
 - **Upload archive** installs a `.zip` / `.tar.gz` skill bundle: pick a file, or
-  drop it anywhere on the Skills tab. A name that already exists in your user
-  layer asks before it is overwritten.
-- A **skill page** edits `SKILL.md` in a text box with a preview. It shows the
+  drop it anywhere on the Skills tab. A name that already exists in any layer
+  asks first; replacing a shipped or plugin skill keeps it on disk, hidden
+  behind yours. A name defined by a project `.agents/skills` (which would keep
+  winning) is refused. Archives are limited to 5 MiB.
+- A **skill page** edits `SKILL.md` in a text box with a preview (raw HTML in the
+  file is shown as text, not run). It lists the skill's other files and shows the
   agents that use the skill (open them from the Agents section to change which
   skills an agent has), the tool dependencies from `requires.json` (and whether
   each command is installed), and the skill's layer. If the file changed on disk

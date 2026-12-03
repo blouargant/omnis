@@ -39,8 +39,8 @@ func TestSkillExistingUserCopyEditedInPlace(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("---\nname: s\ndescription: d\n---\n"), 0o644)
 	user := filepath.Join(f.home, "registry/skills/s")
 	_ = os.MkdirAll(user, 0o755)
-	// Directly exercise the guard: SKILL.md appears in writeDir during the fork.
-	// The user copy wins lookups, so the PUT edits in place (no fork, no 409).
+	// A user copy with its own SKILL.md already exists: it wins lookups, so the
+	// PUT edits it in place (no fork, no 409) and the system copy is untouched.
 	_ = os.WriteFile(filepath.Join(user, "SKILL.md"), []byte("---\nname: s\ndescription: u\n---\n"), 0o644)
 	if w := putSkill(t, f, "s", "---\nname: s\ndescription: u\n---\nedit\n"); w.Code != 200 {
 		t.Fatalf("put: %d %s", w.Code, w.Body.String())

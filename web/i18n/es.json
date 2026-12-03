@@ -1670,7 +1670,7 @@
   "set.skills.uploaded": "Skill « {name} » subida.",
   "set.skills.uploadFailed": "Error al subir: {error}",
   "set.skills.uploadCancelled": "Subida cancelada.",
-  "set.skills.overwriteMsg": "« {name} » ya existe. ¿Sobrescribir?",
+  "set.skills.overwriteMsg": "« {name} » ya existe. ¿Reemplazarla por la habilidad subida? Una copia incluida o de un plugin queda en el disco, oculta tras la tuya.",
   "set.skills.overwrite": "Sobrescribir",
   "set.skills.dropHint": "Suelta aquí un archivo de skill .zip o .tar.gz para subirlo.",
   "set.skills.newCommand": "Nuevo comando…",
@@ -1722,5 +1722,7 @@
   "set.skills.reload": "Recargar",
   "set.skills.saveFailed": "Error al guardar: {error}",
   "set.skills.notFound": "Skill \"{name}\" no encontrada.",
-  "set.skills.detailFailed": "No se pudo cargar la skill: {error}"
+  "set.skills.detailFailed": "No se pudo cargar la skill: {error}",
+  "set.skills.err.nameTaken": "Ya existe una habilidad llamada « {name} ». Elige otro nombre o ábrela para editarla.",
+  "set.skills.deleteWouldEmpty": "{agents} solo listan « {name} »: quitarla dejaría una lista vacía, lo que significa todas las habilidades. Cambia primero las habilidades de esos agentes."
 }
