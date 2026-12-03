@@ -1771,5 +1771,9 @@
   "set.auto.empty.loops": "Aucune boucle active. Lancez-en une avec /loop dans une conversation.",
   "set.auto.empty.events": "Aucun abonnement à des événements pour l’instant.",
   "set.auto.notFoundTitle": "Introuvable",
-  "set.auto.notFound": "Cette automatisation n’existe plus."
+  "set.auto.notFound": "Cette automatisation n’existe plus.",
+  "set.auto.meta.session": "session {id}",
+  "set.auto.meta.next": "prochaine {when}",
+  "set.auto.meta.runs": "{runs}/{max} exécutions",
+  "set.auto.meta.lastEvent": "dernier événement {when}"
 }

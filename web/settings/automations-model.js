@@ -45,6 +45,25 @@
     return rtf.format(days, "day");
   }
 
+  // The labels of the meta line. A caller passes opts.t(key, vars) (tr in the
+  // browser); the English defaults keep the model usable on its own.
+  const META_EN = {
+    "set.auto.meta.session": "session {id}",
+    "set.auto.meta.next": "next {when}",
+    "set.auto.meta.runs": "{runs}/{max} runs",
+    "set.auto.meta.lastEvent": "last event {when}",
+  };
+  function labeler(opts) {
+    const t = opts && typeof opts.t === "function" ? opts.t : null;
+    return (key, vars) => {
+      if (t) {
+        const v = t(key, vars);
+        if (v && v !== key) return v;
+      }
+      return String(META_EN[key] || key).replace(/\{(\w+)\}/g, (m, k) => (vars && k in vars ? String(vars[k]) : m));
+    };
+  }
+
   const firstLine = (s) => String(s || "").split("\n")[0].trim().slice(0, 80);
 
   // History is appended oldest → newest; pick the newest by time.
@@ -59,14 +78,14 @@
     return best;
   }
 
-  function jobItem(job, kind, now) {
+  function jobItem(job, kind, now, L) {
     const next = relativeTime(job.next_run, now);
     const max = Number(job.max_runs) || 0;
     const parts = [job.spec || ""];
-    if (kind === "loop" && job.session_id) parts.push("session " + job.session_id);
+    if (kind === "loop" && job.session_id) parts.push(L("set.auto.meta.session", { id: job.session_id }));
     let meta = parts.filter(Boolean).join(" · ");
-    if (next) meta += (meta ? " · " : "") + "next " + next;
-    if (max > 0) meta += " · " + (job.runs || 0) + "/" + max + " runs";
+    if (next) meta += (meta ? " · " : "") + L("set.auto.meta.next", { when: next });
+    if (max > 0) meta += " · " + L("set.auto.meta.runs", { runs: job.runs || 0, max });
     const last = newestRun(job);
     const failed = !!last && last.status === "error";
     const item = {
@@ -85,21 +104,24 @@
   const jobsOf = (jobs, kind) =>
     arr(jobs).filter((j) => isObj(j) && j.id && j.kind === kind);
 
-  function scheduleItems(jobs, now) {
-    return jobsOf(jobs, "schedule").map((j) => jobItem(j, "schedule", now));
+  function scheduleItems(jobs, now, opts) {
+    const L = labeler(opts);
+    return jobsOf(jobs, "schedule").map((j) => jobItem(j, "schedule", now, L));
   }
-  function loopItems(jobs, now) {
-    return jobsOf(jobs, "loop").map((j) => jobItem(j, "loop", now));
+  function loopItems(jobs, now, opts) {
+    const L = labeler(opts);
+    return jobsOf(jobs, "loop").map((j) => jobItem(j, "loop", now, L));
   }
 
   const ATTENTION = { needs_sign_in: 1, needs_input: 1, error: 1, expired: 1 };
 
-  function subscriptionItems(subs, now) {
+  function subscriptionItems(subs, now, opts) {
     const es = eventSubs();
+    const L = labeler(opts);
     return arr(subs).filter((s) => isObj(s) && s.id).map((s) => {
       let meta = es.subscriptionSummary(s);
       const last = relativeTime(s.last_event_at, now);
-      if (last) meta += " · last event " + last;
+      if (last) meta += " · " + L("set.auto.meta.lastEvent", { when: last });
       const item = {
         id: "event:" + s.id, kind: "event", subKind: s.kind === "chat" ? "chat" : "standing",
         name: s.server + " · " + s.event, meta,

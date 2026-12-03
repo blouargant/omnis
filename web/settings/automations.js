@@ -75,9 +75,11 @@
     try {
       const r = await apiFetch("/api/event-subscriptions");
       if (r.status === 503) { src.watcher = false; src.subs = []; src.servers = []; src.subsError = null; return; }
+      // Any other failure: the watcher may well be there, so the Events tab
+      // stays and its error note says why it is empty.
+      src.watcher = true;
       if (!r.ok) throw new Error((await readError(r)).message);
       const j = await r.json();
-      src.watcher = true;
       src.subs = asArr(j && j.subscriptions);
       src.servers = asArr(j && j.servers);
       src.subsError = null;
@@ -101,9 +103,10 @@
   // Every visit reloads the four, in parallel. Read only.
   function fetchAll() { return Promise.all([fetchJobs(), fetchSubs(), fetchSquads(), fetchCollections()]); }
 
-  const scheduleList = () => M.scheduleItems(src.jobs);
-  const loopList = () => M.loopItems(src.jobs);
-  const eventList = () => (src.watcher ? M.subscriptionItems(src.subs) : []);
+  const labels = { t: (key, vars) => T(key, vars) };
+  const scheduleList = () => M.scheduleItems(src.jobs, undefined, labels);
+  const loopList = () => M.loopItems(src.jobs, undefined, labels);
+  const eventList = () => (src.watcher ? M.subscriptionItems(src.subs, undefined, labels) : []);
   const jobOf = (it) => src.jobs.find((j) => j && it.kind + ":" + j.id === it.id);
   const subOf = (it) => src.subs.find((s) => s && "event:" + s.id === it.id);
   const rawId = (it) => it.id.slice(it.id.indexOf(":") + 1);
@@ -178,6 +181,9 @@
       await send("/api/schedules/" + enc(rawId(it)) + "/run", { method: "POST" });
       OS.ui.toast(T("set.auto.runStarted", { name: it.name }));
     } catch (e) { failed(e); }
+    // The job changed server-side (runs, next run) before its schedule_run
+    // event, which only comes when the turn ends (or never without the stream).
+    await refresh();
   }
 
   // setJobEnabled pauses or resumes a schedule or loop; the toast offers Undo.

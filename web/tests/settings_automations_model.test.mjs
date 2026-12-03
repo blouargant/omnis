@@ -87,3 +87,19 @@ test("search entries", () => {
   assert.deepEqual(e.path, ["Schedules", "Daily report"]);
   assert.deepEqual(e.route, { section: "automations", item: "schedule:j1" });
 });
+
+test("meta labels go through opts.t, English when a key is missing", () => {
+  const t = (key, v) => ({
+    "set.auto.meta.next": "prochaine {when}",
+    "set.auto.meta.runs": "{runs}/{max} exécutions",
+    "set.auto.meta.session": "séance {id}",
+  }[key] || key).replace(/\{(\w+)\}/g, (m, k) => (v && k in v ? String(v[k]) : m));
+  const it = M.scheduleItems([job({ max_runs: 5, runs: 2 })], now, { t })[0];
+  assert.match(it.meta, / · prochaine /);
+  assert.match(it.meta, /2\/5 exécutions/);
+  const loop = M.loopItems([job({ kind: "loop", session_id: "s-1" })], now, { t })[0];
+  assert.match(loop.meta, /séance s-1/);
+  const sub = M.subscriptionItems([{ id: "e", server: "s", event: "ev", status: "active",
+    last_event_at: "2026-12-03T11:00:00Z" }], now, { t })[0];
+  assert.match(sub.meta, / · last event /); // no translation given: English default
+});

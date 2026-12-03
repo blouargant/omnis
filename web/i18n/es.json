@@ -1771,5 +1771,9 @@
   "set.auto.empty.loops": "No hay bucles activos. Inicia uno con /loop en un chat.",
   "set.auto.empty.events": "Aún no hay suscripciones a eventos.",
   "set.auto.notFoundTitle": "No encontrado",
-  "set.auto.notFound": "Esta automatización ya no existe."
+  "set.auto.notFound": "Esta automatización ya no existe.",
+  "set.auto.meta.session": "sesión {id}",
+  "set.auto.meta.next": "próxima {when}",
+  "set.auto.meta.runs": "{runs}/{max} ejecuciones",
+  "set.auto.meta.lastEvent": "último evento {when}"
 }

@@ -1771,5 +1771,9 @@
   "set.auto.empty.loops": "No active loops. Start one with /loop in a chat.",
   "set.auto.empty.events": "No event subscriptions yet.",
   "set.auto.notFoundTitle": "Not found",
-  "set.auto.notFound": "This automation no longer exists."
+  "set.auto.notFound": "This automation no longer exists.",
+  "set.auto.meta.session": "session {id}",
+  "set.auto.meta.next": "next {when}",
+  "set.auto.meta.runs": "{runs}/{max} runs",
+  "set.auto.meta.lastEvent": "last event {when}"
 }

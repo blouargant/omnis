@@ -1771,5 +1771,9 @@
   "set.auto.empty.loops": "Keine aktiven Schleifen. Starten Sie eine mit /loop in einem Chat.",
   "set.auto.empty.events": "Noch keine Ereignis-Abonnements.",
   "set.auto.notFoundTitle": "Nicht gefunden",
-  "set.auto.notFound": "Diese Automatisierung existiert nicht mehr."
+  "set.auto.notFound": "Diese Automatisierung existiert nicht mehr.",
+  "set.auto.meta.session": "Sitzung {id}",
+  "set.auto.meta.next": "nächste {when}",
+  "set.auto.meta.runs": "{runs}/{max} Läufe",
+  "set.auto.meta.lastEvent": "letztes Ereignis {when}"
 }
