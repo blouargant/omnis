@@ -8734,6 +8734,8 @@ served kinds; `get_remote_item`/`install_remote_item` still dispatch on a single
 `primaryKind()` (skills+agents ⇒ the historical `"both"` path, otherwise the
 first served kind).
 
+`/api/registries` (`GET`/`POST`, `PUT`/`DELETE /:id`) is the **all-kinds** CRUD over the same file used by Settings → Registries: `registerRemoteRegistryCRUD` with `defaultKind == ""` (every registry listed, POST requires `kinds`, DELETE removes the whole entry); the per-kind `/remotes` routes stay scoped. It sits beside the static `/api/registries/reindex`.
+
 There is also a consolidated **Settings → Registries** section (top-level
 sidebar entry, between Commands and Appearance) that concentrates every remote
 registry grouped by kind in a left nav (Skills / Agents / Squads / MCP / A2A /

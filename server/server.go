@@ -26,6 +26,7 @@ import (
 	"github.com/blouargant/omnis/internal/hooks"
 	mcpcfg "github.com/blouargant/omnis/internal/mcp"
 	"github.com/blouargant/omnis/internal/mcpskills"
+	"github.com/blouargant/omnis/internal/paths"
 	"github.com/blouargant/omnis/internal/scheduler"
 	"github.com/blouargant/omnis/internal/sessindex"
 	"github.com/blouargant/omnis/internal/sessions"
@@ -1104,6 +1105,11 @@ func newEngine(d serverDeps) *gin.Engine {
 	registerProviderModelsRoute(auth)
 	registerAgentMetaRoutes(auth)
 	registerSkillsRoutes(auth.Group("/skills"), d.SkillsDeps)
+	// All-kinds registries CRUD (Settings → Registries); /registries/reindex stays static.
+	registerRemoteRegistryCRUD(auth.Group("/registries"), func() string {
+		p, _ := filepath.Abs(paths.FindConfig("remote_registries.json"))
+		return p
+	}, d.SkillsDeps.RemoteRegistriesCfgWrite, "")
 	registerAgentsRoutes(auth.Group("/agents"))
 	registerMCPRoutes(auth.Group("/mcp"))
 	// Per-user MCP OAuth: list, sign in ahead of time, sign out.

@@ -81,6 +81,21 @@ func normalizeKinds(kinds []string, single, defaultKind string) []string {
 	return out
 }
 
+// anyValidKind reports whether the request names at least one usable kind.
+func anyValidKind(kinds []string, single string) bool {
+	raw := kinds
+	if len(raw) == 0 && strings.TrimSpace(single) != "" {
+		raw = []string{single}
+	}
+	for _, k := range raw {
+		k = strings.TrimSpace(k)
+		if k == registries.KindBoth || registries.ValidKind(k) {
+			return true
+		}
+	}
+	return false
+}
+
 // containsStr reports whether s is in list.
 func containsStr(list []string, s string) bool {
 	for _, v := range list {
@@ -216,8 +231,19 @@ func loadRegistryForKind(c *gin.Context, readPath func() string, id, kind string
 // Updates and deletes that target a "both" registry from one tab demote it
 // to the other kind rather than removing the entry outright — so the other
 // tab keeps its view of the registry.
+//
+// defaultKind == "" is the unscoped mode (Settings → Registries): every
+// registry is listed, the routes sit directly on rg ("" and "/:id" instead of
+// "/remotes[/:id]"), POST requires explicit kinds and DELETE removes the whole
+// entry whatever its kinds.
 func registerRemoteRegistryCRUD(rg *gin.RouterGroup, readPath func() string, writePath, defaultKind string) {
-	rg.GET("/remotes", func(c *gin.Context) {
+	unscoped := defaultKind == ""
+	listPath, itemPath := "/remotes", "/remotes/:id"
+	if unscoped {
+		listPath, itemPath = "", "/:id"
+	}
+	servesHere := func(r registries.Registry) bool { return unscoped || r.Serves(defaultKind) }
+	rg.GET(listPath, func(c *gin.Context) {
 		list, err := registries.LoadRegistries(readPath())
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, skillsErr("FS_ERROR", err.Error()))
@@ -225,14 +251,14 @@ func registerRemoteRegistryCRUD(rg *gin.RouterGroup, readPath func() string, wri
 		}
 		out := make([]publicRemote, 0, len(list))
 		for _, r := range list {
-			if r.Serves(defaultKind) {
+			if servesHere(r) {
 				out = append(out, toPublicRemote(r))
 			}
 		}
 		c.JSON(http.StatusOK, gin.H{"remotes": out})
 	})
 
-	rg.POST("/remotes", func(c *gin.Context) {
+	rg.POST(listPath, func(c *gin.Context) {
 		var req struct {
 			URL      string   `json:"url"`
 			Name     string   `json:"name"`
@@ -262,6 +288,13 @@ func registerRemoteRegistryCRUD(rg *gin.RouterGroup, readPath func() string, wri
 			return
 		}
 		kinds := normalizeKinds(req.Kinds, req.Kind, defaultKind)
+		if unscoped {
+			if !anyValidKind(req.Kinds, req.Kind) {
+				c.JSON(http.StatusBadRequest, skillsErr("BAD_REQUEST", "kinds is required"))
+				return
+			}
+			kinds = normalizeKinds(req.Kinds, req.Kind, registries.KindSkills)
+		}
 		// If an entry already exists at this URL, union the requested kinds into
 		// it rather than rejecting — the user effectively asked for more kinds.
 		for i, r := range list {
@@ -308,7 +341,7 @@ func registerRemoteRegistryCRUD(rg *gin.RouterGroup, readPath func() string, wri
 		c.JSON(http.StatusCreated, toPublicRemote(reg))
 	})
 
-	rg.PUT("/remotes/:id", func(c *gin.Context) {
+	rg.PUT(itemPath, func(c *gin.Context) {
 		id := c.Param("id")
 		var req struct {
 			Name     string   `json:"name"`
@@ -328,7 +361,7 @@ func registerRemoteRegistryCRUD(rg *gin.RouterGroup, readPath func() string, wri
 			return
 		}
 		reg := registries.FindByID(list, id)
-		if reg == nil || !reg.Serves(defaultKind) {
+		if reg == nil || !servesHere(*reg) {
 			c.JSON(http.StatusNotFound, skillsErr("NOT_FOUND", "registry not found"))
 			return
 		}
@@ -344,7 +377,15 @@ func registerRemoteRegistryCRUD(rg *gin.RouterGroup, readPath func() string, wri
 		}
 		reg.Provider = strings.TrimSpace(req.Provider)
 		if len(req.Kinds) > 0 || req.Kind != "" {
-			reg.Kinds = normalizeKinds(req.Kinds, req.Kind, defaultKind)
+			if unscoped {
+				if !anyValidKind(req.Kinds, req.Kind) {
+					c.JSON(http.StatusBadRequest, skillsErr("BAD_REQUEST", "no valid kind"))
+					return
+				}
+				reg.Kinds = normalizeKinds(req.Kinds, req.Kind, registries.KindSkills)
+			} else {
+				reg.Kinds = normalizeKinds(req.Kinds, req.Kind, defaultKind)
+			}
 			reg.Kind = ""
 		}
 		if newToken := strings.TrimSpace(req.Token); newToken != "" {
@@ -357,7 +398,7 @@ func registerRemoteRegistryCRUD(rg *gin.RouterGroup, readPath func() string, wri
 		c.Status(http.StatusNoContent)
 	})
 
-	rg.DELETE("/remotes/:id", func(c *gin.Context) {
+	rg.DELETE(itemPath, func(c *gin.Context) {
 		id := c.Param("id")
 		list, err := registries.LoadRegistries(readPath())
 		if err != nil {
@@ -371,7 +412,7 @@ func registerRemoteRegistryCRUD(rg *gin.RouterGroup, readPath func() string, wri
 				break
 			}
 		}
-		if idx < 0 || !list[idx].Serves(defaultKind) {
+		if idx < 0 || !servesHere(list[idx]) {
 			c.JSON(http.StatusNotFound, skillsErr("NOT_FOUND", "registry not found"))
 			return
 		}
@@ -385,7 +426,7 @@ func registerRemoteRegistryCRUD(rg *gin.RouterGroup, readPath func() string, wri
 				remaining = append(remaining, k)
 			}
 		}
-		if len(remaining) == 0 {
+		if unscoped || len(remaining) == 0 {
 			list = append(list[:idx], list[idx+1:]...)
 		} else {
 			list[idx].Kinds = remaining
