@@ -1,0 +1,138 @@
+// Connectors model: pure helpers for the Connectors section (MCP servers and
+// A2A peers). No DOM. window.OmnisSettings.connectorsModel + module.exports.
+(function () {
+  "use strict";
+
+  const lc = (s) => String(s == null ? "" : s).toLowerCase();
+
+  function hostOf(u) {
+    try {
+      return new URL(u).host || String(u);
+    } catch (_) {
+      return String(u == null ? "" : u);
+    }
+  }
+
+  function isHttp(s) {
+    const t = lc(s.type);
+    return t === "http" || t === "sse" || (!s.command && !!s.url && t !== "stdio");
+  }
+
+  function connectorItems(src) {
+    const { mcp, a2a, agents, status, oauth } = src || {};
+    const servers = (mcp && mcp.servers) || {};
+    const peers = (a2a && a2a.agents) || {};
+    const enabled = (Array.isArray(agents) ? agents : []).filter((a) => a && a.enabled !== false);
+    const st = new Map((Array.isArray(status) ? status : []).map((s) => [s.name, s]));
+    const oa = new Map((Array.isArray(oauth) ? oauth : []).map((s) => [s.name, s]));
+    const items = [];
+
+    for (const name of Object.keys(servers)) {
+      const s = servers[name] || {};
+      const usedBy = enabled
+        .filter((a) => (a.tools || []).includes("mcp") && (a.mcp_servers || []).some((n) => lc(n) === lc(name)))
+        .map((a) => a.name);
+      let meta = isHttp(s) ? "http · " + hostOf(s.url) : "stdio · " + (s.command || "");
+      if (s.auth === "oauth") meta += " · OAuth";
+      const item = { id: "mcp:" + name, kind: "mcp", name, meta, usedBy, state: usedBy.length ? "active" : "inactive" };
+      const o = oa.get(name);
+      const p = st.get(name);
+      if (o && o.state === "needs_auth") {
+        item.state = "attention";
+        item.reason = "needs_auth";
+      } else if (p && p.state === "error") {
+        item.state = "attention";
+        item.reason = "error";
+        item.error = p.error;
+      }
+      items.push(item);
+    }
+    for (const name of Object.keys(peers)) {
+      const p = peers[name] || {};
+      const usedBy = enabled.filter((a) => (a.a2a_agents || []).includes(name)).map((a) => a.name);
+      items.push({
+        id: "a2a:" + name, kind: "a2a", name, meta: "A2A · " + hostOf(p.url), usedBy,
+        state: usedBy.length ? "active" : "inactive",
+      });
+    }
+    items.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0));
+    return items;
+  }
+
+  function newMcpServer(o) {
+    const out = {};
+    if (o && o.type === "http") {
+      out.type = "http";
+      if (o.url) out.url = o.url;
+    } else if (o && o.command) {
+      out.command = o.command;
+    }
+    return out;
+  }
+
+  function renameKey(obj, from, to) {
+    if (from !== to && Object.prototype.hasOwnProperty.call(obj, to)) throw new Error("'" + to + "' already exists");
+    const out = {};
+    for (const k of Object.keys(obj)) out[k === from ? to : k] = obj[k];
+    return out;
+  }
+
+  function uniqueName(name, taken) {
+    if (!taken.has(name)) return name;
+    let n = 2;
+    while (taken.has(name + "-" + n)) n++;
+    return name + "-" + n;
+  }
+
+  function mergeImport(doc, text) {
+    let parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch (e) {
+      throw new Error("Invalid JSON: " + e.message);
+    }
+    if (!parsed || typeof parsed !== "object") throw new Error("No servers or inputs found");
+    const incoming = Object.assign({}, parsed.mcpServers || {}, parsed.servers || {});
+    const inIds = Array.isArray(parsed.inputs) ? parsed.inputs : [];
+    if (!Object.keys(incoming).length && !inIds.length) throw new Error("No servers or inputs found");
+
+    const out = JSON.parse(JSON.stringify(doc || {}));
+    out.servers = out.servers || {};
+    const taken = new Set(Object.keys(out.servers));
+    const added = [], renamed = [], inputs = [];
+    for (const name of Object.keys(incoming)) {
+      const n = uniqueName(name, taken);
+      taken.add(n);
+      out.servers[n] = incoming[name];
+      added.push(n);
+      if (n !== name) renamed.push([name, n]);
+    }
+    if (inIds.length) {
+      out.inputs = out.inputs || [];
+      const ids = new Set(out.inputs.map((i) => i.id));
+      for (const inp of inIds) {
+        const id = uniqueName(inp.id, ids);
+        ids.add(id);
+        out.inputs.push(Object.assign({}, inp, { id }));
+        if (id !== inp.id) inputs.push(id);
+      }
+    }
+    return { doc: out, added, renamed, inputs };
+  }
+
+  function connectorSearchEntries(items) {
+    return (items || []).map((it) => ({
+      label: it.name,
+      path: ["Connectors", it.kind === "mcp" ? "MCP" : "A2A"],
+      keywords: [it.meta].filter(Boolean),
+      route: { section: "connectors", item: it.id },
+    }));
+  }
+
+  const api = { connectorItems, newMcpServer, renameKey, mergeImport, connectorSearchEntries };
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = api;
+    return;
+  }
+  (window.OmnisSettings = window.OmnisSettings || {}).connectorsModel = api;
+})();
