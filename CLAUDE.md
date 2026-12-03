@@ -9077,6 +9077,8 @@ in later plans.
 | [agents.js](web/settings/agents.js) | The **Agents & squads** section: list, agent page, JSON pages. |
 | [agents-pages.js](web/settings/agents-pages.js) | Squad, plugin and fleet-settings pages. |
 | [agent-assistant.js](web/settings/agent-assistant.js) | The agent-instruction drafting assistant, moved out of settings.js (same contract; settings.js keeps a delegate). |
+| [models-model.js](web/settings/models-model.js) | Pure, node-tested model of Models: `providerItems`/`modelItems`, `applyProviderEdit`/`applyModelEdit(model, values, providerKind)` (a key that HAD a value is sent explicitly, even false/empty; false/empty is never added to an absent key; an unchanged explicit `false` is kept), `promptCacheDefault`, `embedderFingerprint`, `referencers`, `agentReferencers`. |
+| [models.js](web/settings/models.js) | The **Models** section: Providers/Models tabs, provider page (Test connection with the typed values; a credential change asks first), General page (override, `/goal` evaluator, embedder, `claude_model_map`; clearing a ref sends `""`), model page (List models prefill of empty fields, Detect dim, used-by), JSON pages (`json:models`, `json:models:<name>`; a save changing an `api_key`/`base_url` asks). Delete is disabled for a model an agent uses and a provider a model uses. Routes `provider:<n>`, `model:<n>`, `general`. Models are not renamable (Duplicate + Delete). |
 | [assistant.js](web/settings/assistant.js) | The Helper chat (see "Settings Assistant"). |
 | [web/settings.js](web/settings.js) | The **legacy editors**, now an IIFE that only exposes **`window.SettingsLegacy`** `{mount(host, id), hasUnsaved(id?), invalidate(id), onDialogToggle(open), restart, refreshSchedules, refreshMcpAuth, refreshEventSubs}` — it no longer owns the dialog or `window.Settings`. |
 
@@ -9099,7 +9101,7 @@ in later plans.
   sections show a **segmented switch** in the page head — **Skills & commands:
   Skills | Commands** (Connectors no longer has one: it is rewritten) — remembering the last pick per
   section. A **seq guard** drops a stale async render when the user navigates
-  again mid-render. Registered (rewritten) sections today: Overview, Preferences, Connectors, Agents.
+  again mid-render. Registered (rewritten) sections today: Overview, Preferences, Connectors, Agents, Models.
   A route is `{section, item?, legacy?}`; `item` (a detail page) is kept only on
   a registered section (`isDetailRoute`) — a bridged one drops it, so a row of
   the Overview that names a server lands on the editor and one Escape closes
@@ -9250,8 +9252,25 @@ in later plans.
     save may be the repair). The orphan sweep runs after the check.
   - **Known gap:** `/api/plugins` returns no skills/hooks counts, so the plugin
     page cannot show them.
+- **Models** ([models.js](web/settings/models.js)): the store's `deps.afterWrite(section,
+  before, after)` runs after every successful write and Undo; the default instance
+  arms the restart banner when the `models` embedder fingerprint changes, via
+  `OS.shell.requireRestart()` (sets `agent_toolkit_restart_required`, shows the
+  LEGACY banner through `SettingsLegacy.showRestartBanner` until plan 9 moves it into
+  the shell). **Explicit empty value kept:** the agent PUT keeps `""` for a key
+  when a lower layer's entry has non-blank text (so `turn_reminder`/`description`
+  can be cleared; the GET surfaces `turn_reminder` when a layer declares it so a
+  cleared value survives the next save); generic sections already kept `""`/`0`/
+  `false`. The plan-3 pre-write resolve check (`configTxn`, 422, nothing written)
+  also guards the `models` PUT (removing a model an agent's `model_ref` names, or a
+  provider a model's `provider_ref` names, is fatal at resolution). Old id `models`
+  resolves here; Overview unreachable-provider rows open `provider:<ref>`. Known
+  limits: unticking Embedding on the active embedder keeps `embed_model_ref`
+  (runtime ignores the flag); bad number input reads as cleared; the app.js
+  provider-health modal still writes `models.json` without `If-Match`. Tests:
+  `server/config_empty_override_test.go`.
 - **Not done yet (later plans)**: Skills & commands,
-  Automations, Models, Permissions, Hooks and Registries are still the old editors
+  Automations, Permissions, Hooks and Registries are still the old editors
   behind the bridge; each gets rewritten (and contributes search entries) in turn.
 
 ### Account menu (sidebar footer)

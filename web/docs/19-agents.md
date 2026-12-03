@@ -64,7 +64,7 @@ The detail panel is organised into sections:
 | Field | Description |
 |---|---|
 | **Agent Display Name** | Unique name identifying this agent in config and tool calls. |
-| **Model Reference** | Which model profile from the Models sub-tab this agent uses. Dropdown over the profiles declared in the same `agents.json`. |
+| **Model Reference** | Which model profile from **Settings → Models** this agent uses. |
 
 #### Available Tools
 
@@ -184,42 +184,9 @@ Browse and install agent definitions from remote Git repositories under **Settin
 
 ---
 
-## Models settings (top-level section)
+## Models settings
 
-Models and the providers they connect through have their own settings
-section — **Settings → Models**, listed right after **Agents**. The data
-lives in `models.json` (separate from `agents.json`) and is picked up by
-the same `POST /api/config/reload` flow.
-
-### Providers sub-tab
-
-A **provider** groups credentials and an endpoint so multiple models can
-share them. Each provider card has:
-
-| Field | Description |
-|---|---|
-| **Kind** | One of `anthropic`, `openai`, `gemini`, `openai_compat`. Picks the upstream API shape. |
-| **Base URL** | API endpoint. Resolved as an env-var name first (the literal `OPENAI_BASE_URL` becomes the value of the `OPENAI_BASE_URL` env var when one is set). |
-| **API Key** | Credential. Shown masked; eye button to reveal. Resolved as an env-var name first. |
-
-A **⟳ Test** button on each card calls
-`GET /api/providers/models?provider=<kind>&…` to confirm the credentials
-reach the upstream API.
-
-### Models sub-tab
-
-Each model is a card that references a provider via `provider_ref`. Adding
-a model requires at least one provider to exist.
-
-| Field | Description |
-|---|---|
-| **Provider** | Dropdown sourced from the Providers sub-tab. Inherits `kind` (as `provider`), `base_url`, `api_key`. |
-| **Model** | Provider-specific model ID. The ⟳ button calls `/api/providers/models?provider_ref=<name>` — credentials never cross the wire — and lists the available models. Picking one prefills any `context_length` / pricing the provider returns. |
-| **Context Length** | Maximum context window for this model (tokens). |
-| **Input / Cached Input / Output token price per million** | Cost-tracking fields. Optional. |
-
-Profile names are case-insensitive keys; agents reference them via
-`model_ref` in their General Settings.
+Models and providers have their own section, **Settings → Models**. See [Providers & Models](15-providers.md).
 
 ---
 

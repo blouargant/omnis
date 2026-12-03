@@ -95,8 +95,9 @@ Key points:
 - **Squads** — named groups `{ leader, members[] }` (see below).
 - **Registries** — browse and install agent definitions from remote Git
   repositories under Settings → Registries.
-- **Models** — model profiles (provider, model ID, base URL, API key,
-  context length, pricing) referenced by each agent's `model_ref`.
+- **Models** — providers and model profiles (provider, model ID, context
+  length, pricing, streaming/cache/vision), the single-model override and the
+  embedding and `/goal` evaluator models. See [Providers & Models](15-providers.md).
 - **Fleet settings** — fleet-wide settings, in order: the web-search API
   keys (`serper_key`, `serpapi_key`, each with a **Test** button), then
   `bash_timeout_seconds`, and path overrides.

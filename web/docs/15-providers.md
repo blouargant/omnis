@@ -44,8 +44,7 @@ Different sub-agents can use different models. A common configuration:
   gathering and text condensation.
 
 The **Models** section in Settings (right after Agents) exposes every
-field with inline validation. It has two sub-tabs — Providers and Models
-— so credentials can be defined once and shared across model entries.
+field. See [Using the Models section](#using-the-models-section) below.
 
 ## Prompt caching
 
@@ -56,7 +55,7 @@ no client annotation is needed, and the cache-stats plugin reports the hit rate
 **Anthropic models behind a LiteLLM proxy** (reached via the `openai_compat`
 provider) do **not** cache unless the request carries explicit `cache_control`
 breakpoints — by Anthropic's own measure an un-annotated request shows a 0% hit
-rate. Turn on the per-model **Prompt cache** toggle (Settings → Models, persisted
+rate. Turn on the per-model **Prompt cache** toggle (Settings → Models → a model, persisted
 as `prompt_cache` in `models.json`) to have the adapter mark the long-lived
 prefix (system instruction + tool catalogue) and the latest turn as cacheable;
 LiteLLM forwards those breakpoints to Anthropic as `cache_control: {"type":
@@ -91,12 +90,41 @@ The lasting fix is on the gateway: set `DEFAULT_ANTHROPIC_CHAT_MAX_TOKENS` on
 the LiteLLM proxy, or upgrade LiteLLM to a release whose price list includes
 the model.
 
-## Web UI provider-model picker
+## Using the Models section
 
-The **Settings → Models → Models** sub-tab lists known model IDs per provider
-so you can pick from a dropdown instead of typing. The ⟳ button calls
-`/api/providers/models?provider_ref=<name>` on the server, which resolves the
-provider's credentials and base URL from `models.json` before contacting the
-upstream API — secrets never cross the wire to the browser. If the provider
-returns context-length or pricing alongside each model, those fields are
-auto-filled on the model entry.
+**Settings → Models** lists **Providers** and **Models** in two tabs, plus a
+**General** page. Pick a row to open its page; text fields have Save/Cancel,
+selects and toggles apply at once, and every write offers **Undo**. If the file
+changed elsewhere meanwhile, you are asked to reload instead of overwriting it.
+
+- **Provider page** — kind, `base_url` and `api_key` (shown masked; both may
+  be an env-var name). **Test connection** probes the values currently typed,
+  without saving; a blank field falls back to the saved provider. Saving a
+  changed credential asks for confirmation first.
+- **Model page** — provider, model id, limits and prices (context length,
+  max output tokens, input/cached/output prices), **Streaming**,
+  **Prompt cache** and **Vision** toggles, and **Embedding** with its
+  dimension. **List models** asks the provider for its models; picking one
+  fills the fields you left empty (context length, prices, dimension, embedding
+  flag), never overwriting what you set. **Detect** reads an embedding model's
+  dimension with one small request. A page shows which agents use the model.
+  Models cannot be renamed: use **Duplicate**, then **Delete** the old one.
+- **Delete** is unavailable for a model an agent's `model_ref` names, and for
+  a provider a model uses; the tooltip names them. The server also refuses
+  such a write (nothing is written), since a dangling reference would stop the
+  configuration from loading.
+- **General** — the single-model override ("use one model for all agents"),
+  the `/goal` evaluator model, the internal embedding model, and the
+  Claude Code plugin model aliases (`claude_model_map`). Clearing a set model
+  writes an explicit empty value, so a model chosen in a lower layer is unset
+  too.
+- **Restart** — changing the embedding model (or its id, dimension or
+  provider connection) needs a server restart; the restart banner appears.
+  Everything else applies on reload. Unticking **Embedding** on the model
+  currently used as embedder keeps it selected: change the embedding model in
+  General.
+- **Edit as JSON** — raw `models.json` (or one model); a save that changes an
+  `api_key` or `base_url` asks for confirmation.
+
+The provider-health popup shown above the composer still edits `models.json`
+directly, without the changed-elsewhere check.
