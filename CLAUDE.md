@@ -3649,8 +3649,12 @@ per-user `agents.json` no longer freezes the whole config. The engine lives in
   `models_removed`, `providers_removed`, `claude_model_map_removed`,
   `mcp_servers`→`servers_removed`,
   a2a `agents_removed`, permission `allow_removed`/`ask_removed`/`deny_removed`,
-  `hooks_removed` (whole events) and `hook_matchers_removed` (`{"<Event>":
-  [<matcher entry>…]}`, single entries by deep-equal). Per layer, low → high,
+  `hooks_removed` (whole events — honoured when hand-written, **never written
+  by the delta writer**: it would also hide any entry a later package adds to
+  that event) and `hook_matchers_removed` (`{"<Event>": [<matcher entry>…]}`,
+  single entries by deep-equal; deleting an event's last hook writes every one
+  of its entries here; an event left with no entry is dropped from the merge).
+  Per layer, low → high,
   the layer's additions come first, then its own tombstones; a value list
   tombstone removes by **deep-equal of the decoded JSON** (a string rule `"X"`
   and an object `{"rule":"X"}` are different entries). Tombstone keys are
@@ -3661,7 +3665,14 @@ per-user `agents.json` no longer freezes the whole config. The engine lives in
   editor's view, so a removed shipped rule or hook kept applying. A skill's
   `permissions.json` and a plugin's `hooks.json` never remove anything (their
   tombstones are dropped), and `PermSet.MarshalJSON` writes the `*_removed`
-  lists back verbatim so an "Allow always" rewrite keeps them.
+  lists back verbatim so an "Allow always" rewrite keeps them. **Upgrade
+  visibility:** tombstones the old Settings editor wrote were inert at runtime
+  and now take effect, so each load logs the shipped (base-layer) deny rules
+  and `fail_closed` hook entries a higher layer removes
+  (`permissions.RemovedBaseDenies`, `hooks.RemovedBaseGuards`; patterns and
+  event + matcher only). The PUT also refuses a tombstone of the wrong shape
+  (422): a non-list `*_removed`, a `hooks_removed` that is not a list of event
+  names, a `hook_matchers_removed` that is not an object of lists of entries.
 - **Delta-write (only the modified data)**: a save persists **only the diff**
   against the merge of all layers *below* the write target
   ([configedit.OverlayBytes](internal/configedit/overlay.go) /
@@ -6080,15 +6091,17 @@ so an existing Claude Code config is portable.
   **Editing a SHIPPED hook from Settings edits it in place.** Hook layering is
   additive (a user layer adds matcher entries beside the shipped ones), and a
   whole `{matcher, hooks:[…]}` block is one value compared by deep-equal. So the
-  delta writer (`diffHooks`) writes, for an event still present, the edited entry
-  **plus a per-matcher tombstone** for the old one:
+  delta writer (`diffHooks`) writes the edited entry **plus a per-matcher
+  tombstone** for the old one (and, for a deleted entry, the tombstone alone —
+  also when it was the event's last one, never an event-wide `hooks_removed`):
   `hook_matchers_removed: {"PreToolUse": [<old entry>]}`. The merge applies it
   after the layer's additions, so unticking `fail_closed` on the shipped
   Kubernetes hook leaves exactly ONE entry, without the flag
   (`TestHooksDiffWritesMatcherTombstone`). The **runtime honours the same
   tombstones** (`internal/hooks` `Merge`: `hooks_removed` drops an event,
   `hook_matchers_removed` drops deep-equal entries, per layer after its own
-  additions; `TestHooksMergeHonoursTombstones`). Before, the runtime ignored
+  additions; `TestHooksMergeHonoursTombstones`), and each load logs the shipped
+  `fail_closed` entries a higher layer removes (`RemovedBaseGuards`). Before, the runtime ignored
   every tombstone and an edited shipped hook ran **twice** per `Bash` call (two
   interpreter starts, two `kubectl diff` round-trips) while the original, still
   `fail_closed`, kept blocking. Plugin hook layers merge after every config
@@ -9079,9 +9092,9 @@ in later plans.
 | [skills.js](web/settings/skills.js) | The **Skills & commands** section: Skills/Commands tabs (remembered in `sessionStorage`), archive upload (button + drop zone over the Skills tab), new skill/command, skill page (SKILL.md textarea + preview, mtime conflict, requires, used-by agents), command page, read-only built-in page. Routes `skill:<name>`, `command:<name>`, `builtin:<name>`; old ids `skills` and `user-commands` (opens the Commands tab, via `{section, tab}` in `nav.js`' `EXTRA_ALIASES` and an optional `route.tab` in the shell's `go()`). Uses `OS.ui.renderListPage`'s new `extraGroups`. **Does not use the section store**: skills and commands have their own routes (`/api/skills/registry…`, `/api/user-commands…`), every write is a deliberate Save/Delete (Delete asks first), so there is no Undo. No "Add to agent" on the skill page (linking edits the agent: the Agents section's job). MCP-server skills stay on Connectors. |
 | [automations-model.js](web/settings/automations-model.js) | Pure, node-tested model of Automations: `scheduleItems`/`loopItems`/`subscriptionItems` (list rows; meta labels come from an injected `opts.t` so they are translated), `deleteChoices` (the result-sessions checkbox only for a schedule with a run whose session differs from the job's own), `runDeletesSession`, `runsNewestFirst`, `relativeTime(iso, now, {locale})` (Go's zero time = none), `automationsSearchEntries`. |
 | [automations.js](web/settings/automations.js) | The **Automations** section (old id `automation` aliased): see "Automations" below. |
-| [permissions-model.js](web/settings/permissions-model.js) | Pure, node-tested model of Permissions: `TIERS`, `MODES`, `canonical` (sorted-key JSON = a rule's identity and route key), `ruleText`, `ruleItems(doc, origins)` (rows; `shipped` = origin `system`), `findRule`, `applyRuleEdit` (keeps unshown keys; a string rule stays a string when it gains nothing), `setRules`/`removeRule`/`moveRule`/`addRule`, `permissionsSearchEntries`. |
+| [permissions-model.js](web/settings/permissions-model.js) | Pure, node-tested model of Permissions: `TIERS`, `MODES`, `canonical` (sorted-key JSON = a rule's identity and route key), `ruleText`, `originOf(map, key)` (absent ⇒ `"user"`), `ruleItems(doc, origins)` (rows; origin looked up by canonical JSON in `origins["permissions.<tier>"]`; `shipped` = origin `system`), `findRule`, `applyRuleEdit` (keeps unshown keys; a string rule stays a string when it gains nothing), `setRules`/`removeRule`/`moveRule`/`addRule`, `permissionsSearchEntries`. |
 | [permissions.js](web/settings/permissions.js) | The **Permissions** section: see "Permissions" below. |
-| [hooks-model.js](web/settings/hooks-model.js) | Pure, node-tested model of Hooks: `EVENTS`, `matcherMeaning(event)` (tool / trigger / agent / null), `hookItems(doc, origins)` (rows per event; key = canonical JSON, `shipped` = origin `system`, `failClosed`), `findHook`, `applyHookEdit(entry, {matcher, commands})` (keeps unshown keys; each command's optional `from` = its index in the entry, so a removed or reordered row keeps its own unknown keys; `from:null` = a new row; `fail_closed` deleted when off), `replaceHook`/`removeHook`/`addHook`, `hooksSearchEntries`. |
+| [hooks-model.js](web/settings/hooks-model.js) | Pure, node-tested model of Hooks: `EVENTS`, `matcherMeaning(event)` (tool / trigger / agent / null), `hookItems(doc, origins)` (rows per event; key = canonical JSON, origin looked up by that key in `origins["hooks.<Event>"]`, `shipped` = origin `system`, `failClosed`), `findHook`, `applyHookEdit(entry, {matcher, commands})` (keeps unshown keys; each command's optional `from` = its index in the entry, so a removed or reordered row keeps its own unknown keys; `from:null` = a new row; `fail_closed` deleted when off), `replaceHook`/`removeHook`/`addHook`, `hooksSearchEntries`. |
 | [hooks.js](web/settings/hooks.js) | The **Hooks** section: see "Hooks" below. |
 | [assistant.js](web/settings/assistant.js) | The Helper chat (see "Settings Assistant"). |
 | [web/settings.js](web/settings.js) | The **legacy editors**, now an IIFE that only exposes **`window.SettingsLegacy`** `{mount(host, id), hasUnsaved(id?), invalidate(id), onDialogToggle(open), restart, refreshSchedules, refreshMcpAuth, refreshEventSubs}` — it no longer owns the dialog or `window.Settings`. |
@@ -9345,14 +9358,21 @@ in later plans.
   with a tip when `GET /api/permission-mode` says `bypass_disabled`), then
   `renderListPage` `extraGroups` Deny / Ask / Allow and **From skills** (from
   `GET /api/config/skill-permissions`, read-only rows). Rows: `ruleText`, badges
-  Regex / Shipped (origin `system`, from the store's `meta().origins`) / Project
+  Regex / Shipped (origin `system`, from the store's `meta().origins`: per list
+  a map `{<canonical JSON>: layer}` computed by the server walking layers low →
+  high with their tombstones — `sectionOrigins`, `canonicalJSON`
+  byte-identical to the web `canonical()`, `TestCanonicalJSONMatchesWebModel` —
+  and returned by the GET **and every PUT**, which the store takes after a write
+  and an Undo; an entry the map lacks reads as `user`) / Project
   (`cwd`), meta reason · tools; ⋯ Edit / Move to … / Delete. Pages
   `rule:<tier>:<canonical JSON>` (edit block Pattern / Reason / Tools / Project
   folder → `applyRuleEdit`, replaced at the same index; a save that changes the
   rule routes to its new key), `new:rule:<tier>`, `json:permissions`. **Every
-  write asks first** (a confirm object on `store.save`/`change`, the mode select
-  included; deleting or moving a shipped **deny** rule gets the "shipped to block
-  a dangerous action" text); Undo does not ask. A server 422 (a rule that does
+  write asks first** (a confirm object on `store.save`, the mode select
+  included — `save`, not `change`, so two quick picks are two writes with one
+  confirm each, and `bypassPermissions`/`dontAsk` confirm as dangerous;
+  deleting, moving, or editing the pattern/tools/cwd of a shipped **deny** rule
+  gets the "shipped to block a dangerous action" text); Undo does not ask. A server 422 (a rule that does
   not compile, an unknown mode) comes back as `{ok:false, reason:"invalid"}` so
   the block shows it inline (the store's error toast shows too). A rule page
   whose rule disappeared after a reload goes back to the list with a toast. Old
@@ -9377,6 +9397,8 @@ in later plans.
   guard when unticking Blocks on failure or deleting it, and any edit of a shipped
   hook says it replaces the shipped hook for this user (the delta writer's
   `hook_matchers_removed` tombstone, honoured by the runtime: one entry, not two).
+  A confirm for an event with no matcher reads "The Stop hook will be …"
+  (`set.hooks.confirm.<kind>Any`), not "hook All".
   A server 422 (matcher that does not compile, command with no command line)
   shows inline. Empty command lines and non-integer timeouts are refused in the
   block. Old id `hooks` is the section's own (`legacy: []`).
