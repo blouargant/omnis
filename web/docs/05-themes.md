@@ -32,6 +32,6 @@ Themes are plain CSS files under `web/css/themes/<id>.css` keyed by a
 1. Copy an existing file (e.g. `one-dark.css`) and rename it.
 2. Override the CSS custom properties (`--bg`, `--text`, `--accent`, etc.).
 3. Add a `<link>` tag in `web/index.html` and an entry in the `THEMES` array
-   in `web/settings.js` with a swatch quad for the preview card.
+   in `web/settings/prefs.js` with a swatch quad for the preview card.
 
 A page reload picks it up.

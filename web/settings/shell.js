@@ -383,7 +383,7 @@
     if (st.open && st.route.section === id) go(st.route);
   }
 
-  const NESTED_DIALOGS = ".ui-modal-overlay, .app-dialog-overlay, #user-cmd-modal-overlay:not([hidden]), #skill-name-modal-overlay:not([hidden]), #ctx-browser-overlay:not([hidden]), #restart-overlay:not([hidden])";
+  const NESTED_DIALOGS = ".ui-modal-overlay, #user-cmd-modal-overlay:not([hidden]), #skill-name-modal-overlay:not([hidden]), #ctx-browser-overlay:not([hidden]), #restart-overlay:not([hidden])";
 
   // Capture phase, registered at load, so it sees a nested dialog before that
   // dialog's own Escape handler removes it.

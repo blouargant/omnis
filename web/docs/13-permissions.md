@@ -184,10 +184,11 @@ commands — see [Skills](11-skills.md).
 
 ## Editing from the panel
 
-**Settings → Permissions** renders the `defaultMode` selector and one editable
-list per tier (deny / ask / allow). Each rule is a `Tool(specifier)` string with
-an optional reason; complex regex rules are easier to write in the **Raw JSON**
-view.
+**Settings → Permissions** shows the **Default mode** selector and the rules in
+three groups (deny / ask / allow). Each rule is a `Tool(specifier)` string with
+an optional reason; open a rule to edit it, and use the row's **⋯** menu to move
+or delete it. Complex regex rules are easier to write with **Edit as JSON** in
+the page's **⋯** menu.
 
 **Plugin guards.** A [Claude Code plugin](23-plugins.md)'s hook may answer
 `allow` for a command it has checked. That only skips the *default* prompt for

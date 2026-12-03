@@ -505,7 +505,7 @@
     const got = asArr(res.agents);
     const enabledNames = got.filter((a) => a.enabled).map((a) => a.name);
     if (enabledNames.length) {
-      try { await apiFetch("/api/config/reload", { method: "POST" }); } catch (_) { /* shown by the next load */ }
+      try { const r = await apiFetch("/api/config/reload", { method: "POST" }); if (r && r.ok !== false && OS.announceReload) OS.announceReload(); } catch (_) { /* shown by the next load */ }
     }
     await forceLoad();
     OS.ui.toast(T("set.agents.imported", { names: got.map((a) => a.name).join(", ") }));

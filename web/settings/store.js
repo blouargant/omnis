@@ -238,14 +238,27 @@
     };
   }
 
+  // announceReload tells the rest of the app that the configuration was
+  // reloaded (squad pickers, permission pastilles) and refreshes the
+  // draining-generation pill. Called after every successful reload by Settings.
+  function announceReload(win, restart) {
+    try {
+      if (win && typeof win.dispatchEvent === "function" && typeof win.CustomEvent === "function") {
+        win.dispatchEvent(new win.CustomEvent("omnis:config-reloaded", { detail: {} }));
+      }
+    } catch (_) { /* a listener must never fail a save */ }
+    try { if (restart && restart.refreshGenerationPill) restart.refreshGenerationPill(); } catch (_) { /* ignore */ }
+  }
+
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { createStore, diffDoc };
+    module.exports = { createStore, diffDoc, announceReload };
     return;
   }
 
   // Default instance: browser globals resolved at call time (R2).
   const OS = (window.OmnisSettings = window.OmnisSettings || {});
   const t = (k, v) => (typeof window.tr === "function" ? window.tr(k, v) : k);
+  OS.announceReload = () => announceReload(window, OS.restart);
   const toast = (msg, o) => { if (OS.ui && OS.ui.toast) OS.ui.toast(msg, o); };
 
   async function fetchJSON(path, opts) {
@@ -273,6 +286,7 @@
     reload: async () => {
       const res = await window.apiFetch("/api/config/reload", { method: "POST" });
       if (!res.ok) throw new Error("reload failed: HTTP " + res.status);
+      OS.announceReload();
     },
     confirm: (c) => (typeof window.uiConfirm === "function" ? window.uiConfirm(c) : Promise.resolve(true)),
     notify(e) {

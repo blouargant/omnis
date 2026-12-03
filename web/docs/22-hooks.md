@@ -142,8 +142,8 @@ esac
 
 **Settings → Hooks** lists every event with an editor of **matcher cards** —
 each has a matcher field and a list of `command` + `timeout` rows. Saves write
-`hooks.json` to your user (or project) config layer. The **Raw JSON** view is
-handy for bulk edits.
+`hooks.json` to your user (or project) config layer. **Edit as JSON** (in the
+section's **⋯** menu) is handy for bulk edits.
 
 ## Hot reload & trust model
 

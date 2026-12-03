@@ -133,6 +133,7 @@
     } catch (e) {
       return errMsg(e);
     }
+    if (OS.announceReload) OS.announceReload();
     const st = OS.store && OS.store.default;
     if (!st) return;
     await Promise.all(["agent", "mcp", "a2a", "permissions"].map((n) =>

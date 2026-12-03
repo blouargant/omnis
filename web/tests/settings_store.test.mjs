@@ -422,3 +422,15 @@ test("quietError keeps the conflict notify", async () => {
   assert.equal(r.reason, "conflict");
   assert.equal(h.events.filter((e) => e.type === "conflict").length, 1);
 });
+
+test("announceReload dispatches omnis:config-reloaded and refreshes the pill", () => {
+  const { announceReload } = require("../settings/store.js");
+  const seen = [];
+  class CE { constructor(type, init) { this.type = type; this.detail = init && init.detail; } }
+  const win = { CustomEvent: CE, dispatchEvent: (e) => seen.push(e.type) };
+  let pills = 0;
+  announceReload(win, { refreshGenerationPill: () => { pills++; } });
+  assert.deepEqual(seen, ["omnis:config-reloaded"]);
+  assert.equal(pills, 1);
+  assert.doesNotThrow(() => announceReload(null, null));
+});

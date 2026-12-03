@@ -15882,7 +15882,7 @@ async function openProviderHealthModal() {
         } else setStatus(tr("app.provider.failed", { error: (res && res.message) || "" }), "is-error");
         return;
       }
-      window.dispatchEvent(new CustomEvent("omnis:config-reloaded", { detail: {} }));
+      // The store's reload already announced "omnis:config-reloaded".
       await checkProviderHealth();
       const stillBad = (providerHealthState?.providers || []).filter(p => !p.ok);
       if (stillBad.length) {
