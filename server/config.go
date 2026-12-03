@@ -849,6 +849,12 @@ func registerConfigRoutes(rg *gin.RouterGroup, files configFiles, restart *resta
 		// write. Only a configuration that worked is protected by the check: on
 		// a broken one, a save may be the repair.
 		resolvedBefore := false
+		if name == "models" {
+			// A models write can orphan an agent's model_ref, which is fatal at
+			// resolution: same protection as the agent section.
+			_, preErr := agent.ResolveRuntimeSettings(agent.Options{ConfigPathStrict: true})
+			resolvedBefore = preErr == nil
+		}
 
 		// Special handling for agent config: extract agents and write them
 		// to registry/agents/{name}/agent.json instead of inline.
@@ -930,6 +936,10 @@ func registerConfigRoutes(rg *gin.RouterGroup, files configFiles, restart *resta
 						// regardless of what the client echoes back. See
 						// server/config_agent_model_test.go.
 						cleanAgent := map[string]any{}
+						lowerBase := map[string]any{}
+						if b, berr := configedit.AgentEntryBaseBelow(agentName, layer, paths.AgentsRegistrySearchDirs()); berr == nil && b != nil {
+							lowerBase = b
+						}
 						for k, v := range agentMap {
 							switch k {
 							case "name", "description", "enabled", "leader", "builtin",
@@ -945,7 +955,13 @@ func registerConfigRoutes(rg *gin.RouterGroup, files configFiles, restart *resta
 								"subagents", "max_tool_calls", "max_tool_calls_per_call",
 								"deferred_tools", "read_only", "lessons", "turn_reminder":
 								if isEmptyOverlayValue(v) {
-									continue
+									// An explicit "" over a non-empty value of a lower layer is a
+									// deliberate clear (turn_reminder, description…): keep it so
+									// the delta writer persists it. Anywhere else it is the
+									// echoed default and stays dropped.
+									if s, isStr := v.(string); !(isStr && s == "" && lowerBaseHasText(lowerBase, k)) {
+										continue
+									}
 								}
 								// "builtin": false is the AgentEntry default (a nil *bool
 								// resolves to false), so an echoed false against an agent
@@ -1173,7 +1189,7 @@ func registerConfigRoutes(rg *gin.RouterGroup, files configFiles, restart *resta
 		// lock is held throughout; another reader may glimpse the staged files
 		// for the instant between write and rollback, but no generation is
 		// rebuilt from them (the client reloads only after a 200).
-		if name == "agent" && resolvedBefore {
+		if (name == "agent" || name == "models") && resolvedBefore {
 			if _, rerr := agent.ResolveRuntimeSettings(agent.Options{ConfigPathStrict: true}); rerr != nil {
 				txn.rollback()
 				c.JSON(http.StatusUnprocessableEntity, gin.H{"error": rerr.Error()})
@@ -1264,6 +1280,13 @@ func nonNilStrings(l []string) []string {
 		return []string{}
 	}
 	return l
+}
+
+// lowerBaseHasText reports whether the merged lower-layer entry declares a
+// non-blank string for k.
+func lowerBaseHasText(base map[string]any, k string) bool {
+	s, ok := base[k].(string)
+	return ok && strings.TrimSpace(s) != ""
 }
 
 // isEmptyOverlayValue reports whether a per-agent field carries no override

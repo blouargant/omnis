@@ -190,6 +190,12 @@ func agentEntryBaseBelow(name, writeLayer string, registrySearchDirs []string) (
 	return MergeGeneric(below), nil
 }
 
+// AgentEntryBaseBelow returns the merged agent.json entry of name from the
+// registry layers strictly below writeLayer (nil when none declares it).
+func AgentEntryBaseBelow(name, writeLayer string, registrySearchDirs []string) (map[string]any, error) {
+	return agentEntryBaseBelow(name, writeLayer, registrySearchDirs)
+}
+
 // AgentEntryOverlayBytes computes the minimal per-agent registry overlay to
 // persist `desired` (one agent's agent.json fields) at writeLayer, diffing
 // against the merge of that agent's entries in every registry layer below it.
