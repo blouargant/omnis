@@ -470,6 +470,7 @@
         : f.kind === "map" ? mapControl(f)
         : f.kind === "select" ? selectControl(f)
         : f.kind === "toggle" ? toggleControl(f)
+        : f.kind === "custom" ? f.control()
         : textControl(f, f.kind === "textarea");
       if (f.rows && ctl.node.tagName === "TEXTAREA") ctl.node.rows = f.rows;
       if (f.inputClass) ctl.node.classList.add(f.inputClass);

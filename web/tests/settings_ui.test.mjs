@@ -41,3 +41,46 @@ test("cleanMap drops empty keys, undefined when empty", () => {
   assert.equal(cleanMap([]), undefined);
   assert.equal(cleanMap([[" ", "x"]]), undefined);
 });
+
+// ---- editBlock custom kind (minimal fake DOM) ----
+function fakeEl(tag) {
+  const n = {
+    tagName: tag.toUpperCase(), isConnected: true, children: [], className: "", hidden: false, listeners: {},
+    classList: { add() {} }, textContent: "", style: {},
+    appendChild(c) { n.children.push(c); return c; },
+    addEventListener(ev, fn) { (n.listeners[ev] = n.listeners[ev] || []).push(fn); },
+    setAttribute() {},
+  };
+  return n;
+}
+
+test("editBlock custom kind round-trips and marks dirty", async () => {
+  globalThis.document = { createElement: fakeEl, addEventListener() {}, removeEventListener() {} };
+  globalThis.window = globalThis.window || { addEventListener() {}, removeEventListener() {} };
+  const ui = require("../settings/ui.js");
+  let v = "a";
+  let cb = null;
+  const control = {
+    node: fakeEl("div"),
+    get: () => v,
+    set: (x) => { v = x; },
+    onInput: (fn) => { cb = fn; },
+  };
+  let saved = null;
+  const blk = ui.editBlock({
+    fields: [{ key: "c", label: "C", kind: "custom", control: () => control }],
+    onSave: async (vals) => { saved = vals; return { ok: true }; },
+  });
+  assert.equal(ui.pageDirty(), false);
+  v = "b"; cb();
+  assert.equal(ui.pageDirty(), true);
+  blk.sxReset();
+  assert.equal(v, "a");
+  assert.equal(ui.pageDirty(), false);
+  v = "z"; cb();
+  assert.equal(ui.pageDirty(), true);
+  const actions = blk.children.find((c) => c.className === "sx-edit-actions");
+  await Promise.all(actions.children[0].listeners.click.map((f) => f()));
+  assert.deepEqual(saved, { c: "z" });
+  assert.equal(ui.pageDirty(), false);
+});
