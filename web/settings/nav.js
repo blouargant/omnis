@@ -29,7 +29,7 @@
       { id: "registries", icon: "registries", legacy: [] }, // rewritten: the old id "registries" is its own
     ] },
     { key: "help", items: [
-      { id: "documentation", icon: "documentation", legacy: ["documentation"] },
+      { id: "documentation", icon: "documentation", legacy: [] }, // rewritten: the old id "documentation" is its own
     ] },
   ];
 

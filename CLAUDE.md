@@ -9054,10 +9054,11 @@ heavy parser produces the authoritative final HTML at block flush / finalize.
 Settings open in a **modal dialog** over the chat, like Claude Desktop's — the chat
 panes stay mounted behind it. The dialog is being **rewritten section by section**
 (design: [docs/superpowers/specs/2026-12-02-settings-redesign-design.md](docs/superpowers/specs/2026-12-02-settings-redesign-design.md));
-this is the state after the **Agents & squads plan**: a new shell, an Overview, a
-Preferences section, **Connectors** (MCP servers + A2A peers) and **Agents &
-squads** are rewritten, every other section is still the old editor, bridged. The full redesign continues
-in later plans.
+this is the state after the **Registries + Documentation plan**: a new shell and
+**every section** (Overview, Preferences, Connectors, Agents & squads, Skills &
+commands, Automations, Models, Permissions, Hooks, Registries, Documentation) is
+rewritten; no section is bridged any more. Plan 9 removes the bridge
+(`web/settings.js` and its legacy editors).
 
 **Modules** (all `defer` scripts in [web/index.html](web/index.html), under
 [web/settings/](web/settings/), styles in [web/css/settings/](web/css/settings/)
@@ -9091,6 +9092,8 @@ in later plans.
 | [hooks.js](web/settings/hooks.js) | The **Hooks** section: see "Hooks" below. |
 | [registries-model.js](web/settings/registries-model.js) | Pure, node-tested model of Registries: `KINDS` (id, label key, `/remotes` base, browse list key, detail segment, content type), `kindOf`, `browseUrl`/`detailUrl`/`installUrl` (each path segment encoded), `registryItems`, `browseItems` (grouped by `group`, ungrouped first, per-kind `extra`), `renderContent` (markdown ONLY through `skillsModel.renderSafeMarkdown`, the rest pretty JSON text), `installBody` (agents: `{enable}`), `installResult` (warnings, `enable_error`, toast key), `needsReload` (all but skills), `registriesSearchEntries`. Loaded after skills-model.js. |
 | [registries.js](web/settings/registries.js) | The **Registries** section: see "Registries" below. |
+| [docs-model.js](web/settings/docs-model.js) | Pure, node-tested model of Documentation: `PAGES` (id, file, group, `labelKey` `set.docs.page.<id>`; the old `DOC_PAGES`), `pageById` (first page when unknown), `groups({t})`, `linkTarget(href)` (a relative `*.md` href naming a page file, with optional `./` and `#anchor`; null for a scheme, `//`, `#only` or an unknown file), `docsSearchEntries` (one per page, routed `doc:<id>`). |
+| [docs.js](web/settings/docs.js) | The **Documentation** section: see "Documentation" below. |
 | [assistant.js](web/settings/assistant.js) | The Helper chat (see "Settings Assistant"). |
 | [web/settings.js](web/settings.js) | The **legacy editors**, now an IIFE that only exposes **`window.SettingsLegacy`** `{mount(host, id), hasUnsaved(id?), invalidate(id), onDialogToggle(open), restart, refreshSchedules, refreshMcpAuth, refreshEventSubs}` — it no longer owns the dialog or `window.Settings`. |
 
@@ -9423,6 +9426,18 @@ in later plans.
   `kind:mcp`, Agents & squads → `kind:agents`, Skills & commands →
   `kind:skills`/`kind:commands` (current tab), Permissions → `kind:permissions`.
   Old id `registries` is the section's own (`legacy: []`).
+- **Documentation** ([docs.js](web/settings/docs.js)): the list of pages in three
+  groups (About / Web UI / Core Concepts; titles are translated `set.docs.page.*`
+  keys, the document text stays English) and `doc:<id>` pages (an unknown id
+  shows the first page): crumbs Documentation › title, the markdown fetched from
+  `/assets/docs/<file>` (cached per page) with `{{OMNIS_VERSION}}` replaced from
+  `GET /api/update/status` `.current`, rendered with `marked.parse(…, {breaks:
+  false, gfm: true})` into `.docs-article-body` (typography of `docs.css`), then
+  Previous / Next in page order. After rendering, headings get slug ids; a link
+  that `linkTarget` resolves opens that document **in place** (and scrolls to its
+  `#anchor`), a `#anchor` link scrolls within the page, any other link opens a new
+  tab (`noopener noreferrer`). GET-only, no store. Old id `documentation` is the
+  section's own (`legacy: []`).
 
 ### Account menu (sidebar footer)
 

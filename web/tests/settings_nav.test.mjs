@@ -50,6 +50,10 @@ test("the old hooks id lands on the rewritten hooks section", () => {
   assert.deepEqual(resolveSection("hooks"), { section: "hooks", legacy: null });
 });
 
+test("the old documentation id lands on the rewritten documentation section", () => {
+  assert.deepEqual(resolveSection("documentation"), { section: "documentation", legacy: null });
+});
+
 test("the old registries id lands on the rewritten registries section", () => {
   assert.deepEqual(resolveSection("registries"), { section: "registries", legacy: null });
 });

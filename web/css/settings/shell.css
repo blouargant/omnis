@@ -459,3 +459,11 @@ textarea.sx-input.sx-skill-md-input {
 }
 .sx-reg-warn-list { margin: 0; padding-left: 18px; font-size: 13px; color: var(--text); overflow-wrap: anywhere; }
 .sx-reg-fm { margin-bottom: 8px; max-height: 30vh; color: var(--text-muted); }
+
+/* Documentation: the article reuses .docs-article-body (docs.css); only the
+   Previous / Next row is new. */
+.sx-doc { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.sx-doc-article { padding: 0; }
+.sx-doc-nav { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.sx-doc-nav .sx-action { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sx-doc-nav .sx-action:disabled { opacity: 0.4; cursor: default; }
