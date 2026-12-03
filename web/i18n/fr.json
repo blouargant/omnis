@@ -1270,6 +1270,7 @@
   "set.store.reloadSection": "Recharger",
   "set.store.error": "Enregistrement impossible : {error}",
   "set.store.undone": "Modification annulée",
+  "set.store.notApplied": "enregistré, mais pas appliqué : le rechargement de la configuration a échoué",
   "set.overview.updateAvailable": "Une version plus récente ({version}) est disponible : {url}",
   "set.overview.loading": "Chargement…",
   "set.prefs.theme": "Thème",

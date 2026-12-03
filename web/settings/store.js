@@ -79,7 +79,23 @@
           return { status: 0, body: { error: (e && e.message) || String(e) } };
         }
       }
-      const reload = async () => { try { if (deps.reload) await deps.reload(); } catch (_) { /* the write itself succeeded */ } };
+      // reload applies the written config; true when it failed (the write itself succeeded).
+      const reload = async () => {
+        try { if (deps.reload) await deps.reload(); return false; } catch (_) { return true; }
+      };
+      // refused notifies a 409/error and re-sends the unchanged doc to the
+      // listeners, so controls bound to the refused edit show the stored value.
+      function refused(res) {
+        if (res.status === 409) {
+          notify({ type: "conflict", section: name });
+          changed();
+          return { ok: false, reason: "conflict" };
+        }
+        const message = errMessage(res);
+        notify({ type: "error", section: name, message });
+        changed();
+        return { ok: false, reason: "error", message };
+      }
 
       function undoOf(before, writeEtag) {
         let used = false;
@@ -88,16 +104,11 @@
           used = true;
           return enqueue(async () => {
             const res = await put(before, writeEtag);
-            if (res.status === 409) { notify({ type: "conflict", section: name }); return { ok: false, reason: "conflict" }; }
-            if (res.status !== 200) {
-              const message = errMessage(res);
-              notify({ type: "error", section: name, message });
-              return { ok: false, reason: "error", message };
-            }
+            if (res.status !== 200) return refused(res);
             doc = clone(before);
             etag = (res.body && res.body.etag) || etag;
-            await reload();
-            notify({ type: "undone", section: name });
+            const reloadFailed = await reload();
+            notify(reloadFailed ? { type: "undone", section: name, reloadFailed } : { type: "undone", section: name });
             changed();
             return { ok: true };
           });
@@ -121,16 +132,13 @@
         }
         if (!diffDoc(before, draft)) return { ok: true };
         const res = await put(draft, etag);
-        if (res.status === 409) { notify({ type: "conflict", section: name }); return { ok: false, reason: "conflict" }; }
-        if (res.status !== 200) {
-          const message = errMessage(res);
-          notify({ type: "error", section: name, message });
-          return { ok: false, reason: "error", message };
-        }
+        if (res.status !== 200) return refused(res);
         doc = draft;
         etag = (res.body && res.body.etag) || (res.headers && res.headers.etag) || etag;
-        await reload();
-        notify({ type: "saved", section: name, undo: undoOf(before, etag) });
+        const reloadFailed = await reload();
+        const ev = { type: "saved", section: name, undo: undoOf(before, etag) };
+        if (reloadFailed) ev.reloadFailed = true;
+        notify(ev);
         changed();
         return { ok: true };
       }
@@ -141,8 +149,14 @@
         group = null;
         if (g.timer != null) clearT(g.timer);
         enqueue(async () => {
-          if (!loaded) await load();
-          else await loaded;
+          try {
+            if (!loaded) await load();
+            else await loaded;
+          } catch (e) {
+            const message = (e && e.message) || String(e);
+            notify({ type: "error", section: name, message });
+            return { ok: false, reason: "error", message };
+          }
           return write(g);
         }).then(
           (r) => g.resolvers.forEach((f) => f(r)),
@@ -223,10 +237,11 @@
     notify(e) {
       if (e.type === "saved") {
         invalidate(e.section);
-        toast(t("set.store.saved"), { actionLabel: t("set.toast.undo"), onAction: () => e.undo() });
+        if (e.reloadFailed) toast(t("set.store.error", { error: t("set.store.notApplied") }), { actionLabel: t("set.toast.undo"), onAction: () => e.undo() });
+        else toast(t("set.store.saved"), { actionLabel: t("set.toast.undo"), onAction: () => e.undo() });
       } else if (e.type === "undone") {
         invalidate(e.section);
-        toast(t("set.store.undone"));
+        toast(e.reloadFailed ? t("set.store.error", { error: t("set.store.notApplied") }) : t("set.store.undone"));
       } else if (e.type === "conflict") {
         toast(t("set.store.conflict"), {
           actionLabel: t("set.store.reloadSection"),

@@ -1270,6 +1270,7 @@
   "set.store.reloadSection": "Reload",
   "set.store.error": "Could not save: {error}",
   "set.store.undone": "Change undone",
+  "set.store.notApplied": "saved, but not applied: reloading the configuration failed",
   "set.overview.updateAvailable": "A newer version ({version}) is available: {url}",
   "set.overview.loading": "Loading…",
   "set.prefs.theme": "Theme",

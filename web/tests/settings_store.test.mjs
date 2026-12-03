@@ -190,6 +190,65 @@ test("load is cached unless forced; section handles are cached", async () => {
   assert.equal(h.calls.length, 2);
 });
 
+test("a failed reload still notifies saved, flagged reloadFailed", async () => {
+  const events = [];
+  const timers = fakeTimers();
+  const store = createStore({
+    fetchJSON: async (path, o) => (o && o.method === "PUT"
+      ? { status: 200, body: { etag: "e2" }, headers: {} }
+      : { status: 200, body: { data: { a: 1 }, etag: "e1" }, headers: {} }),
+    reload: async () => { throw new Error("boom"); },
+    confirm: async () => true,
+    notify: (e) => events.push(e),
+    setTimeout: timers.setTimeout,
+    clearTimeout: timers.clearTimeout,
+  });
+  const s = store.section("mcp");
+  await s.load();
+  assert.deepEqual(await s.save((d) => { d.a = 2; }), { ok: true });
+  const saved = events.find((e) => e.type === "saved");
+  assert.ok(saved);
+  assert.equal(saved.reloadFailed, true);
+  assert.equal(typeof saved.undo, "function");
+});
+
+test("a successful reload does not flag reloadFailed", async () => {
+  const h = harness({ puts: [{ status: 200, body: { etag: "e2" }, headers: {} }] });
+  const s = h.store.section("mcp");
+  await s.load();
+  await s.save((d) => { d.a = 2; });
+  assert.ok(!h.events.find((e) => e.type === "saved").reloadFailed);
+});
+
+test("a refused write re-notifies listeners with the unchanged doc", async () => {
+  for (const resp of [{ status: 409, body: { error: "changed elsewhere" }, headers: {} }, { status: 500, body: { error: "nope" }, headers: {} }]) {
+    const h = harness({ puts: [resp] });
+    const s = h.store.section("mcp");
+    await s.load();
+    const seen = [];
+    s.onChange((d) => seen.push(d));
+    await s.save((d) => { d.a = 5; });
+    assert.deepEqual(seen, [{ a: 1, b: [1] }]);
+  }
+});
+
+test("a load failure inside a write notifies an error", async () => {
+  const events = [];
+  const timers = fakeTimers();
+  const store = createStore({
+    fetchJSON: async () => ({ status: 500, body: { error: "down" }, headers: {} }),
+    reload: async () => {},
+    confirm: async () => true,
+    notify: (e) => events.push(e),
+    setTimeout: timers.setTimeout,
+    clearTimeout: timers.clearTimeout,
+  });
+  const r = await store.section("mcp").save((d) => { d.a = 2; });
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, "error");
+  assert.deepEqual(events, [{ type: "error", section: "mcp", message: "down" }]);
+});
+
 test("diffDoc", () => {
   assert.equal(diffDoc({ a: [1] }, { a: [1] }), false);
   assert.equal(diffDoc({ a: 1 }, { a: 1, b: undefined }), false);
