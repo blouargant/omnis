@@ -22,8 +22,9 @@ import "reflect"
 //   - mapColl (providers, models, servers, a2a agents): each added key is
 //     emitted whole, each changed key as a minimal recursive field-diff;
 //     "<key>_removed" holds dropped keys.
-//   - hooks: per-event added matchers; "hooks_removed" holds dropped events,
-//     "hook_matchers_removed" the dropped entries of an event still present.
+//   - hooks: per-event added matchers; "hook_matchers_removed" holds every
+//     dropped entry per event, also when the whole event is gone (never an
+//     event-wide "hooks_removed", which would hide later shipped entries).
 //   - everything else: a scalar/object that differs is emitted (minimal for
 //     nested objects). Removing a plain scalar a lower layer sets is not
 //     expressible as an overlay (set it to a new value instead).
@@ -251,9 +252,16 @@ func diffHooks(base, desired, overlay map[string]any) {
 		if len(evAdd) > 0 {
 			added[event] = evAdd
 		}
-		// Base entries the desired event no longer holds (an edited or deleted
-		// matcher) are tombstoned one by one, so an edit overrides the lower
-		// layer's entry instead of running beside it.
+	}
+	// Base entries the desired event no longer holds (an edited or deleted
+	// matcher, or every matcher of an event now gone) are tombstoned one by
+	// one, so an edit overrides the lower layer's entry instead of running
+	// beside it. An event-wide hooks_removed is never written: it would also
+	// drop any entry a lower layer adds to that event later (a new shipped
+	// guard hook). A hand-written hooks_removed is still honoured.
+	for event, bv := range bh {
+		ba, _ := bv.([]any)
+		da, _ := dh[event].([]any)
 		var evRm []any
 		for _, e := range ba {
 			if !containsValue(da, e) {
@@ -264,17 +272,8 @@ func diffHooks(base, desired, overlay map[string]any) {
 			removedMatchers[event] = evRm
 		}
 	}
-	var removedEvents []any
-	for event := range bh {
-		if _, ok := dh[event]; !ok {
-			removedEvents = append(removedEvents, event)
-		}
-	}
 	if len(added) > 0 {
 		overlay["hooks"] = added
-	}
-	if len(removedEvents) > 0 {
-		overlay["hooks_removed"] = removedEvents
 	}
 	if len(removedMatchers) > 0 {
 		overlay["hook_matchers_removed"] = removedMatchers

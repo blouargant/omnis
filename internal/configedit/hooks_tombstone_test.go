@@ -54,19 +54,43 @@ func TestHooksDiffWritesMatcherTombstone(t *testing.T) {
 	}
 }
 
-// Dropping a whole event still writes hooks_removed.
-func TestHooksDiffEventRemovalStillUsesHooksRemoved(t *testing.T) {
+// Dropping a whole event tombstones each of its entries, never the event:
+// an entry a lower layer adds to that event later still applies.
+func TestHooksDiffEventRemovalTombstonesEntries(t *testing.T) {
 	base := decodeJSON(t, `{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"command":"a"}]}],"Stop":[{"hooks":[{"command":"s"}]}]}}`)
 	desired := decodeJSON(t, `{"hooks":{"Stop":[{"hooks":[{"command":"s"}]}]}}`)
 	overlay := DiffSection("hooks.json", base, desired)
-	if !reflect.DeepEqual(overlay["hooks_removed"], []any{"PreToolUse"}) {
-		t.Fatalf("overlay = %v", overlay)
+	if _, ok := overlay["hooks_removed"]; ok {
+		t.Fatalf("hooks_removed written: %v", overlay)
 	}
-	if _, ok := overlay["hook_matchers_removed"]; ok {
-		t.Fatalf("overlay = %v", overlay)
+	rm, _ := overlay["hook_matchers_removed"].(map[string]any)
+	wantRm := base["hooks"].(map[string]any)["PreToolUse"]
+	if !reflect.DeepEqual(rm["PreToolUse"], wantRm) {
+		t.Fatalf("hook_matchers_removed = %v", overlay["hook_matchers_removed"])
 	}
-	merged := MergeSection("hooks.json", []map[string]any{base, overlay})
+	b, _ := json.Marshal(overlay)
+	over := decodeJSON(t, string(b))
+	merged := MergeSection("hooks.json", []map[string]any{base, over})
 	if !reflect.DeepEqual(merged, desired) {
+		t.Fatalf("merge = %v", merged)
+	}
+	// A later package adds a new PreToolUse entry: it still applies.
+	newer := decodeJSON(t, `{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"command":"a"}]},{"matcher":"Edit","hooks":[{"command":"new"}]}],"Stop":[{"hooks":[{"command":"s"}]}]}}`)
+	merged = MergeSection("hooks.json", []map[string]any{newer, over})
+	want := decodeJSON(t, `{"hooks":{"PreToolUse":[{"matcher":"Edit","hooks":[{"command":"new"}]}],"Stop":[{"hooks":[{"command":"s"}]}]}}`)
+	if !reflect.DeepEqual(merged, want) {
+		mb, _ := json.Marshal(merged)
+		t.Fatalf("merge with newer base = %s", mb)
+	}
+}
+
+// A hand-written event-wide hooks_removed is still honoured.
+func TestHooksRemovedStillHonoured(t *testing.T) {
+	base := decodeJSON(t, `{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"command":"a"}]}],"Stop":[{"hooks":[{"command":"s"}]}]}}`)
+	over := decodeJSON(t, `{"hooks_removed":["PreToolUse"]}`)
+	merged := MergeSection("hooks.json", []map[string]any{base, over})
+	want := decodeJSON(t, `{"hooks":{"Stop":[{"hooks":[{"command":"s"}]}]}}`)
+	if !reflect.DeepEqual(merged, want) {
 		t.Fatalf("merge = %v", merged)
 	}
 }

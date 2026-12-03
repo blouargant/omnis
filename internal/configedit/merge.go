@@ -344,7 +344,13 @@ func mergeHooks(acc, over map[string]any) {
 				if !ok {
 					continue
 				}
-				ab[ev] = valueListRemove(ba, removedValues(entries))
+				// An event left with no entry goes, so a diff that tombstones
+				// every matcher of an event merges back to the desired shape.
+				if left := valueListRemove(ba, removedValues(entries)); len(left) > 0 {
+					ab[ev] = left
+				} else {
+					delete(ab, ev)
+				}
 			}
 		}
 	}
