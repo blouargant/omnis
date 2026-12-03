@@ -19,9 +19,11 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/blouargant/omnis/agent"
+	depcheck "github.com/blouargant/omnis/internal/deps"
 	"github.com/blouargant/omnis/internal/paths"
 	"github.com/blouargant/omnis/internal/registries"
 	"github.com/blouargant/omnis/internal/registrymeta"
+	skillpkg "github.com/blouargant/omnis/internal/skills"
 )
 
 const (
@@ -54,6 +56,121 @@ func (d skillsDeps) findSkillDir(name string) string {
 		}
 	}
 	return ""
+}
+
+// skillLayerOf returns the layer of the skills dir that holds name, and whether
+// a lower-precedence dir also holds a skill of that name.
+func (d skillsDeps) skillLayerOf(name string) (layer string, shadows bool) {
+	found := false
+	for _, dir := range d.RegistryAllDirs {
+		if _, err := os.Stat(filepath.Join(dir, name, "SKILL.md")); err != nil {
+			continue
+		}
+		if !found {
+			found = true
+			layer = paths.SkillDirLayer(dir)
+			continue
+		}
+		return layer, true
+	}
+	return layer, false
+}
+
+// heldElsewhere reports whether a dir other than the user write dir holds name.
+func (d skillsDeps) heldElsewhere(name string) bool {
+	for _, dir := range d.RegistryAllDirs {
+		if filepath.Clean(dir) == filepath.Clean(d.RegistryWriteDir) {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(dir, name, "SKILL.md")); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+type skillRequirement struct {
+	Command string `json:"command"`
+	Label   string `json:"label,omitempty"`
+	Install string `json:"install,omitempty"`
+	Present bool   `json:"present"`
+}
+
+// skillListItem is a registry skill plus its layer and declared requirements.
+type skillListItem struct {
+	skillInfo
+	Layer    string             `json:"layer"`
+	Requires []skillRequirement `json:"requires,omitempty"`
+}
+
+// skillRequires reads the skill's requires.json sidecar (nil when absent).
+func skillRequires(name string) []skillRequirement {
+	reqs, err := skillpkg.RequiresFor(name)
+	if err != nil || len(reqs) == 0 {
+		return nil
+	}
+	out := make([]skillRequirement, 0, len(reqs))
+	for _, r := range reqs {
+		out = append(out, skillRequirement{
+			Command: r.Command,
+			Label:   r.Label,
+			Install: r.Install.Command(),
+			Present: depcheck.Present(r.Command),
+		})
+	}
+	return out
+}
+
+// copySkillDir copies src recursively into dst, keeping regular files and
+// their modes. A symlink is followed only when it stays inside src.
+func copySkillDir(src, dst string) error {
+	srcReal, err := filepath.EvalSymlinks(src)
+	if err != nil {
+		return err
+	}
+	return filepath.WalkDir(src, func(p string, de os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, p)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, rel)
+		if de.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		info, err := de.Info()
+		if err != nil {
+			return err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			real, err := filepath.EvalSymlinks(p)
+			if err != nil || (real != srcReal && !strings.HasPrefix(real, srcReal+string(filepath.Separator))) {
+				return nil
+			}
+			if info, err = os.Stat(real); err != nil {
+				return nil
+			}
+		}
+		if !info.Mode().IsRegular() {
+			return nil
+		}
+		in, err := os.Open(p)
+		if err != nil {
+			return err
+		}
+		defer in.Close()
+		out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, info.Mode().Perm())
+		if err != nil {
+			return err
+		}
+		if _, err := io.Copy(out, in); err != nil {
+			out.Close()
+			return err
+		}
+		return out.Close()
+	})
 }
 
 // resolveSkillsDeps derives skills paths from the already-resolved config files.
@@ -440,17 +557,20 @@ func registerSkillsRoutes(rg *gin.RouterGroup, deps skillsDeps) {
 		}
 		// Annotate linked_in per skill using agents' declared skills lists.
 		agents, _ := readRuntimeAgents(deps.AgentYAML)
-		for i, sk := range skills {
+		items := make([]skillListItem, 0, len(skills))
+		for _, sk := range skills {
 			for _, a := range agents {
 				if slices.Contains(a.Skills, sk.Name) {
-					skills[i].LinkedIn = append(skills[i].LinkedIn, a.Name)
+					sk.LinkedIn = append(sk.LinkedIn, a.Name)
 				}
 			}
-			if skills[i].LinkedIn == nil {
-				skills[i].LinkedIn = []string{}
+			if sk.LinkedIn == nil {
+				sk.LinkedIn = []string{}
 			}
+			layer, _ := deps.skillLayerOf(sk.Name)
+			items = append(items, skillListItem{skillInfo: sk, Layer: layer, Requires: skillRequires(sk.Name)})
 		}
-		c.JSON(http.StatusOK, gin.H{"skills": skills})
+		c.JSON(http.StatusOK, gin.H{"skills": items})
 	})
 
 	// POST /registry/upload — upload a zip or tar.gz archive. Registered before
@@ -540,7 +660,8 @@ func registerSkillsRoutes(rg *gin.RouterGroup, deps skillsDeps) {
 		if linkedIn == nil {
 			linkedIn = []string{}
 		}
-		c.JSON(http.StatusOK, gin.H{
+		layer, shadows := deps.skillLayerOf(name)
+		detail := gin.H{
 			"name":        firstNonEmpty(fm.Name, name),
 			"description": fm.Description,
 			"author":      fm.Author(),
@@ -550,7 +671,15 @@ func registerSkillsRoutes(rg *gin.RouterGroup, deps skillsDeps) {
 			"mtime":       mtime,
 			"resources":   collectResources(skillDir),
 			"linked_in":   linkedIn,
-		})
+			"layer":       layer,
+		}
+		if shadows {
+			detail["shadows"] = true
+		}
+		if reqs := skillRequires(name); reqs != nil {
+			detail["requires"] = reqs
+		}
+		c.JSON(http.StatusOK, detail)
 	})
 
 	// POST /registry — create a new skill with an empty SKILL.md skeleton.
@@ -615,10 +744,19 @@ func registerSkillsRoutes(rg *gin.RouterGroup, deps skillsDeps) {
 			return
 		}
 		// Always write to home-anchored registry (fork-on-first-edit).
-		writeSkillMD := filepath.Join(deps.RegistryWriteDir, name, "SKILL.md")
-		if err := os.MkdirAll(filepath.Dir(writeSkillMD), 0o755); err != nil {
+		writeDir := filepath.Join(deps.RegistryWriteDir, name)
+		writeSkillMD := filepath.Join(writeDir, "SKILL.md")
+		if err := os.MkdirAll(writeDir, 0o755); err != nil {
 			c.JSON(http.StatusInternalServerError, skillsErr("FS_ERROR", err.Error()))
 			return
+		}
+		// Forking a skill from another layer: carry its whole directory
+		// (references, scripts, root-level files), not just SKILL.md.
+		if filepath.Clean(sourceDir) != filepath.Clean(writeDir) {
+			if err := copySkillDir(sourceDir, writeDir); err != nil {
+				c.JSON(http.StatusInternalServerError, skillsErr("FS_ERROR", err.Error()))
+				return
+			}
 		}
 		if err := atomicWriteFile(writeSkillMD, []byte(req.Content)); err != nil {
 			c.JSON(http.StatusInternalServerError, skillsErr("FS_ERROR", err.Error()))
@@ -644,24 +782,33 @@ func registerSkillsRoutes(rg *gin.RouterGroup, deps skillsDeps) {
 			c.JSON(http.StatusNotFound, skillsErr("NOT_FOUND", "skill not found"))
 			return
 		}
-		force := c.Query("force") == "1"
-		agents, _ := readRuntimeAgents(deps.AgentYAML)
-		var linkedAgents []string
-		for _, a := range agents {
-			if slices.Contains(a.Skills, name) {
-				linkedAgents = append(linkedAgents, a.Name)
-			}
-		}
-		if len(linkedAgents) > 0 && !force {
-			c.JSON(http.StatusConflict, skillsErrDetail("LINKED_IN_AGENTS",
-				"skill is still used by one or more agents",
-				gin.H{"agents": linkedAgents}))
+		userCopy := filepath.Join(deps.RegistryWriteDir, name)
+		if _, err := os.Stat(userCopy); err != nil {
+			c.JSON(http.StatusConflict, skillsErr("NOT_IN_USER_LAYER",
+				"this skill ships with omnis or another layer; there is no user copy to delete"))
 			return
 		}
-		// Remove the skill from each agent's list when force=1.
-		for _, a := range agents {
-			if slices.Contains(a.Skills, name) {
-				_, _ = registries.RemoveSkillFromAgent(deps.AgentsRegistryReadDir, deps.AgentsRegistryWriteDir, a.Name, name)
+		force := c.Query("force") == "1"
+		// Reverting a fork leaves the lower-layer skill in place, so agents keep it.
+		if !deps.heldElsewhere(name) {
+			agents, _ := readRuntimeAgents(deps.AgentYAML)
+			var linkedAgents []string
+			for _, a := range agents {
+				if slices.Contains(a.Skills, name) {
+					linkedAgents = append(linkedAgents, a.Name)
+				}
+			}
+			if len(linkedAgents) > 0 && !force {
+				c.JSON(http.StatusConflict, skillsErrDetail("LINKED_IN_AGENTS",
+					"skill is still used by one or more agents",
+					gin.H{"agents": linkedAgents}))
+				return
+			}
+			// Remove the skill from each agent's list when force=1.
+			for _, a := range agents {
+				if slices.Contains(a.Skills, name) {
+					_, _ = registries.RemoveSkillFromAgent(deps.AgentsRegistryReadDir, deps.AgentsRegistryWriteDir, a.Name, name)
+				}
 			}
 		}
 		// Delete from the home-anchored write dir only (never delete from dev checkout).

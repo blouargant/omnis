@@ -155,6 +155,44 @@ func SetPluginSkillDirs(dirs []string) {
 	pluginSkillDirs = append([]string(nil), dirs...)
 }
 
+// SkillDirLayer classifies a skills directory (an entry of
+// SkillsAllSearchDirs) as "plugin" (a Claude Code plugin's skills), "agentskills"
+// (the shared Agent-Skills registry), or else by Layer: "local", "user" or
+// "system".
+func SkillDirLayer(p string) string {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		abs = p
+	}
+	under := func(base string) bool {
+		if base == "" {
+			return false
+		}
+		b, err := filepath.Abs(base)
+		if err != nil {
+			return false
+		}
+		return abs == b || strings.HasPrefix(abs, b+string(filepath.Separator))
+	}
+	pluginSkillMu.RLock()
+	for _, d := range pluginSkillDirs {
+		if under(d) {
+			pluginSkillMu.RUnlock()
+			return "plugin"
+		}
+	}
+	pluginSkillMu.RUnlock()
+	if as := agentSkillsDir(); as != "" {
+		if under(filepath.Join(as, "claude")) {
+			return "plugin"
+		}
+		if under(as) {
+			return "agentskills"
+		}
+	}
+	return Layer(p)
+}
+
 // LocalDirNames returns the candidate local-dir names in precedence order.
 // `.agents/` (canonical) comes before `agents/` (alias).
 func LocalDirNames() []string { return []string{LocalDir, LocalDirAlias} }
