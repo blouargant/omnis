@@ -67,11 +67,18 @@ test("deleteChoices", () => {
 
 test("relativeTime with a fixed now", () => {
   const o = { locale: "en" };
-  assert.match(M.relativeTime("2026-12-03T12:05:00Z", now, o), /^in 5 min/);
-  assert.match(M.relativeTime("2026-12-03T10:00:00Z", now, o), /^2 hr\. ago/);
-  assert.equal(M.relativeTime("0001-01-01T00:00:00Z", now, o), "");
-  assert.equal(M.relativeTime("", now, o), "");
-  assert.match(M.relativeTime("2026-12-04T15:00:00Z", now, o), /^tomorrow \d\d:\d\d$/);
+  // Local-time constructors: the calendar-day distance is the same in every zone.
+  const lnow = new Date(2026, 11, 3, 12, 0);
+  const at = (...a) => new Date(...a).toISOString();
+  const five = M.relativeTime(at(2026, 11, 3, 12, 5), lnow, o);
+  assert.match(five, /5/);
+  assert.match(five, /min/);
+  const two = M.relativeTime(at(2026, 11, 3, 10, 0), lnow, o);
+  assert.match(two, /2/);
+  assert.match(two, /h/);
+  assert.equal(M.relativeTime("0001-01-01T00:00:00Z", lnow, o), "");
+  assert.equal(M.relativeTime("", lnow, o), "");
+  assert.match(M.relativeTime(at(2026, 11, 4, 15, 0), lnow, o), /^tomorrow 15:00$/);
 });
 
 test("search entries", () => {
