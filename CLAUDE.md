@@ -2190,7 +2190,7 @@ the surfaces. No `auth` ⇒ byte-identical to before.
 An HTTP MCP server that supports **MCP events** (`events/list`, `events/poll`)
 can wake omnis: an agent watches the job it submitted and its own chat gets a
 turn when it ends (**kind chat**), or the user subscribes in Settings →
-Automation / with `/watch` and each batch of events runs instructions in a
+Automations / with `/watch` and each batch of events runs instructions in a
 **new session** (**kind standing**). Poll only (no push). Design:
 [docs/superpowers/specs/2026-12-01-mcp-events-design.md](docs/superpowers/specs/2026-12-01-mcp-events-design.md).
 
@@ -2308,22 +2308,23 @@ Automation / with `/watch` and each batch of events runs instructions in a
     link, the user may delete it, but the UI offers delete only (PATCH can still pause it; the agent owns it).
 - **Web UI** ([web/event-subs.js](web/event-subs.js): `parseWatchCommand`,
   `subscriptionSummary`, `argumentFields`, tested by
-  `web/tests/event_subs.test.mjs`; `renderEventSubs` in
-  [web/settings.js](web/settings.js), styles `.evsub-*` in
-  [web/css/settings/automation.css](web/css/settings/automation.css), i18n
-  `set.evsub.*` / `watch.*`). The Automation panel gains an **Event
-  subscriptions** section: the list (kind badge, status, filter, last event,
-  pause/resume, edit instructions, delete with `uiConfirm`, session link for a
-  chat one) and an add form (server → `GET /api/mcp/:server/events` → event;
-  argument fields from `inputSchema`: enum ⇒ select, array of enum ⇒
-  checkboxes, number/text/boolean, anything else JSON, plus a raw JSON box;
-  match rows; instructions; squad; collection). The form is built once and kept
-  (its DOM node is re-attached by `renderAutomation`), and
-  `event_subscriptions_changed` re-renders only the list, so a half-filled form
-  survives a delivery or a schedule refresh. `/watch <server> <event> [json]:
-  <instructions>` is in the `automation` slash section and **reserved**
-  (`usercommands.ReservedNames`); bare `/watch` opens Settings → Automation.
-  `event_delivered {subscription_id, session_id}` shows a toast.
+  `web/tests/event_subs.test.mjs`; i18n `set.evsub.*` / `watch.*`, `set.auto.*`).
+  Subscriptions live on the **Events** tab of Settings → Automations (see
+  "Settings dialog"; the old one-page Automation editor and its `renderEventSubs`
+  are legacy, unreachable): the list (kind badge, status, last event; Retry on
+  `needs_sign_in`/`needs_input`/`error` = `PATCH {paused:false}`, Pause/Resume,
+  Delete, Open chat for a chat one), an `event:<id>` page (status with Retry /
+  Connect, read-only arguments + filter, standing-only edit of instructions /
+  squad / collection, a chat one shows its note and bound session) and the
+  `new:event` form (server → `GET /api/mcp/:server/events` → event; argument
+  fields from `inputSchema`: enum ⇒ select, array of enum ⇒ checkboxes,
+  number/text/boolean, anything else JSON, plus a raw JSON box; match rows;
+  instructions; squad; collection). The form survives a refresh while dirty.
+  The Events tab is hidden only when `GET /api/event-subscriptions` answers 503
+  (no watcher). `/watch <server> <event> [json]: <instructions>` is in the
+  `automation` slash section and **reserved** (`usercommands.ReservedNames`);
+  bare `/watch` opens Settings → Automations. `event_delivered
+  {subscription_id, session_id}` shows a toast.
 - **No-op contract:** no subscription ⇒ no goroutine, no poll, no file; a
   server without a watcher answers 503 and the UI hides the section.
 
@@ -6644,33 +6645,24 @@ user-owned) are **never** deleted by a history/routine cleanup. Regression
 coverage: [server/scheduler_cascade_test.go](server/scheduler_cascade_test.go).
 **Web UI**: `/loop` +
 `/schedule` slash commands (`handleSchedulerCommand` in [web/app.js](web/app.js),
-Automation slash-menu section) plus a full **Settings → Automation** page
-(`renderAutomation` in [web/settings.js](web/settings.js), styled by
-[web/css/settings/automation.css](web/css/settings/automation.css), nav key
-`settings.menu.automation`): two grouped lists (durable Schedules + active
-Loops), each row with **run-now / inline-edit (spec+prompt, via `PATCH`, revealed
-only after clicking Edit) / enable-disable / delete (with a `uiConfirm` prompt — a
-`checkbox` toggle "Also delete the result sessions…" appears when the routine
-produced any, driving `?delete_runs=true`)**, an expandable **run history** (a
-height-capped, scrollable, newest-first list with a **Clear runs** button plus a
-per-run **×** delete — both cascade to the per-run sessions server-side) whose
-entries link to their result session (`selectSession`), and an add-routine form.
-`renderAutomation` **snapshots which rows have their history/edit panels open and
-re-opens them after a re-render**, so a `schedule_run`/`schedule_changed`-driven
-refresh (or a per-run delete) never collapses what the user expanded — this is why
-per-run delete can just re-render instead of surgically patching the DOM. Row
-buttons carry the shared `.btn-small`/`.btn-danger` look. `uiConfirm`
-([web/app.js](web/app.js)) grew an optional `checkbox` param: with it the promise
-resolves `{ok, checked}` (else a plain boolean — existing callers unaffected);
+Automation slash-menu section) plus the **Settings → Automations** section (see
+"Settings dialog"; [web/settings/automations.js](web/settings/automations.js),
+styled by [web/css/settings/automation.css](web/css/settings/automation.css)).
+Its Schedules and Loops tabs list the jobs by state (Needs attention = last run
+failed / Active / Inactive); a row has **Run now**, and a ⋯ menu with Pause/Resume
+(with Undo) and Delete (`uiConfirm`; the "Also delete the result sessions…"
+`checkbox` appears only when `deleteChoices` allows it, driving
+`?delete_runs=true`). A `schedule:<id>` / `loop:<id>` page edits the spec and
+prompt (`PATCH` of only the changed keys, a server refusal shown inline) and
+lists the runs newest first with open-session, per-run delete and **Clear runs**
+(wording from `runDeletesSession`, both cascade to the per-run sessions
+server-side). `uiConfirm` ([web/app.js](web/app.js)) has an optional `checkbox`
+param: with it the promise resolves `{ok, checked}` (else a plain boolean);
 styled `.ui-modal-check` in [web/css/features/dialogs.css](web/css/features/dialogs.css).
-**Gotcha:** `.sched-edit`/`.sched-history` set
-`display:flex`, which overrides the UA `[hidden]{display:none}` (equal specificity,
-author wins) — so `automation.css` re-asserts `.sched-edit[hidden]`/`.sched-history[hidden]`
-`{display:none}`; without it the Edit / View-runs buttons look inert (their panels
-are always open). Per-job run history is capped at `maxHistory` (50). The
-`schedule_run` SSE appends the injected turn **and refreshes the open Automation
-panel** (`window.Settings.refreshSchedules`, so a background-tab run updates the
-list live — even when the window is unfocused); `schedule_changed` refreshes it on create/edit/delete/clear.
+Per-job run history is capped at `maxHistory` (50). The `schedule_run` SSE
+appends the injected turn **and calls `window.Settings.refreshSchedules`**
+(`schedule_changed` too), which refreshes the Automations section when it is on
+screen (else the legacy editor), so a background-tab run updates the list live.
 `loop`/`schedule` are reserved in `usercommands.ReservedNames`. The spec grammar
 (quoted multi-word spec or first token, then prompt) is `scheduler.SplitSpecPrompt`,
 mirrored in JS.
@@ -7280,7 +7272,7 @@ reveal the sidebar button (see "Self-update"). Two more events back the schedule
 (see "Scheduled prompts"): **`schedule_run`** (carrying the session id) fires when
 a `/loop` or `/schedule` injects a turn — the client appends it (like
 `task_notification`) and toasts; **`schedule_changed`** (no session id) fires on
-any loop/schedule create/edit/delete so an open **Settings → Automation** panel
+any loop/schedule create/edit/delete so an open **Settings → Automations** page
 refreshes (`window.Settings.refreshSchedules`). A further event,
 **`turn_started`** (carrying the session id + the request `text`), is fired by a
 **server-initiated (background/spawned) turn** just before it runs (see "Session
@@ -7299,7 +7291,7 @@ events back **session collections** (see "Session collections"):
 create/rename/delete so open browsers re-fetch the rail + session list, and
 **`session_moved`** (session id + a `collection` `Data` payload) fires when a
 session is filed under a different collection so the rail counts + list filter
-stay in sync. Two events back **MCP event subscriptions** (see "MCP Events (poll)"): **`event_subscriptions_changed`** (owner-scoped, no payload) refreshes an open Settings → Automation list, and **`event_delivered`** (`{subscription_id, session_id}`, owner-scoped) fires when a standing subscription starts its session and shows a toast. **`memory_changed`** (`{collection, name, op}`, op =
+stay in sync. Two events back **MCP event subscriptions** (see "MCP Events (poll)"): **`event_subscriptions_changed`** (owner-scoped, no payload) refreshes an open Settings → Automations list, and **`event_delivered`** (`{subscription_id, session_id}`, owner-scoped) fires when a standing subscription starts its session and shows a toast. **`memory_changed`** (`{collection, name, op}`, op =
 `created`/`updated`/`deleted`) fires on every collection-memory write so open
 Memory cards, memory views and memory lists refresh (see "Collection memory").
 
@@ -9082,6 +9074,8 @@ in later plans.
 | [models.js](web/settings/models.js) | The **Models** section: Providers/Models tabs, provider page (Test connection with the typed values; a credential change asks first), General page (override, `/goal` evaluator, embedder, `claude_model_map`; clearing a ref sends `""`), model page (List models prefill of empty fields, Detect dim, used-by), JSON pages (`json:models`, `json:models:<name>`; a save changing an `api_key`/`base_url` asks). Delete is disabled for a model an agent uses and a provider a model uses. Routes `provider:<n>`, `model:<n>`, `general`. Models are not renamable (Duplicate + Delete). |
 | [skills-model.js](web/settings/skills-model.js) | Pure, node-tested model of Skills & commands: `skillUsers` (agents using a skill, including agents with no explicit `skills` list, which use "all skills"), `skillItems`, `commandItems`, `skillActions` (`canDelete` = `deletable` and not `shadows`; `canRevert` = `deletable` and `shadows`), `skillsSearchEntries`. |
 | [skills.js](web/settings/skills.js) | The **Skills & commands** section: Skills/Commands tabs (remembered in `sessionStorage`), archive upload (button + drop zone over the Skills tab), new skill/command, skill page (SKILL.md textarea + preview, mtime conflict, requires, used-by agents), command page, read-only built-in page. Routes `skill:<name>`, `command:<name>`, `builtin:<name>`; old ids `skills` and `user-commands` (opens the Commands tab, via `{section, tab}` in `nav.js`' `EXTRA_ALIASES` and an optional `route.tab` in the shell's `go()`). Uses `OS.ui.renderListPage`'s new `extraGroups`. **Does not use the section store**: skills and commands have their own routes (`/api/skills/registry…`, `/api/user-commands…`), every write is a deliberate Save/Delete (Delete asks first), so there is no Undo. No "Add to agent" on the skill page (linking edits the agent: the Agents section's job). MCP-server skills stay on Connectors. |
+| [automations-model.js](web/settings/automations-model.js) | Pure, node-tested model of Automations: `scheduleItems`/`loopItems`/`subscriptionItems` (list rows; meta labels come from an injected `opts.t` so they are translated), `deleteChoices` (the result-sessions checkbox only for a fresh-session schedule with runs), `runDeletesSession`, `runsNewestFirst`, `relativeTime(iso, now, {locale})` (Go's zero time = none), `automationsSearchEntries`. |
+| [automations.js](web/settings/automations.js) | The **Automations** section (old id `automation` aliased): see "Automations" below. |
 | [assistant.js](web/settings/assistant.js) | The Helper chat (see "Settings Assistant"). |
 | [web/settings.js](web/settings.js) | The **legacy editors**, now an IIFE that only exposes **`window.SettingsLegacy`** `{mount(host, id), hasUnsaved(id?), invalidate(id), onDialogToggle(open), restart, refreshSchedules, refreshMcpAuth, refreshEventSubs}` — it no longer owns the dialog or `window.Settings`. |
 
@@ -9321,7 +9315,25 @@ in later plans.
   (raw HTML escaped, only relative/http(s)/mailto URLs), never the chat's
   `renderMarkdown`. **Known gap:** the Helper's
   `link_skill_to_agent` still uses `internal/registries/link.go`, not this path.
-- **Not done yet (later plans)**: Automations, Permissions, Hooks and Registries are still the old editors
+- **Automations** ([automations.js](web/settings/automations.js)): tabs
+  Schedules / Loops / Events (Events hidden only when `GET /api/event-subscriptions`
+  answers 503, i.e. no watcher), rows grouped by state. Pages: `schedule:<id>` /
+  `loop:<id>` (Definition edit block → `PATCH` only the changed `spec`/`prompt`;
+  About with the enable toggle; Runs), `new:schedule` (When, Prompt, Squad, Max
+  runs → `POST /api/schedules`), `event:<id>`, `new:event`. **Does not use the
+  section store**: it talks to `/api/schedules*` and `/api/event-subscriptions*`
+  (plus `/api/collections` and the agent doc for the squad/collection pickers),
+  every write is a deliberate Save/Run/Delete, and those routes carry no ETag
+  (last write wins). **Undo only on Pause/Resume**; a Delete cannot be undone
+  (the result sessions may be gone). **Loops are not created here** (`/loop` in
+  the chat that owns it); a schedule's target session and squad are not editable
+  after creation (the PATCH takes only `enabled`, `spec`, `prompt`). "Runs"
+  counts scheduled runs: Run now is not counted (`max_runs`). **Live refresh**:
+  the shell's `window.Settings.refreshSchedules` / `refreshEventSubs` call the
+  section's `refresh()` when it is on screen (else the legacy editor), and a
+  refresh keeps dirty edit blocks. The Overview's stuck-subscription row routes
+  to `event:<id>`.
+- **Not done yet (later plans)**: Permissions, Hooks and Registries are still the old editors
   behind the bridge; each gets rewritten (and contributes search entries) in turn.
 
 ### Account menu (sidebar footer)

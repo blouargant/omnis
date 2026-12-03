@@ -34,7 +34,7 @@ removed:
 | `/loop <spec> <prompt>` | Re-run `<prompt>` in **this** session on a timer. `/loop stop` cancels it; bare `/loop` (or `/loop list`) lists the session's loops. Loops are in-memory — they stop when the session is archived/deleted or the server restarts. |
 | `/schedule <spec> <prompt>` | Create a **durable** routine that fires `<prompt>` on a cron/interval. Under the server each run spins up a **fresh, auto-archived session** (readable from the account menu → **Archived sessions**). `/schedule list`, `/schedule remove <id>`, and `/schedule run <id>` manage routines. Routines survive restarts (stored in `schedules.json`). |
 | `/goal <condition>` | Set a **completion condition** and keep working across turns until it's met. After each turn a small fast evaluator model judges the condition against the transcript; if not met, the agent takes another turn on its own. Bare `/goal` shows status (condition, turns, latest reason); `/goal clear` (aliases `stop`/`off`/`reset`/`none`/`cancel`) stops it. A "◎ Goal" chip above the composer shows it's active — click it to stop. One goal per session; it resumes after a restart. |
-| `/watch <server> <event> [json]: <instructions>` | Subscribe to an MCP server's **events**: each batch of events runs the instructions in a new session. Bare `/watch` opens Settings → Automation. See [Event subscriptions](#event-subscriptions). |
+| `/watch <server> <event> [json]: <instructions>` | Subscribe to an MCP server's **events**: each batch of events runs the instructions in a new session. Bare `/watch` opens Settings → Automations. See [Event subscriptions](#event-subscriptions). |
 
 ### Goals (`/goal`)
 
@@ -67,17 +67,18 @@ the argument (quote it if it contains spaces):
 | `at 09:00`, `at 2026-06-29T09:00` | One-shot at a clock time (next occurrence) or an absolute time. |
 | `"0 9 * * 1-5"` | A 5-field cron expression (quote it — it has spaces). |
 
-Manage every loop and routine visually under **Settings → Automation**.
+Manage every loop and routine visually under **Settings → Automations**
+(a schedule can also be created there; a loop only with `/loop` in its chat).
 
 ### Event subscriptions
 
-Besides timers, Automation can react to **events published by an MCP server**
+Besides timers, Automations can react to **events published by an MCP server**
 (an HTTP server that supports MCP events, for example a job-queue server that
 announces `workload.status` changes). omnis polls the server in the background;
 you do not leave a chat waiting.
 
-There are two kinds of subscription, both listed under **Settings → Automation →
-Event subscriptions**:
+There are two kinds of subscription, both listed under **Settings → Automations →
+Events**:
 
 - **Standing** — made by you, either with the form there or with the `/watch`
   command. Every batch of matching events runs your **instructions** in a
@@ -93,7 +94,7 @@ Event subscriptions**:
 
 ```
 /watch iaparc workload.status {"kind":"job_run","object":"job-42","status_classes":["failed"]}: tell me why it failed
-/watch                       (opens Settings → Automation)
+/watch                       (opens Settings → Automations)
 ```
 
 The grammar is `/watch <server> <event> [json-arguments]: <instructions>`. The

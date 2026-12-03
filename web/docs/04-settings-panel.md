@@ -210,6 +210,41 @@ generations that mount the same server share a single child process.
 After adding a peer here, open the **Agents** section and enable the peer
 under the target agent's **A2A Agents** block so the leader can delegate to it.
 
+## Automations
+
+**Settings → Automations** lists what runs on its own, in tabs: **Schedules**
+(durable routines), **Loops** (recurring prompts bound to a chat) and **Events**
+(subscriptions to an MCP server's events; the tab only shows when the server can
+run them). Rows are grouped as **Needs attention** (a schedule or loop whose last
+run failed; an event subscription that needs a sign-in or input, or is in error),
+**Active** and **Inactive**. See [Commands](18-commands.md) for `/loop`,
+`/schedule` and `/watch`.
+
+- A schedule or loop row has **Run now**; its ⋯ menu offers **Pause** / **Resume**
+  (with an **Undo** toast) and **Delete**. Deleting a schedule that makes a fresh
+  session per run offers **Also delete the result sessions**.
+- Opening a schedule or loop shows its **Definition** (**When** and **Prompt**,
+  with Save / Cancel; a spec the server refuses is reported on the spot), an
+  **About** block (next and last run, runs done, maximum, squad, target session,
+  and the on/off switch) and its **Runs**, newest first: open the session a run
+  produced, delete one run, or **Clear runs**. For a schedule that creates a
+  fresh session per run, deleting a run also deletes that session; a schedule
+  aimed at a fixed chat, and a loop, never delete the chat.
+- **New schedule** (section menu) asks for **When**, **Prompt**, a squad and an
+  optional maximum number of runs. Loops are created with `/loop` in the chat they
+  belong to. A schedule's target and squad cannot be changed afterwards: create
+  another one. "Runs" counts scheduled runs; **Run now** does not count towards
+  the maximum.
+- An event subscription's page shows its status (with **Retry**, or **Connect**
+  when a sign-in is needed), its arguments and filter, and, for one you made
+  (**standing**), its instructions, squad and collection to edit. A subscription
+  made by an agent (**chat**) shows the chat it is bound to and can be paused or
+  deleted. **New event subscription** builds one from a server and an event.
+
+These changes are saved when you act (Save, Run, Delete); there is no Undo except
+for Pause / Resume. If another browser changes the same item, the last save wins.
+The page follows runs and deliveries as they happen.
+
 ## Skills & commands
 
 One list with **Skills** and **Commands** tabs; each row opens its own page. See
