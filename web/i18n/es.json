@@ -1540,7 +1540,6 @@
   "set.models.deleteModelRefs": "¿Eliminar el modelo « {name} »?\n\nTodavía lo nombran: {refs}. Estas referencias no se reescriben: cámbialas después.",
   "set.models.deleteProviderTitle": "Eliminar el proveedor",
   "set.models.deleteProviderMsg": "¿Eliminar el proveedor « {name} »?",
-  "set.models.deleteProviderRefs": "¿Eliminar el proveedor « {name} »?\n\nEstos modelos lo referencian y perderán sus credenciales: {refs}. Su provider_ref no se reescribe.",
   "set.models.addProviderTitle": "Añadir proveedor",
   "set.models.addModelTitle": "Añadir modelo",
   "set.models.field.name": "Nombre",
@@ -1588,5 +1587,6 @@
   "set.models.claudeMapHint": "El modelo que designa el alias de un agente de plugin de Claude Code. Por defecto: haiku → hosted, sonnet → high, opus → premium.",
   "set.models.modelSoon": "El editor de modelos aún no está disponible. Mientras tanto, edita este modelo como JSON.",
   "set.models.jsonTitle": "models.json",
-  "set.models.jsonHint": "Todo models.json tal como lo muestran las capas fusionadas. Al guardar solo se escribe en tu capa lo que cambias."
+  "set.models.jsonHint": "Todo models.json tal como lo muestran las capas fusionadas. Al guardar solo se escribe en tu capa lo que cambias.",
+  "set.models.deleteProviderBlocked": "Usado por los modelos: {models}. Asígnales primero otro proveedor."
 }

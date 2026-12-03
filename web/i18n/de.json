@@ -1540,7 +1540,6 @@
   "set.models.deleteModelRefs": "Modell „{name}“ löschen?\n\nNoch genannt von: {refs}. Diese Verweise werden nicht umgeschrieben: ändern Sie sie danach.",
   "set.models.deleteProviderTitle": "Anbieter löschen",
   "set.models.deleteProviderMsg": "Anbieter „{name}“ löschen?",
-  "set.models.deleteProviderRefs": "Anbieter „{name}“ löschen?\n\nDiese Modelle verweisen darauf und verlieren ihre Anmeldedaten: {refs}. Ihr provider_ref wird nicht umgeschrieben.",
   "set.models.addProviderTitle": "Anbieter hinzufügen",
   "set.models.addModelTitle": "Modell hinzufügen",
   "set.models.field.name": "Name",
@@ -1588,5 +1587,6 @@
   "set.models.claudeMapHint": "Das Modell, für das der Alias eines Claude-Code-Plugin-Agenten steht. Standard: haiku → hosted, sonnet → high, opus → premium.",
   "set.models.modelSoon": "Der Modell-Editor ist noch nicht da. Bearbeiten Sie dieses Modell solange als JSON.",
   "set.models.jsonTitle": "models.json",
-  "set.models.jsonHint": "Die ganze models.json, wie die zusammengeführten Ebenen sie zeigen. Speichern schreibt nur Ihre Änderungen in Ihre Ebene."
+  "set.models.jsonHint": "Die ganze models.json, wie die zusammengeführten Ebenen sie zeigen. Speichern schreibt nur Ihre Änderungen in Ihre Ebene.",
+  "set.models.deleteProviderBlocked": "Von Modellen verwendet: {models}. Weisen Sie ihnen zuerst einen anderen Anbieter zu."
 }

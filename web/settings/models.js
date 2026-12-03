@@ -75,8 +75,11 @@
   // fetchAll reloads both docs (each visit starts with one) and starts the
   // health probe, which may take 12 s per unreachable provider: onHealth runs
   // when it answers.
-  async function fetchAll(onHealth) {
+  // isCurrent() tells whether the visit that started the probe is still the
+  // current one: an older visit's answer must not overwrite a newer one's.
+  async function fetchAll(isCurrent, onHealth) {
     getJSON("/api/providers/health").then((h) => {
+      if (!isCurrent()) return;
       src.health = h;
       if (onHealth) onHealth();
     });
@@ -193,8 +196,9 @@
     const P = kind === "provider" ? "Provider" : "Model";
     const confirm = {
       title: T("set.models.delete" + P + "Title"),
-      message: refs.length
-        ? T("set.models.delete" + P + "Refs", { name, refs: refs.join(", ") })
+      // A provider is only deletable with no model naming it (deleteProviderEntry).
+      message: refs.length && kind === "model"
+        ? T("set.models.deleteModelRefs", { name, refs: refs.join(", ") })
         : T("set.models.delete" + P + "Msg", { name }),
       confirmText: T("set.models.delete"),
       cancelText: T("common.cancel"),
@@ -206,6 +210,16 @@
       if (!k) throw gone(name);
       delete d[coll][k];
     }, { confirm }));
+  }
+
+  // The menu entry deleting a provider: disabled while a model's provider_ref
+  // names it (the configuration would no longer resolve; the server refuses).
+  function deleteProviderEntry(name) {
+    const users = M.referencers(docOf(), src.agents, name, "provider");
+    if (users.length) {
+      return { label: T("set.models.delete"), danger: true, disabled: true, tip: T("set.models.deleteProviderBlocked", { models: users.join(", ") }) };
+    }
+    return { label: T("set.models.delete"), danger: true, onClick: () => deleteItem("provider", name) };
   }
 
   // The menu entry deleting a model: disabled while an agent names it.
@@ -287,7 +301,7 @@
         menu: [
           { label: T("set.models.open"), onClick: open },
           { label: T("set.models.duplicate"), onClick: () => duplicate("provider", it.name) },
-          { label: T("set.models.delete"), danger: true, onClick: () => deleteItem("provider", it.name) },
+          deleteProviderEntry(it.name),
         ],
         onOpen: open,
       });
@@ -497,7 +511,7 @@
     host.innerHTML = "";
     host.appendChild(el("div", "sx-meta", T("set.overview.loading")));
     src.health = undefined;
-    await fetchAll(() => { if (seq === renderSeq) changed(); });
+    await fetchAll(() => seq === renderSeq, changed);
     v.loading = false;
     if (seq !== renderSeq || !host.isConnected || view !== v) return;
     firstPaint(v);
@@ -543,7 +557,7 @@
     return [
       { label: T("set.models.duplicate"), onClick: () => duplicate("provider", name) },
       { label: T("set.models.editJson"), onClick: () => go({ section: "models", item: "json:models" }) },
-      { label: T("set.models.delete"), danger: true, onClick: () => deleteItem("provider", name) },
+      deleteProviderEntry(name),
     ];
   }
 

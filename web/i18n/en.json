@@ -1540,7 +1540,6 @@
   "set.models.deleteModelRefs": "Delete model \"{name}\"?\n\nStill named by: {refs}. These references are not rewritten: change them afterwards.",
   "set.models.deleteProviderTitle": "Delete provider",
   "set.models.deleteProviderMsg": "Delete provider \"{name}\"?",
-  "set.models.deleteProviderRefs": "Delete provider \"{name}\"?\n\nThese models reference it and will lose their credentials: {refs}. Their provider_ref is not rewritten.",
   "set.models.addProviderTitle": "Add provider",
   "set.models.addModelTitle": "Add model",
   "set.models.field.name": "Name",
@@ -1588,5 +1587,6 @@
   "set.models.claudeMapHint": "The model a Claude Code plugin agent's alias stands for. Built in: haiku → hosted, sonnet → high, opus → premium.",
   "set.models.modelSoon": "The model editor is not here yet. Edit this model as JSON meanwhile.",
   "set.models.jsonTitle": "models.json",
-  "set.models.jsonHint": "The whole models.json as the merged layers show it. Saving writes only what you change to your layer."
+  "set.models.jsonHint": "The whole models.json as the merged layers show it. Saving writes only what you change to your layer.",
+  "set.models.deleteProviderBlocked": "Used by models: {models}. Point them at another provider first."
 }

@@ -1540,7 +1540,6 @@
   "set.models.deleteModelRefs": "Supprimer le modèle « {name} » ?\n\nEncore cité par : {refs}. Ces références ne sont pas réécrites : modifiez-les ensuite.",
   "set.models.deleteProviderTitle": "Supprimer le fournisseur",
   "set.models.deleteProviderMsg": "Supprimer le fournisseur « {name} » ?",
-  "set.models.deleteProviderRefs": "Supprimer le fournisseur « {name} » ?\n\nCes modèles le référencent et perdront leurs identifiants : {refs}. Leur provider_ref n'est pas réécrit.",
   "set.models.addProviderTitle": "Ajouter un fournisseur",
   "set.models.addModelTitle": "Ajouter un modèle",
   "set.models.field.name": "Nom",
@@ -1588,5 +1587,6 @@
   "set.models.claudeMapHint": "Le modèle que désigne l'alias d'un agent de plugin Claude Code. Par défaut : haiku → hosted, sonnet → high, opus → premium.",
   "set.models.modelSoon": "L'éditeur de modèle n'est pas encore là. En attendant, modifiez ce modèle en JSON.",
   "set.models.jsonTitle": "models.json",
-  "set.models.jsonHint": "Tout models.json tel que le montrent les couches fusionnées. L'enregistrement n'écrit dans votre couche que ce que vous modifiez."
+  "set.models.jsonHint": "Tout models.json tel que le montrent les couches fusionnées. L'enregistrement n'écrit dans votre couche que ce que vous modifiez.",
+  "set.models.deleteProviderBlocked": "Utilisé par les modèles : {models}. Rattachez-les d'abord à un autre fournisseur."
 }
