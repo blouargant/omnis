@@ -104,6 +104,9 @@
     checkName(doc, "squads", from, to, "squad");
     const out = clone(doc);
     for (const s of arr(out.squads)) if (s.name === from) s.name = to;
+    for (const k of ["router_squad", "start_squad"]) {
+      if (typeof out[k] === "string" && out[k].toLowerCase() === String(from).toLowerCase()) out[k] = to;
+    }
     return out;
   }
 

@@ -56,6 +56,14 @@ test("renameAgent / renameSquad reject bad names", () => {
   assert.equal(M.renameSquad(doc(), "s1", "alpha").squads[0].name, "alpha");
 });
 
+test("renameSquad rewrites router_squad and start_squad", () => {
+  const d = { ...doc(), router_squad: "S1", start_squad: "s2" };
+  const r = M.renameSquad(d, "s1", "alpha");
+  assert.equal(r.router_squad, "alpha");
+  assert.equal(r.start_squad, "s2");
+  assert.equal(M.renameSquad({ ...doc(), router_squad: "omnis" }, "s1", "alpha").router_squad, "omnis");
+});
+
 test("teamCandidates excludes transitive dependents", () => {
   const c = M.teamCandidates(doc(), "a");
   assert.ok(!c.includes("b") && !c.includes("a") && !c.includes("off"));
