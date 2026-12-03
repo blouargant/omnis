@@ -1305,5 +1305,12 @@
   "set.overview.tile.unreachable.one": "{count} proveedor inaccesible",
   "set.overview.tile.unreachable.other": "{count} proveedores inaccesibles",
   "set.overview.tile.hooks.one": "{count} hook",
-  "set.overview.tile.hooks.other": "{count} hooks"
+  "set.overview.tile.hooks.other": "{count} hooks",
+  "set.leave.message": "Tienes cambios sin guardar. ¿Salir y descartarlos?",
+  "set.leave.discard": "Descartar",
+  "set.leave.keep": "Seguir editando",
+  "set.field.add": "Añadir",
+  "set.field.remove": "Quitar",
+  "set.field.key": "Clave",
+  "set.field.value": "Valor"
 }

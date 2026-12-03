@@ -61,3 +61,21 @@ test("menuEntries adds one entry per old editor of a grouped item", () => {
   assert.deepEqual(by.Connectors.route, { section: "connectors" });
   assert.deepEqual(by.Connectors.path, ["Use"]);
 });
+
+const { allowLeave } = require("../settings/shell.js");
+
+test("allowLeave: a refused confirmation keeps the route", async () => {
+  let asked = 0;
+  const no = async () => { asked++; return false; };
+  assert.equal(await allowLeave(true, no), false);
+  assert.equal(asked, 1);
+});
+
+test("allowLeave: same route or accepted confirmation lets go", async () => {
+  let asked = 0;
+  const no = async () => { asked++; return false; };
+  assert.equal(await allowLeave(false, no), true);
+  assert.equal(asked, 0);
+  assert.equal(await allowLeave(true, async () => true), true);
+  assert.equal(await allowLeave(true, null), true);
+});

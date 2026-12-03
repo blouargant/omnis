@@ -1305,5 +1305,12 @@
   "set.overview.tile.unreachable.one": "{count} fournisseur injoignable",
   "set.overview.tile.unreachable.other": "{count} fournisseurs injoignables",
   "set.overview.tile.hooks.one": "{count} hook",
-  "set.overview.tile.hooks.other": "{count} hooks"
+  "set.overview.tile.hooks.other": "{count} hooks",
+  "set.leave.message": "Vous avez des modifications non enregistrées. Quitter et les abandonner ?",
+  "set.leave.discard": "Abandonner",
+  "set.leave.keep": "Continuer l'édition",
+  "set.field.add": "Ajouter",
+  "set.field.remove": "Retirer",
+  "set.field.key": "Clé",
+  "set.field.value": "Valeur"
 }

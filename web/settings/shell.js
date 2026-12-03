@@ -49,8 +49,15 @@
     return out;
   }
 
+  // allowLeave: may the dialog leave what is on screen? Only a changing route
+  // asks, and only through the page's confirmLeave (absent => yes).
+  async function allowLeave(changing, confirmLeave) {
+    if (!changing || typeof confirmLeave !== "function") return true;
+    return !!(await confirmLeave());
+  }
+
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { nextEscapeAction, isDetailRoute, menuEntries };
+    module.exports = { nextEscapeAction, isDetailRoute, menuEntries, allowLeave };
     return;
   }
 
@@ -129,7 +136,7 @@
     const closeBtn = modalEl.querySelector(".settings-modal-close");
     closeBtn.setAttribute("data-tip", closeLabel);
     closeBtn.setAttribute("aria-label", closeLabel);
-    closeBtn.addEventListener("click", close);
+    closeBtn.addEventListener("click", requestClose);
     modalEl.querySelector(".settings-modal-nav").setAttribute("aria-label", T("settings.label"));
     searchEl = modalEl.querySelector("#settings-nav-search");
     searchEl.placeholder = T("settings.search.placeholder");
@@ -313,6 +320,10 @@
   // the route's sequence number (st.seq moves on when another route starts).
   async function go(route, anchor) {
     build();
+    const changing = !st.route || st.route.section !== route.section
+      || (route.legacy && route.legacy !== st.route.legacy)
+      || (route.item || null) !== (st.route.item || null);
+    if (!(await allowLeave(changing, OS.ui && OS.ui.confirmLeave))) { syncNav(); return st.seq; }
     const section = route.section;
     const item = navItem(section);
     let legacy = route.legacy || null;
@@ -387,6 +398,13 @@
     if (L() && L().onDialogToggle) L().onDialogToggle(false);
   }
 
+  // requestClose is the user-initiated close (✕, Escape): it asks first when
+  // an edit block holds unsaved text. close() stays synchronous for code.
+  async function requestClose() {
+    if (!(await allowLeave(true, OS.ui && OS.ui.confirmLeave))) return;
+    close();
+  }
+
   function isOpen() { return st.open; }
 
   // registerSection installs the renderer of a rewritten section; it replaces
@@ -420,7 +438,7 @@
       clearSearch();
     } else if (action === "back") {
       go({ section: st.route.section, legacy: st.route.legacy });
-    } else close();
+    } else requestClose();
   }
   document.addEventListener("keydown", onKeydown, true);
 

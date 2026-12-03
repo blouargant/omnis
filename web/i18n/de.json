@@ -1305,5 +1305,12 @@
   "set.overview.tile.unreachable.one": "{count} Anbieter nicht erreichbar",
   "set.overview.tile.unreachable.other": "{count} Anbieter nicht erreichbar",
   "set.overview.tile.hooks.one": "{count} Hook",
-  "set.overview.tile.hooks.other": "{count} Hooks"
+  "set.overview.tile.hooks.other": "{count} Hooks",
+  "set.leave.message": "Sie haben ungespeicherte Änderungen. Verlassen und verwerfen?",
+  "set.leave.discard": "Verwerfen",
+  "set.leave.keep": "Weiter bearbeiten",
+  "set.field.add": "Hinzufügen",
+  "set.field.remove": "Entfernen",
+  "set.field.key": "Schlüssel",
+  "set.field.value": "Wert"
 }

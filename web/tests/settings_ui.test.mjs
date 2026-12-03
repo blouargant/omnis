@@ -27,3 +27,17 @@ test("filterItems with an empty query returns everything", () => {
   assert.deepEqual(filterItems(items, "", ["name"]), items);
   assert.deepEqual(filterItems(items, "  ", ["name"]), items);
 });
+
+const { cleanList, cleanMap } = require("../settings/ui.js");
+
+test("cleanList trims, drops empties, undefined when nothing is left", () => {
+  assert.deepEqual(cleanList([" a ", "", "b"]), ["a", "b"]);
+  assert.equal(cleanList(["", " "]), undefined);
+  assert.equal(cleanList([]), undefined);
+});
+
+test("cleanMap drops empty keys, undefined when empty", () => {
+  assert.deepEqual(cleanMap([["K", "v"], ["", ""]]), { K: "v" });
+  assert.equal(cleanMap([]), undefined);
+  assert.equal(cleanMap([[" ", "x"]]), undefined);
+});

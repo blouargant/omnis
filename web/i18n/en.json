@@ -1305,5 +1305,12 @@
   "set.overview.tile.unreachable.one": "{count} provider unreachable",
   "set.overview.tile.unreachable.other": "{count} providers unreachable",
   "set.overview.tile.hooks.one": "{count} hook",
-  "set.overview.tile.hooks.other": "{count} hooks"
+  "set.overview.tile.hooks.other": "{count} hooks",
+  "set.leave.message": "You have unsaved changes. Leave and discard them?",
+  "set.leave.discard": "Discard",
+  "set.leave.keep": "Keep editing",
+  "set.field.add": "Add",
+  "set.field.remove": "Remove",
+  "set.field.key": "Key",
+  "set.field.value": "Value"
 }

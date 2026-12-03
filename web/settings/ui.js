@@ -260,7 +260,216 @@
     return t;
   }
 
-  const ui = { groupItems, filterItems, renderListPage, rowEl, detailPage, toast };
+  // ---- value cleaning (pure): callers turn undefined into a deleted key ----
+  function cleanList(arr) {
+    const out = (arr || []).map((s) => String(s == null ? "" : s).trim()).filter(Boolean);
+    return out.length ? out : undefined;
+  }
+  function cleanMap(pairs) {
+    const out = {};
+    let n = 0;
+    for (const p of pairs || []) {
+      const k = String(p[0] == null ? "" : p[0]).trim();
+      if (!k) continue;
+      out[k] = p[1] == null ? "" : String(p[1]);
+      n++;
+    }
+    return n ? out : undefined;
+  }
+
+  // ---- field widgets (they never write on render) ----
+  function fieldWrap(label, hint) {
+    const w = el("div", "sx-field");
+    w.appendChild(el("div", "sx-field-label", label));
+    if (hint) w.appendChild(el("div", "sx-field-hint", hint));
+    return w;
+  }
+
+  function selectField(o) {
+    const w = fieldWrap(o.label, o.hint);
+    const s = el("select", "sx-input");
+    for (const opt of o.options || []) {
+      const e = el("option", null, opt.label);
+      e.value = opt.value;
+      s.appendChild(e);
+    }
+    s.value = o.value;
+    s.addEventListener("change", () => o.onChange && o.onChange(s.value));
+    w.appendChild(s);
+    return w;
+  }
+
+  function toggleField(o) {
+    const w = el("label", "sx-field sx-field-toggle");
+    const c = el("input");
+    c.type = "checkbox";
+    c.checked = !!o.checked;
+    c.addEventListener("change", () => o.onChange && o.onChange(c.checked));
+    const body = el("div", "sx-field-toggle-body");
+    body.appendChild(el("div", "sx-field-label", o.label));
+    if (o.hint) body.appendChild(el("div", "sx-field-hint", o.hint));
+    w.appendChild(c);
+    w.appendChild(body);
+    return w;
+  }
+
+  // Each control returns {node, get(), set(v), onInput(fn)} so editBlock can
+  // read, compare and restore values uniformly.
+  function textControl(f, multiline) {
+    const i = el(multiline ? "textarea" : "input", "sx-input");
+    if (multiline) i.rows = 4; else i.type = "text";
+    if (f.placeholder) i.placeholder = f.placeholder;
+    i.value = f.value == null ? "" : f.value;
+    return {
+      node: i,
+      get: () => i.value,
+      set: (v) => { i.value = v == null ? "" : v; },
+      onInput: (fn) => i.addEventListener("input", fn),
+    };
+  }
+
+  function rowsControl(f, makeRow, blank) {
+    const box = el("div", "sx-rows");
+    const rowsEl = el("div", "sx-rows-list");
+    const listeners = [];
+    const fire = () => listeners.forEach((fn) => fn());
+    const rows = [];
+    function addRow(v) {
+      const r = makeRow(v, fire);
+      const rm = el("button", "btn-small sx-row-remove", "×");
+      rm.type = "button";
+      rm.setAttribute("data-tip", T("set.field.remove", "Remove"));
+      rm.setAttribute("aria-label", T("set.field.remove", "Remove"));
+      rm.addEventListener("click", () => {
+        rows.splice(rows.indexOf(r), 1);
+        r.node.remove();
+        fire();
+      });
+      r.node.appendChild(rm);
+      rows.push(r);
+      rowsEl.appendChild(r.node);
+    }
+    function set(vals) {
+      rows.length = 0;
+      rowsEl.innerHTML = "";
+      (vals || []).forEach(addRow);
+    }
+    set(f.value);
+    const add = el("button", "btn-small sx-row-add", T("set.field.add", "Add"));
+    add.type = "button";
+    add.addEventListener("click", () => { addRow(blank()); fire(); });
+    box.appendChild(rowsEl);
+    box.appendChild(add);
+    return {
+      node: box,
+      get: () => rows.map((r) => r.get()),
+      set,
+      onInput: (fn) => listeners.push(fn),
+    };
+  }
+
+  function listControl(f) {
+    return rowsControl(f, (v, fire) => {
+      const node = el("div", "sx-list-row");
+      const i = el("input", "sx-input");
+      i.type = "text";
+      i.value = v == null ? "" : v;
+      if (f.placeholder) i.placeholder = f.placeholder;
+      i.addEventListener("input", fire);
+      node.appendChild(i);
+      return { node, get: () => i.value };
+    }, () => "");
+  }
+
+  function mapControl(f) {
+    return rowsControl(f, (v, fire) => {
+      const node = el("div", "sx-kv-row");
+      const k = el("input", "sx-input");
+      const val = el("input", "sx-input");
+      k.type = val.type = "text";
+      k.placeholder = T("set.field.key", "Key");
+      val.placeholder = T("set.field.value", "Value");
+      k.value = v && v[0] != null ? v[0] : "";
+      val.value = v && v[1] != null ? v[1] : "";
+      k.addEventListener("input", fire);
+      val.addEventListener("input", fire);
+      node.appendChild(k);
+      node.appendChild(val);
+      return { node, get: () => [k.value, val.value] };
+    }, () => ["", ""]);
+  }
+
+  // ---- edit blocks and the page-level dirty set ----
+  const dirtySet = new Set();
+  const pageDirty = () => {
+    for (const b of Array.from(dirtySet)) if (!b.isConnected) dirtySet.delete(b);
+    return dirtySet.size > 0;
+  };
+
+  async function confirmLeave() {
+    if (!pageDirty()) return true;
+    const ok = await uiConfirm({
+      message: tr("set.leave.message"),
+      confirmText: tr("set.leave.discard"),
+      cancelText: tr("set.leave.keep"),
+    });
+    if (ok) dirtySet.clear();
+    return !!ok;
+  }
+
+  function editBlock(o) {
+    const diffDoc = window.OmnisSettings && window.OmnisSettings.store && window.OmnisSettings.store.diffDoc;
+    const blk = el("section", "sx-edit-block");
+    if (o.title) blk.appendChild(el("h3", "sx-edit-title", o.title));
+    const controls = {};
+    let initial = {};
+    for (const f of o.fields) {
+      const ctl = f.kind === "list" ? listControl(f)
+        : f.kind === "map" ? mapControl(f)
+        : textControl(f, f.kind === "textarea");
+      controls[f.key] = ctl;
+      initial[f.key] = ctl.get();
+      const w = fieldWrap(f.label, f.hint);
+      w.appendChild(ctl.node);
+      blk.appendChild(w);
+      ctl.onInput(refresh);
+    }
+    const actions = el("div", "sx-edit-actions");
+    actions.hidden = true;
+    const save = el("button", "btn-small btn-primary", T("common.save", "Save"));
+    const cancel = el("button", "btn-small", T("common.cancel", "Cancel"));
+    save.type = cancel.type = "button";
+    actions.appendChild(save);
+    actions.appendChild(cancel);
+    blk.appendChild(actions);
+
+    const values = () => {
+      const v = {};
+      for (const k of Object.keys(controls)) v[k] = controls[k].get();
+      return v;
+    };
+    const differs = () => (diffDoc ? diffDoc(initial, values()) : JSON.stringify(initial) !== JSON.stringify(values()));
+    function refresh() {
+      const d = differs();
+      actions.hidden = !d;
+      if (d) dirtySet.add(blk); else dirtySet.delete(blk);
+    }
+    cancel.addEventListener("click", () => {
+      for (const k of Object.keys(controls)) controls[k].set(initial[k]);
+      refresh();
+    });
+    save.addEventListener("click", async () => {
+      save.disabled = true;
+      try {
+        const res = await o.onSave(values());
+        if (res && res.ok) { initial = values(); refresh(); }
+      } finally { save.disabled = false; }
+    });
+    return blk;
+  }
+
+  const ui = { groupItems, filterItems, renderListPage, rowEl, detailPage, toast,
+    cleanList, cleanMap, selectField, toggleField, editBlock, pageDirty, confirmLeave };
   if (typeof module !== "undefined" && module.exports) module.exports = ui;
   else {
     window.OmnisSettings = window.OmnisSettings || {};
