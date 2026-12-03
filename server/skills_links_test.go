@@ -9,8 +9,84 @@ import (
 	"strings"
 	"testing"
 
+	"errors"
+
 	"github.com/gin-gonic/gin"
+
+	"github.com/blouargant/omnis/internal/configedit"
 )
+
+// A write failing on the second agent rolls the first back and keeps the skill.
+func TestForceDeleteRollsBackOnWriteFailure(t *testing.T) {
+	f := newFreshSkillsFixture(t, `{"name":"helper","description":"Helper","enabled":true,"leader":false,"builtin":true,"tools":["Read","Skill"],"skills":["x","y"]}`,
+		func(sys string) {
+			seedSysAgentEntry(t, sys, "leader", `{"name":"leader","description":"Leader","enabled":true,"leader":true,"builtin":true,"tools":["Read","Skill"],"skills":["x","y"]}`)
+		})
+	dir := writeSkill(t, filepath.Join(f.home, "registry/skills"), "x")
+	writeSkill(t, filepath.Join(f.sys, "registry/skills"), "y")
+	leaderOverlay := filepath.Join(f.home, "registry/agents/leader/agent.json")
+	writeJSONFile(t, leaderOverlay, map[string]any{"description": "Mine", "skills": []string{"y", "x"}})
+	before, _ := os.ReadFile(leaderOverlay)
+
+	calls := 0
+	orig := agentFileWrite
+	agentFileWrite = func(txn *configTxn, path string, data []byte) error {
+		calls++
+		if calls == 2 {
+			txn.snapshot(path)
+			return errors.New("disk full")
+		}
+		return orig(txn, path, data)
+	}
+	t.Cleanup(func() { agentFileWrite = orig })
+
+	w := do(t, f.r, http.MethodDelete, "/api/skills/registry/x?force=1", nil)
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("want 500, got %d %s", w.Code, w.Body.String())
+	}
+	if calls != 2 {
+		t.Fatalf("writes = %d", calls)
+	}
+	after, err := os.ReadFile(leaderOverlay)
+	if err != nil || string(after) != string(before) {
+		t.Errorf("leader overlay not restored: %q (%v)", after, err)
+	}
+	if _, err := os.Stat(filepath.Join(f.home, "registry/agents/helper/agent.json")); !os.IsNotExist(err) {
+		t.Errorf("helper overlay left behind")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "SKILL.md")); err != nil {
+		t.Errorf("skill dir touched: %v", err)
+	}
+}
+
+// Removing an overlay (unlink back to the shipped list) is journaled.
+func TestUnlinkOverlayRemovalIsJournaled(t *testing.T) {
+	f := newFreshSkillsFixture(t, `{"name":"helper","description":"Helper","enabled":true,"leader":false,"builtin":true,"tools":["Read","Skill"],"skills":["base"]}`,
+		func(sys string) { writeSkill(t, filepath.Join(sys, "registry/skills"), "base") })
+	writeSkill(t, filepath.Join(f.home, "registry/skills"), "z")
+	overlay := filepath.Join(f.home, "registry/agents/helper/agent.json")
+	writeJSONFile(t, overlay, map[string]any{"skills": []string{"base", "z"}})
+	configedit.EnableHistory(filepath.Join(t.TempDir(), "history.json"), 100)
+	t.Cleanup(func() { configedit.EnableHistory("", 0) })
+
+	w := do(t, f.r, http.MethodDelete, "/api/skills/agents/helper/skills/z", nil)
+	if w.Code/100 != 2 {
+		t.Fatalf("unlink: %d %s", w.Code, w.Body.String())
+	}
+	if _, err := os.Stat(overlay); !os.IsNotExist(err) {
+		t.Fatalf("overlay not removed")
+	}
+	h := configedit.History()
+	if len(h) != 1 || !slices.Contains(h[0].Paths, overlay) {
+		t.Fatalf("history = %+v", h)
+	}
+	if _, err := configedit.RollbackHistory(1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(overlay); err != nil {
+		t.Errorf("rollback did not restore the overlay: %v", err)
+	}
+}
 
 // newFreshSkillsFixture resolves the skills deps on a fresh home: no user
 // registry/agents nor registry/skills dir exists yet, so every boot-time

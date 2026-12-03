@@ -46,10 +46,14 @@ func mergedAgentEntry(name string) (map[string]any, error) {
 	return configedit.MergeGeneric(layers), nil
 }
 
-// writeAgentSkills persists skills as the agent's list, as a delta overlay in
-// the agent's target layer. An empty delta removes the overlay. Only
-// agent.json is touched (never instruction.md).
-func writeAgentSkills(name string, entry map[string]any, skills []string) error {
+// agentFileWrite stages one agent.json write in txn. A variable so tests can
+// inject a failure.
+var agentFileWrite = func(txn *configTxn, path string, data []byte) error { return txn.write(path, data) }
+
+// writeAgentSkills stages skills as the agent's list in txn, as a delta
+// overlay in the agent's target layer. An empty delta removes the overlay.
+// Only agent.json is touched (never instruction.md).
+func writeAgentSkills(txn *configTxn, name string, entry map[string]any, skills []string) error {
 	desired := make(map[string]any, len(entry)+1)
 	for k, v := range entry {
 		desired[k] = v
@@ -67,16 +71,17 @@ func writeAgentSkills(name string, entry map[string]any, skills []string) error 
 	dir := filepath.Join(paths.AgentsRegistryWriteDirForLayer(layer), name)
 	path := filepath.Join(dir, "agent.json")
 	if strings.TrimSpace(string(out)) == "{}" {
-		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-			return fmt.Errorf("agent %q: %w", name, err)
+		if _, err := os.Stat(path); err == nil {
+			// The dir stays (as in the agent PUT): the journal's undo
+			// writes the file back without recreating its dir.
+			txn.remove(path)
 		}
-		_ = os.Remove(dir) // only when empty
 		return nil
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := txn.mkdirAll(dir); err != nil {
 		return fmt.Errorf("agent %q: %w", name, err)
 	}
-	if err := configedit.AtomicWriteFile(path, out); err != nil {
+	if err := agentFileWrite(txn, path, out); err != nil {
 		return fmt.Errorf("agent %q: %w", name, err)
 	}
 	return nil
@@ -84,8 +89,13 @@ func writeAgentSkills(name string, entry map[string]any, skills []string) error 
 
 // linkSkills adds skills to the agent's list (in order, skipping those it
 // already lists). An agent with no explicit list (every skill) gets a list
-// holding only the new skills, as before. Reports the skills added.
+// holding only the new skills, as before. Holds the agent section lock across
+// the read and the write, so a concurrent agent PUT is neither reverted nor
+// reverts the link. Reports the skills added.
 func linkSkills(agentName string, skills ...string) ([]string, error) {
+	mu := sectionLock("agent")
+	mu.Lock()
+	defer mu.Unlock()
 	entry, err := mergedAgentEntry(agentName)
 	if err != nil {
 		return nil, err
@@ -101,33 +111,66 @@ func linkSkills(agentName string, skills ...string) ([]string, error) {
 	if len(added) == 0 {
 		return nil, nil
 	}
-	return added, writeAgentSkills(agentName, entry, list)
+	txn := newConfigTxn()
+	if err := writeAgentSkills(txn, agentName, entry, list); err != nil {
+		txn.rollback()
+		return nil, err
+	}
+	txn.commit()
+	return added, nil
 }
 
-// unlinkPlan is one agent's list once a skill is removed.
-type unlinkPlan struct {
-	agent  string
-	entry  map[string]any
-	skills []string
+// unlinkSkill removes skill from every agent of agents that lists it, as one
+// transaction under the agent section lock. Nothing is written when any of
+// them would be left with an empty list (emptied names them, err is
+// errSkillsWouldBeEmpty). then, when not nil, runs after the writes and
+// before the commit (the force-delete removes the skill dir there); when a
+// write or then fails, every write is rolled back. changed lists the agents
+// whose list was changed.
+func unlinkSkill(skill string, agents []string, then func() error) (changed, emptied []string, err error) {
+	mu := sectionLock("agent")
+	mu.Lock()
+	defer mu.Unlock()
+	type plan struct {
+		agent  string
+		entry  map[string]any
+		skills []string
+	}
+	var plans []plan
+	for _, a := range agents {
+		entry, err := mergedAgentEntry(a)
+		if err != nil {
+			return nil, nil, fmt.Errorf("agent %q: %w", a, err)
+		}
+		list := configedit.AgentSkills(entry)
+		i := slices.Index(list, skill)
+		if i < 0 {
+			continue
+		}
+		rest := slices.Delete(slices.Clone(list), i, i+1)
+		if len(rest) == 0 {
+			emptied = append(emptied, a)
+			continue
+		}
+		plans = append(plans, plan{agent: a, entry: entry, skills: rest})
+	}
+	if len(emptied) > 0 {
+		return nil, emptied, errSkillsWouldBeEmpty
+	}
+	txn := newConfigTxn()
+	for _, p := range plans {
+		if err := writeAgentSkills(txn, p.agent, p.entry, p.skills); err != nil {
+			txn.rollback()
+			return nil, nil, err
+		}
+		changed = append(changed, p.agent)
+	}
+	if then != nil {
+		if err := then(); err != nil {
+			txn.rollback()
+			return nil, nil, err
+		}
+	}
+	txn.commit()
+	return changed, nil, nil
 }
-
-// planUnlink computes the agent's list without skill. ok is false when the
-// agent does not list it; err is errSkillsWouldBeEmpty when it is its last.
-func planUnlink(agentName, skill string) (p unlinkPlan, ok bool, err error) {
-	entry, err := mergedAgentEntry(agentName)
-	if err != nil {
-		return p, false, err
-	}
-	skills := configedit.AgentSkills(entry)
-	i := slices.Index(skills, skill)
-	if i < 0 {
-		return p, false, nil
-	}
-	rest := slices.Delete(slices.Clone(skills), i, i+1)
-	if len(rest) == 0 {
-		return p, false, errSkillsWouldBeEmpty
-	}
-	return unlinkPlan{agent: agentName, entry: entry, skills: rest}, true, nil
-}
-
-func (p unlinkPlan) apply() error { return writeAgentSkills(p.agent, p.entry, p.skills) }

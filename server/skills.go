@@ -906,45 +906,29 @@ func registerSkillsRoutes(rg *gin.RouterGroup, deps skillsDeps) {
 					gin.H{"agents": linkedAgents}))
 				return
 			}
-			// force=1: plan every unlink first, so a refusal or a read error
-			// changes nothing; then write, and abort before the skill dir is
-			// removed if a write fails.
-			var plans []unlinkPlan
-			var emptied []string
-			for _, a := range linkedAgents {
-				p, ok, err := planUnlink(a, name)
+			if len(linkedAgents) > 0 {
+				// force=1: unlink every agent and move the skill dir aside as
+				// one transaction; a refusal or any failure changes nothing.
+				userDir := filepath.Join(deps.RegistryWriteDir, name)
+				aside := filepath.Join(deps.RegistryWriteDir, fmt.Sprintf(".del-%s-%d", name, time.Now().UnixNano()))
+				changed, emptied, err := unlinkSkill(name, linkedAgents, func() error { return os.Rename(userDir, aside) })
 				switch {
 				case errors.Is(err, errSkillsWouldBeEmpty):
-					emptied = append(emptied, a)
+					c.JSON(http.StatusConflict, skillsErrDetail("SKILLS_WOULD_BE_EMPTY",
+						fmt.Sprintf("cannot unlink %q from %s: %v", name, strings.Join(emptied, ", "), errSkillsWouldBeEmpty),
+						gin.H{"agents": emptied}))
+					return
 				case err != nil:
-					c.JSON(http.StatusInternalServerError, skillsErrDetail("CONFIG_ERROR",
-						fmt.Sprintf("cannot unlink %q from agent %q: %v", name, a, err), gin.H{"agents": []string{a}}))
+					c.JSON(http.StatusInternalServerError, skillsErr("CONFIG_ERROR",
+						fmt.Sprintf("cannot unlink %q: %v; nothing was changed", name, err)))
 					return
-				case ok:
-					plans = append(plans, p)
 				}
-			}
-			if len(emptied) > 0 {
-				c.JSON(http.StatusConflict, skillsErrDetail("SKILLS_WOULD_BE_EMPTY",
-					fmt.Sprintf("cannot unlink %q from %s: %v", name, strings.Join(emptied, ", "), errSkillsWouldBeEmpty),
-					gin.H{"agents": emptied}))
+				_ = os.RemoveAll(aside)
+				if len(changed) > 0 {
+					agent.RequestReload()
+				}
+				c.Status(http.StatusNoContent)
 				return
-			}
-			var done []string
-			for _, p := range plans {
-				if err := p.apply(); err != nil {
-					if len(done) > 0 {
-						agent.RequestReload()
-					}
-					c.JSON(http.StatusInternalServerError, skillsErrDetail("CONFIG_ERROR",
-						fmt.Sprintf("cannot unlink %q from agent %q: %v; the skill was not deleted", name, p.agent, err),
-						gin.H{"agents": []string{p.agent}, "unlinked": done}))
-					return
-				}
-				done = append(done, p.agent)
-			}
-			if len(done) > 0 {
-				defer agent.RequestReload()
 			}
 		}
 		// Delete from the home-anchored write dir only (never delete from dev checkout).
@@ -1020,20 +1004,17 @@ func registerSkillsRoutes(rg *gin.RouterGroup, deps skillsDeps) {
 			c.JSON(http.StatusNotFound, skillsErr("AGENT_NOT_FOUND", err.Error()))
 			return
 		}
-		p, ok, err := planUnlink(agentName, skillName)
+		changed, _, err := unlinkSkill(skillName, []string{agentName}, nil)
 		if errors.Is(err, errSkillsWouldBeEmpty) {
 			c.JSON(http.StatusConflict, skillsErrDetail("SKILLS_WOULD_BE_EMPTY",
 				fmt.Sprintf("cannot unlink %q from %s: %v", skillName, agentName, err), gin.H{"agents": []string{agentName}}))
 			return
 		}
-		if err == nil && ok {
-			err = p.apply()
-		}
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, skillsErr("CONFIG_ERROR", err.Error()))
 			return
 		}
-		if ok {
+		if len(changed) > 0 {
 			agent.RequestReload()
 		}
 		c.Status(http.StatusNoContent)
