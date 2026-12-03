@@ -384,3 +384,15 @@ textarea.sx-input.sx-skill-md-input {
   background: none; color: var(--text-muted); font-size: 16px; line-height: 1; cursor: pointer;
 }
 .sx-auto-run-del:hover { color: var(--danger-fg); background: var(--hover-bg, transparent); }
+
+/* Event subscription page and the new-subscription form: status line and its
+   actions, the read-only filter, the hand-built server / event / argument part. */
+.sx-auto-info-value.is-error { color: var(--danger-fg); }
+.sx-auto-code { font-family: var(--font-mono, monospace); font-size: 12px; }
+.sx-auto-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.sx-auto-chat-note { margin: 0; }
+.sx-auto-pick-note { margin: 0 0 12px; overflow-wrap: anywhere; }
+.sx-auto-pick-note.is-error { color: var(--danger-fg); }
+.sx-auto-checks { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--text); }
+.sx-auto-check { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.sx-auto-event-desc { margin: 0 0 12px; overflow-wrap: anywhere; }

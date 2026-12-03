@@ -400,8 +400,8 @@
     paintList(host);
   }
 
-  // ---- item pages: schedule:/loop: (definition, about, runs), new:schedule;
-  // event: and new:event are placeholders until their pages land ----
+  // ---- item pages: schedule:/loop: (definition, about, runs), new:schedule,
+  // event: (status, filter, settings or chat) and new:event ----
   const crumbs = (extra) => [{ label: T("settings.nav.automations"), onClick: () => go({ section: "automations" }) }].concat(extra);
 
   function notFoundPage(host) {
@@ -647,28 +647,374 @@
     });
   }
 
+  // ---- event subscription page ----
+  // Squads are stored lower-cased by the server: the options use that value.
+  function eventSquadOptions() {
+    const out = [{ value: "", label: T("set.auto.defaultSquad") }];
+    for (const s of src.squads) {
+      if (!s || !s.name || s.hidden) continue;
+      out.push({ value: String(s.name).toLowerCase(), label: s.name });
+    }
+    return out;
+  }
+  function collectionOptions(current) {
+    const out = [{ value: "", label: "General" }];
+    for (const c of src.collections) {
+      const n = c && c.name;
+      if (!n || String(n).toLowerCase() === "general") continue;
+      out.push({ value: n, label: n });
+    }
+    // A collection since removed still shows as the current value.
+    return withCurrent(out, current);
+  }
+  function withCurrent(options, current) {
+    if (current && !options.some((o) => o.value === current)) options.push({ value: current, label: current });
+    return options;
+  }
+
+  function actionButton(label, onClick, tip) {
+    const b = el("button", "sx-action", label);
+    b.type = "button";
+    if (tip) b.setAttribute("data-tip", tip);
+    b.addEventListener("click", onClick);
+    return b;
+  }
+
+  function subStatusBlock(it, sub) {
+    const box = el("div", "sx-auto-about");
+    const st = sub.status || "active";
+    const status = el("span", "sx-auto-info-value" + (RETRYABLE[st] || st === "expired" ? " is-error" : ""), statusLabel(st));
+    box.appendChild(infoRow(T("set.auto.statusLabel"), status));
+    if (sub.last_error) box.appendChild(infoRow(T("set.auto.lastError"), el("span", "sx-auto-info-value is-error", sub.last_error)));
+    box.appendChild(infoRow(T("set.auto.lastEventLabel"), timeEl(sub.last_event_at)));
+    if (sub.kind === "chat" && sub.expires_at) box.appendChild(infoRow(T("set.auto.expires"), timeEl(sub.expires_at)));
+    const acts = el("div", "sx-auto-actions");
+    if (st === "needs_sign_in") {
+      acts.appendChild(actionButton(T("set.auto.connect"), async () => {
+        if (typeof window.mcpOAuthConnect === "function") await window.mcpOAuthConnect(sub.server);
+      }, T("set.auto.connectTip", { server: sub.server })));
+    }
+    if (RETRYABLE[st]) {
+      acts.appendChild(actionButton(T("set.auto.retry"), () => setSubPaused(it, false, "set.auto.retrying", false), T("set.auto.retryTip")));
+    }
+    if (acts.childNodes.length) box.appendChild(acts);
+    return box;
+  }
+
+  function subFilterBlock(sub) {
+    const box = el("div", "sx-auto-about");
+    const args = sub.arguments && typeof sub.arguments === "object" && Object.keys(sub.arguments).length
+      ? JSON.stringify(sub.arguments) : "";
+    const code = (text) => el("code", "sx-auto-info-value sx-auto-code", text);
+    box.appendChild(infoRow(T("set.auto.arguments"), args ? code(args) : T("set.auto.none")));
+    const filter = typeof window.subscriptionFilter === "function" ? window.subscriptionFilter(sub) : "";
+    box.appendChild(infoRow(T("set.auto.matchLabel"), filter ? code(filter) : T("set.auto.none")));
+    return box;
+  }
+
+  // subSettingsBlock edits a standing subscription's instructions, squad and
+  // collection; Save sends only the changed keys.
+  function subSettingsBlock(it, sub) {
+    let base = { instructions: String(sub.instructions || ""), squad: String(sub.squad || ""), collection: String(sub.collection || "") };
+    return keyed("settings", OS.ui.editBlock({
+      title: T("set.auto.subSettings"),
+      fields: [
+        { key: "instructions", label: T("set.auto.instructions"), hint: T("set.auto.instrHint"), kind: "textarea", rows: 5, value: base.instructions },
+        { key: "squad", label: T("set.auto.squad"), kind: "select", options: withCurrent(eventSquadOptions(), base.squad), value: base.squad },
+        { key: "collection", label: T("set.auto.collection"), kind: "select", options: collectionOptions(base.collection), value: base.collection },
+      ],
+      onSave: async (v) => {
+        const next = { instructions: String(v.instructions || "").trim(), squad: v.squad || "", collection: v.collection || "" };
+        if (!next.instructions) return { ok: false, reason: "invalid", message: T("set.auto.needInstructions") };
+        const body = {};
+        if (next.instructions !== base.instructions.trim()) body.instructions = next.instructions;
+        if (next.squad !== base.squad) body.squad = next.squad;
+        if (next.collection !== base.collection) body.collection = next.collection;
+        if (!Object.keys(body).length) return { ok: true };
+        let r;
+        try {
+          r = await apiFetch("/api/event-subscriptions/" + enc(rawId(it)), { method: "PATCH", body: JSON.stringify(body) });
+        } catch (e) {
+          return { ok: false, reason: "invalid", message: (e && e.message) || String(e) };
+        }
+        if (!r.ok) return { ok: false, reason: "invalid", message: (await readError(r)).message };
+        base = next;
+        OS.ui.toast(T("set.auto.saved", { name: it.name }));
+        refresh();
+        return { ok: true };
+      },
+    }));
+  }
+
+  function subChatBlock(sub) {
+    const box = el("div", "sx-auto-about");
+    box.appendChild(el("p", "settings-hint sx-auto-chat-note", T(sub.once ? "set.auto.chatOwnedOnce" : "set.auto.chatOwned")));
+    if (sub.note) box.appendChild(infoRow(T("set.auto.agentNote"), sub.note));
+    if (sub.session_id) box.appendChild(infoRow(T("set.auto.boundSession"), chatLink(sub.session_id)));
+    return box;
+  }
+
+  function paintSubPage(host, it, sub) {
+    const blocks = [
+      { title: T("set.auto.statusTitle"), el: subStatusBlock(it, sub) },
+      { title: T("set.auto.filterTitle"), el: subFilterBlock(sub) },
+    ];
+    if (sub.kind === "chat") blocks.push({ title: T("set.auto.chatTitle"), el: subChatBlock(sub) });
+    else blocks.push({ el: subSettingsBlock(it, sub) });
+    OS.ui.detailPage(host, {
+      crumbs: crumbs([{ label: it.name }]),
+      title: it.name,
+      badges: subBadges(it, sub),
+      menu: subMenu(it, sub, { page: true }),
+      blocks,
+    });
+  }
+
+  // ---- new event subscription ----
+  // The server, event and argument fields are built by hand (the event list and
+  // its arguments depend on the server); they are summed up in a hidden field of
+  // the edit block so it counts them as unsaved edits (Save button, leave
+  // guard, and the page refresh keeps the dirty block).
+  function argControl(f) {
+    let node;
+    if (f.kind === "select" || f.kind === "boolean") {
+      node = el("select", "sx-input");
+      const opts = f.kind === "boolean" ? ["true", "false"] : f.options;
+      node.appendChild(el("option", null, ""));
+      for (const o of opts) { const e = el("option", null, o); e.value = o; node.appendChild(e); }
+    } else if (f.kind === "multi") {
+      node = el("div", "sx-auto-checks");
+      for (const o of f.options) {
+        const lab = el("label", "sx-auto-check");
+        const c = el("input");
+        c.type = "checkbox";
+        c.value = o;
+        lab.appendChild(c);
+        lab.appendChild(document.createTextNode(" " + o));
+        node.appendChild(lab);
+      }
+    } else {
+      node = el("input", "sx-input");
+      node.type = f.kind === "number" ? "number" : "text";
+      if (f.kind === "json") node.placeholder = "JSON";
+    }
+    node.dataset.arg = f.name;
+    node.dataset.kind = f.kind;
+    const w = el("div", "sx-field");
+    w.appendChild(el("div", "sx-field-label", f.name + (f.required ? " *" : "")));
+    if (f.description) w.appendChild(el("div", "sx-field-hint", f.description));
+    w.appendChild(node);
+    return w;
+  }
+
+  // collectArgs reads the argument fields into an object, or {error}.
+  function collectArgs(root) {
+    const out = {};
+    const raw = root.querySelector(".sx-auto-args-json");
+    if (raw && raw.value.trim()) {
+      let o;
+      try { o = JSON.parse(raw.value); } catch (_) { return { error: T("set.auto.badJson") }; }
+      if (!o || typeof o !== "object" || Array.isArray(o)) return { error: T("set.auto.badJson") };
+      Object.assign(out, o);
+    }
+    for (const n of root.querySelectorAll("[data-arg]")) {
+      const name = n.dataset.arg, kind = n.dataset.kind;
+      if (kind === "multi") {
+        const vals = Array.from(n.querySelectorAll("input:checked")).map((i) => i.value);
+        if (vals.length) out[name] = vals;
+        continue;
+      }
+      const v = String(n.value || "").trim();
+      if (v === "") continue;
+      if (kind === "number") out[name] = Number(v);
+      else if (kind === "boolean") out[name] = v === "true";
+      else if (kind === "json") {
+        try { out[name] = JSON.parse(v); } catch (_) { return { error: T("set.auto.badJsonField", { name }) }; }
+      } else out[name] = v;
+    }
+    return { args: out };
+  }
+
+  function newEventBlock() {
+    const blk = keyed("newEvent", OS.ui.editBlock({
+      fields: [
+        { key: "picked", label: "", inputClass: "sx-auto-picked", showIf: () => false },
+        { key: "match", label: T("set.auto.matchLabel"), hint: T("set.auto.matchHint"), kind: "map", value: [] },
+        { key: "instructions", label: T("set.auto.instructions"), hint: T("set.auto.instrHint"), kind: "textarea", rows: 5 },
+        { key: "squad", label: T("set.auto.squad"), kind: "select", options: eventSquadOptions(), value: "" },
+        { key: "collection", label: T("set.auto.collection"), kind: "select", options: collectionOptions(""), value: "" },
+      ],
+      onSave: async (v) => {
+        const server = serverSel.value, event = eventSel.value;
+        const instructions = String(v.instructions || "").trim();
+        if (!server || !event || !instructions) return { ok: false, reason: "invalid", message: T("set.auto.needAll") };
+        const a = collectArgs(fieldsBox);
+        if (a.error) return { ok: false, reason: "invalid", message: a.error };
+        const match = {};
+        for (const p of v.match || []) {
+          const k = String(p[0] || "").trim();
+          const vals = String(p[1] || "").split(",").map((x) => x.trim()).filter(Boolean);
+          if (k && vals.length) match[k] = vals;
+        }
+        let r;
+        try {
+          r = await apiFetch("/api/event-subscriptions", { method: "POST", body: JSON.stringify({
+            server, event, arguments: a.args, match, instructions, squad: v.squad || "", collection: v.collection || "",
+          }) });
+        } catch (e) {
+          return { ok: false, reason: "invalid", message: (e && e.message) || String(e) };
+        }
+        if (!r.ok) return { ok: false, reason: "invalid", message: (await readError(r)).message };
+        let j = null;
+        try { j = await r.json(); } catch (_) { /* no body */ }
+        const sub = j && j.subscription;
+        OS.ui.toast(T("set.auto.created", { name: server + " · " + event }));
+        setTimeout(() => go(sub && sub.id
+          ? { section: "automations", item: "event:" + sub.id }
+          : { section: "automations" }), 0);
+        return { ok: true };
+      },
+    }));
+    const picked = blk.querySelector(".sx-auto-picked");
+    const pickedWrap = picked.closest(".sx-field");
+
+    const box = el("div", "sx-auto-pick");
+    const serverSel = el("select", "sx-input");
+    serverSel.appendChild(el("option", null, ""));
+    for (const n of src.servers) { const o = el("option", null, n); o.value = n; serverSel.appendChild(o); }
+    const sw = el("div", "sx-field");
+    sw.appendChild(el("div", "sx-field-label", T("set.auto.server")));
+    sw.appendChild(serverSel);
+    const eventSel = el("select", "sx-input");
+    const ew = el("div", "sx-field");
+    ew.appendChild(el("div", "sx-field-label", T("set.auto.event")));
+    ew.appendChild(eventSel);
+    ew.hidden = true;
+    const note = el("p", "settings-hint sx-auto-pick-note");
+    note.setAttribute("role", "status");
+    note.hidden = true;
+    const fieldsBox = el("div", "sx-auto-args");
+    box.appendChild(sw);
+    box.appendChild(ew);
+    box.appendChild(note);
+    box.appendChild(fieldsBox);
+    pickedWrap.after(box);
+
+    let events = [];
+    let loadSeq = 0;
+    const setNote = (text, isError) => {
+      note.textContent = text || "";
+      note.hidden = !text;
+      note.classList.toggle("is-error", !!isError);
+    };
+    // sync puts the hand-built part's state in the hidden field ("" when blank).
+    const sync = () => {
+      const state = [serverSel.value, eventSel.value];
+      for (const n of fieldsBox.querySelectorAll("[data-arg]")) {
+        state.push(n.dataset.kind === "multi"
+          ? Array.from(n.querySelectorAll("input:checked")).map((i) => i.value).join(",")
+          : n.value);
+      }
+      const raw = fieldsBox.querySelector(".sx-auto-args-json");
+      if (raw) state.push(raw.value);
+      const s = state.some((x) => x) ? JSON.stringify(state) : "";
+      if (picked.value !== s) {
+        picked.value = s;
+        picked.dispatchEvent(new Event("input"));
+      }
+    };
+    box.addEventListener("input", sync);
+    box.addEventListener("change", sync);
+
+    function renderFields() {
+      fieldsBox.innerHTML = "";
+      const ev = events.find((e) => e && e.name === eventSel.value);
+      if (!ev) return;
+      // delivery is a list ("poll", "push") in the spec; a lone string is accepted too.
+      const delivery = [].concat(ev.delivery || []).filter(Boolean).join(", ");
+      const meta = [ev.description, delivery ? T("set.auto.delivery", { delivery }) : ""].filter(Boolean).join(" · ");
+      if (meta) fieldsBox.appendChild(el("p", "sx-field-hint sx-auto-event-desc", meta));
+      const fs = typeof window.argumentFields === "function" ? window.argumentFields(ev.inputSchema) : [];
+      for (const f of fs) fieldsBox.appendChild(argControl(f));
+      const rw = el("div", "sx-field");
+      rw.appendChild(el("div", "sx-field-label", T("set.auto.argsJson")));
+      const raw = el("textarea", "sx-input sx-auto-args-json");
+      raw.rows = 2;
+      raw.placeholder = "{}";
+      rw.appendChild(raw);
+      fieldsBox.appendChild(rw);
+    }
+
+    async function loadEvents(server) {
+      const seq = ++loadSeq;
+      events = [];
+      eventSel.innerHTML = "";
+      ew.hidden = true;
+      fieldsBox.innerHTML = "";
+      setNote("");
+      if (!server) return;
+      setNote(T("set.overview.loading"));
+      let msg = "";
+      try {
+        const r = await apiFetch("/api/mcp/" + enc(server) + "/events");
+        if (seq !== loadSeq) return; // a newer pick won
+        if (!r.ok) msg = (await readError(r)).message;
+        else {
+          const j = await r.json();
+          events = asArr(j && j.events);
+        }
+      } catch (e) { msg = (e && e.message) || String(e); }
+      if (seq !== loadSeq) return;
+      if (msg) { setNote(msg, true); sync(); return; }
+      if (!events.length) { setNote(T("set.auto.noEvents")); sync(); return; }
+      setNote("");
+      for (const e of events) {
+        if (!e || !e.name) continue;
+        const o = el("option", null, e.name);
+        o.value = e.name;
+        eventSel.appendChild(o);
+      }
+      ew.hidden = false;
+      renderFields();
+      sync();
+    }
+    serverSel.addEventListener("change", () => loadEvents(serverSel.value));
+    eventSel.addEventListener("change", renderFields);
+
+    // Cancel empties the hand-built part too.
+    const cancel = blk.querySelector(":scope > .sx-edit-actions .btn-small:not(.sx-save)");
+    if (cancel) cancel.addEventListener("click", () => { serverSel.value = ""; loadEvents(""); });
+    return blk;
+  }
+
+  function paintNewEvent(host) {
+    const title = T("set.auto.newEventTitle");
+    if (!src.watcher) {
+      OS.ui.detailPage(host, { crumbs: crumbs([{ label: title }]), title, description: T("set.auto.noWatcher") });
+      return;
+    }
+    if (!src.servers.length) {
+      OS.ui.detailPage(host, { crumbs: crumbs([{ label: title }]), title, description: T("set.auto.noServers") });
+      return;
+    }
+    OS.ui.detailPage(host, {
+      crumbs: crumbs([{ label: title }]),
+      title,
+      description: T("set.auto.newEventHint"),
+      blocks: [{ el: newEventBlock() }],
+    });
+  }
+
   function paintItem(host, route) {
     const item = String(route.item || "");
     if (item === "new:schedule") return paintNewSchedule(host);
-    if (item === "new:event") {
-      const title = T("set.auto.newEventTitle");
-      OS.ui.detailPage(host, { crumbs: crumbs([{ label: title }]), title });
-      return undefined;
-    }
+    if (item === "new:event") return paintNewEvent(host);
     const kind = item.slice(0, item.indexOf(":"));
     const list = kind === "event" ? eventList() : kind === "loop" ? loopList() : scheduleList();
     const it = list.find((x) => x.id === item);
     if (!it) return notFoundPage(host);
     if (kind !== "event") return paintJobPage(host, it, jobOf(it) || {});
-    const raw = subOf(it);
-    OS.ui.detailPage(host, {
-      crumbs: crumbs([{ label: it.name }]),
-      title: it.name,
-      badges: subBadges(it, raw),
-      menu: subMenu(it, raw, { page: true }),
-      description: it.meta,
-    });
-    return undefined;
+    return paintSubPage(host, it, subOf(it) || {});
   }
 
   async function renderItem(host, route) {
