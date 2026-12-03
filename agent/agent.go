@@ -10,6 +10,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -487,12 +488,17 @@ func buildRegistriesDeps(runtime RuntimeSettings) registries.Deps {
 		ListAgentSkills: func() map[string][]string {
 			return agentSkills
 		},
-		AddSkillToAgent: func(agentName, skillName string) error {
-			// Preserve the agent's source layer so a local-layer agent doesn't
-			// get forked into $HOME/.omnis/ just because a skill was attached.
-			writeDir := paths.AgentsRegistryWriteDirForLayer(layerForAgent(agentName))
-			_, err := registries.AddSkillToAgent(paths.AgentsRegistryDir(), writeDir, agentName, skillName)
-			return err
+		AddSkillToAgent: func(agentName, skillName string) (bool, error) {
+			// Layered writer: reads the merged entry, writes only the delta to
+			// the agent's target layer, never narrows an "all skills" agent.
+			if !registries.SkillNameRe.MatchString(skillName) {
+				return false, fmt.Errorf("skill name %q is not valid", skillName)
+			}
+			added, _, err := configedit.LinkAgentSkill(agentName, skillName)
+			if errors.Is(err, configedit.ErrAgentSeesAllSkills) {
+				return false, fmt.Errorf("agent %q: %w", agentName, registries.ErrAgentSeesAllSkills)
+			}
+			return added, err
 		},
 
 		AgentsRegistryDir: func() string {
@@ -771,15 +777,6 @@ func installedCommandNames() map[string]bool {
 func layerForConfigFile(filename string) string {
 	p := paths.FindConfig(filename)
 	if paths.Layer(p) == "local" {
-		return "local"
-	}
-	return "user"
-}
-
-// layerForAgent returns the layer where the named agent's agent.json lives,
-// or "user" when the agent has no existing definition.
-func layerForAgent(name string) string {
-	if l := paths.AgentSourceLayer(name); l == "local" {
 		return "local"
 	}
 	return "user"

@@ -1,6 +1,7 @@
 package registries
 
 import (
+	"errors"
 	"fmt"
 
 	"google.golang.org/adk/v2/tool"
@@ -25,9 +26,12 @@ type Deps struct {
 	// ListAgentSkills returns name → explicit skills list for every configured
 	// agent. Used to annotate installed skills with the agents that list them.
 	ListAgentSkills func() map[string][]string
-	// AddSkillToAgent appends skillName to the named agent's skills list in
-	// its agent.json. Idempotent: no error if already present.
-	AddSkillToAgent func(agentName, skillName string) error
+	// AddSkillToAgent appends skillName to the named agent's explicit skills
+	// list through the layered agent writer (delta overlay only). added is
+	// false when the list already holds it. It returns an error wrapping
+	// ErrAgentSeesAllSkills, writing nothing, when the agent has no explicit
+	// list (it already sees every installed skill).
+	AddSkillToAgent func(agentName, skillName string) (added bool, err error)
 
 	// AgentsRegistryDir returns the local agents registry directory used to
 	// check which remote agents are already installed (Installed flag in browse).
@@ -205,7 +209,12 @@ type linkSkillToAgentOut struct {
 	SkillName     string `json:"skill_name"`
 	AgentName     string `json:"agent_name"`
 	Reloaded      bool   `json:"reloaded,omitempty"` // true when a hot-reload was triggered
+	Note          string `json:"note,omitempty"`
 }
+
+// ErrAgentSeesAllSkills reports that an agent has no explicit skills list, so
+// it already sees every installed skill: linking would only narrow it.
+var ErrAgentSeesAllSkills = errors.New("agent already sees every installed skill")
 
 type listInstalledIn struct{}
 
@@ -613,7 +622,8 @@ func NewTools(deps Deps) []tool.Tool {
 			}),
 
 		mustTool("link_skill_to_agent",
-			"Add an installed skill to an agent's skills list so the agent can load it. "+
+			"Add an installed skill to an agent's explicit skills list so the agent can load it. "+
+				"An agent with no skills list already sees every installed skill: it is left unchanged. "+
 				"The skill must already be installed locally (see install_remote_skill or install_remote_item). "+
 				"Arguments: `agent_name` (string, required), `skill_name` (string, required).",
 			func(_ adk.ToolContext, in linkSkillToAgentIn) (linkSkillToAgentOut, error) {
@@ -626,16 +636,25 @@ func NewTools(deps Deps) []tool.Tool {
 				if deps.AddSkillToAgent == nil {
 					return linkSkillToAgentOut{}, fmt.Errorf("agent linking is not available in this surface")
 				}
-				if err := deps.AddSkillToAgent(in.AgentName, in.SkillName); err != nil {
+				added, err := deps.AddSkillToAgent(in.AgentName, in.SkillName)
+				out := linkSkillToAgentOut{SkillName: in.SkillName, AgentName: in.AgentName}
+				switch {
+				case errors.Is(err, ErrAgentSeesAllSkills):
+					// Nothing written: a one-skill list would narrow the agent.
+					out.AlreadyLinked = true
+					out.Note = "Not linked: " + in.AgentName + " has no skills list, so it already sees every installed skill, " +
+						"including " + in.SkillName + ". Writing a list would restrict it to that one skill; " +
+						"to restrict its skills on purpose, set its whole list with set_agent."
+					return out, nil
+				case err != nil:
 					return linkSkillToAgentOut{}, err
+				case !added:
+					out.AlreadyLinked = true
+					return out, nil
 				}
-				return linkSkillToAgentOut{
-					Linked:        true,
-					AlreadyLinked: false,
-					SkillName:     in.SkillName,
-					AgentName:     in.AgentName,
-					Reloaded:      deps.requestReload(),
-				}, nil
+				out.Linked = true
+				out.Reloaded = deps.requestReload()
+				return out, nil
 			}),
 	}
 }

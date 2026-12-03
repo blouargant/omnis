@@ -8884,6 +8884,28 @@ CLI/TUI leave it nil (config edits apply on next start), and the tool result's
 `reloaded` flag honestly reflects whether a reload fired. The web UI keeps its
 existing post-save Reload banner instead.
 
+**Helper skill linking goes through the layered agent writer.**
+`link_skill_to_agent` calls `configedit.LinkAgentSkill`
+([internal/configedit/agent_skills.go](internal/configedit/agent_skills.go)):
+it reads the agent's **merged** authored entry (`MergedAgentEntry` = the plugin
+base from `SetAgentBaseProvider` + every registry layer) and writes only the
+delta to `AgentTargetLayer` via `AgentEntryOverlayBytes` + `AtomicWriteFile`
+(never `instruction.md`; an empty delta removes the overlay), under a
+process-wide mutex. Two refusals, both writing nothing, because an absent or
+empty `skills` list means **every** installed skill: linking to an agent with
+no explicit list returns `ErrAgentSeesAllSkills` (the tool answers
+`already_linked: true` + a `note` — writing a one-skill list would silently
+narrow it; restricting on purpose is `set_agent`'s job), and
+`UnlinkAgentSkill` refuses to remove the last skill of an explicit list
+(`ErrSkillsWouldBeEmpty`). **GOTCHA:** the former path,
+`registries.AddSkillToAgent` ([internal/registries/link.go](internal/registries/link.go)),
+read ONE layer's `agent.json` — often a user delta without `skills` — and wrote
+the whole file, narrowing the agent to one skill and freezing every field
+against package updates. `link.go` (incl. `RemoveSkillFromAgent`, which writes
+`skills: []` on the last unlink) is still used by the web UI routes in
+[server/skills.go](server/skills.go) on develop; the unmerged
+`feat/settings-redesign` branch moves those to the layered writer too.
+
 Use `OMNIS_AGENTS_REGISTRY_DIR` or `OMNIS_SKILLS_REGISTRY_DIR` to redirect
 either install location independently of `OMNIS_HOME`.
 
