@@ -102,14 +102,16 @@
       // listeners, so controls bound to the refused edit show the stored value.
       // A refused Undo is flagged (undo: true): the section may have changed
       // through a later write of this page, not only elsewhere.
-      function refused(res, isUndo) {
+      // quiet (o.quietError): the caller shows the error itself, so no error
+      // notify. A conflict is always notified: no caller handles a 409 inline.
+      function refused(res, isUndo, quiet) {
         if (res.status === 409) {
           notify(isUndo ? { type: "conflict", section: name, undo: true } : { type: "conflict", section: name });
           changed();
           return { ok: false, reason: "conflict" };
         }
         const message = errMessage(res);
-        notify({ type: "error", section: name, message });
+        if (!quiet) notify({ type: "error", section: name, message });
         changed();
         return { ok: false, reason: "error", message };
       }
@@ -148,12 +150,12 @@
           for (const m of g.mutates) m(draft);
         } catch (e) {
           const message = (e && e.message) || String(e);
-          notify({ type: "error", section: name, message });
+          if (!g.quiet) notify({ type: "error", section: name, message });
           return { ok: false, reason: "error", message };
         }
         if (!diffDoc(before, draft)) return { ok: true };
         const res = await put(draft, etag);
-        if (res.status !== 200) return refused(res);
+        if (res.status !== 200) return refused(res, false, g.quiet);
         doc = draft;
         after(name, before, draft);
         writes++;
@@ -179,7 +181,7 @@
             else await loaded;
           } catch (e) {
             const message = (e && e.message) || String(e);
-            notify({ type: "error", section: name, message });
+            if (!g.quiet) notify({ type: "error", section: name, message });
             return { ok: false, reason: "error", message };
           }
           return write(g);
@@ -194,8 +196,11 @@
 
       function add(mutate, o, now) {
         return new Promise((resolve) => {
-          if (!group) group = { mutates: [], confirms: [], resolvers: [], timer: null };
+          // quiet: a group shares one write, so its error is shown once; it is
+          // quiet only when every caller of the group shows the error itself.
+          if (!group) group = { mutates: [], confirms: [], resolvers: [], timer: null, quiet: true };
           group.mutates.push(mutate);
+          if (!(o && o.quietError)) group.quiet = false;
           if (o && o.confirm) group.confirms.push(o.confirm);
           // A caller's text for the Saved toast (the last one of a burst wins).
           if (o && o.message) group.message = o.message;

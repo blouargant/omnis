@@ -203,7 +203,7 @@
         const dup = newKey !== key && M.findHook(d, event, newKey) !== null;
         // The edit made it a duplicate of another hook: drop this one.
         replaceDoc(d, dup ? M.removeHook(d, event, key) : M.replaceHook(d, event, key, next));
-      }, { confirm: confirmFor(message, extra) });
+      }, { confirm: confirmFor(message, extra), quietError: true });
     } finally {
       // Route once the block has taken its saved values (no leave prompt).
       setTimeout(() => {
@@ -227,7 +227,7 @@
     }
     const res = await handle().save((d) => {
       replaceDoc(d, M.addHook(d, event, entry));
-    }, { confirm: confirmFor(hookConfirmText("add", event, entry.matcher)) });
+    }, { confirm: confirmFor(hookConfirmText("add", event, entry.matcher)), quietError: true });
     if (res && res.ok) setTimeout(() => { if (view === v) go({ section: "hooks", item: "hook:" + event + ":" + key }); }, 0);
     return inlineError(res);
   }
@@ -542,7 +542,7 @@
           } catch (_) { ok = false; }
           if (!ok) return { ok: false, reason: "cancelled" };
         }
-        const res = await handle().save((doc) => replaceDoc(doc, parsed), { confirm: confirmFor(T("set.hooks.confirm.json")) });
+        const res = await handle().save((doc) => replaceDoc(doc, parsed), { confirm: confirmFor(T("set.hooks.confirm.json")), quietError: true });
         if (res && res.ok) {
           state.base = JSON.stringify(parsed, null, 2);
           state.stale = false;

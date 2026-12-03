@@ -155,3 +155,30 @@ test("applyMcpEdit keeps deferred, read_only and requires", () => {
   assert.deepEqual(M.applyMcpEdit(server, { command: "y" }), { ...server, command: "y" });
   assert.deepEqual(M.applyMcpEdit({ command: "x", deferred: true }, { deferred: false }), { command: "x", deferred: false });
 });
+
+test("credentialsChanged: env, headers and oauth.client_secret values", () => {
+  const base = {
+    servers: {
+      gh: { command: "gh", description: "GitHub", env: { TOKEN: "GH_TOKEN" }, oauth: { client_id: "c", client_secret: "S" } },
+      web: { type: "http", url: "https://x/mcp", headers: { Authorization: "Bearer a" } },
+    },
+    inputs: [],
+  };
+  const edit = (f) => { const d = JSON.parse(JSON.stringify(base)); f(d); return d; };
+  assert.equal(M.credentialsChanged(base, edit(() => {})), false);
+  assert.equal(M.credentialsChanged(base, edit((d) => { d.servers.gh.description = "other"; })), false);
+  assert.equal(M.credentialsChanged(base, edit((d) => { d.servers.gh.oauth.client_id = "c2"; })), false);
+  assert.equal(M.credentialsChanged(base, edit((d) => { d.servers.gh.env.TOKEN = "OTHER"; })), true);
+  assert.equal(M.credentialsChanged(base, edit((d) => { d.servers.gh.env.NEW = "v"; })), true);
+  assert.equal(M.credentialsChanged(base, edit((d) => { delete d.servers.gh.env; })), true);
+  assert.equal(M.credentialsChanged(base, edit((d) => { d.servers.web.headers.Authorization = "Bearer b"; })), true);
+  assert.equal(M.credentialsChanged(base, edit((d) => { d.servers.gh.oauth.client_secret = "T"; })), true);
+  assert.equal(M.credentialsChanged(base, edit((d) => { d.servers.added = { command: "x", env: { K: "v" } }; })), true);
+  assert.equal(M.credentialsChanged(base, edit((d) => { d.servers.added = { command: "x" }; })), false);
+  assert.equal(M.credentialsChanged(base, edit((d) => { delete d.servers.web; })), true);
+  const a2a = { agents: { peer: { url: "http://p/", headers: { Authorization: "Bearer a" } } } };
+  assert.equal(M.credentialsChanged(a2a, { agents: { peer: { url: "http://p/", description: "d", headers: { Authorization: "Bearer a" } } } }), false);
+  assert.equal(M.credentialsChanged(a2a, { agents: { peer: { url: "http://p/", headers: { Authorization: "Bearer b" } } } }), true);
+  assert.equal(M.credentialsChanged(null, { servers: { a: { env: { K: "v" } } } }), true);
+  assert.equal(M.credentialsChanged(null, null), false);
+});

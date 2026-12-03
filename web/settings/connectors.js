@@ -1197,6 +1197,20 @@
           if (!ok) return { ok: false, reason: "cancelled" };
         }
         const key = keyOf(kind);
+        // A change of an env/headers value or an OAuth client secret asks
+        // first, as the Models JSON page does for keys and base URLs.
+        const before = handleOf(kind).doc() || {};
+        const after = name
+          ? Object.assign({}, before, { [key]: Object.assign({}, before[key], { [name]: parsed }) })
+          : parsed;
+        const opts = M.credentialsChanged(before, after) ? {
+          confirm: {
+            title: T("set.conn.credJsonTitle"),
+            message: T("set.conn.credJsonMsg"),
+            confirmText: T("common.save"),
+            cancelText: T("common.cancel"),
+          },
+        } : undefined;
         const res = await handleOf(kind).save((doc) => {
           if (name) {
             if (!hasOwn(doc[key], name)) throw gone(name);
@@ -1205,7 +1219,7 @@
             for (const k of Object.keys(doc)) delete doc[k];
             Object.assign(doc, parsed);
           }
-        });
+        }, opts);
         // The saved text is the new base (before the repaint compares it).
         if (res && res.ok) {
           state.base = JSON.stringify(parsed, null, 2);

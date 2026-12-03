@@ -195,7 +195,37 @@
   const applyMcpEdit = (server, values) => applyEdit(server, values);
   const applyA2AEdit = (peer, values) => applyEdit(peer, values);
 
-  const api = { connectorItems, newMcpServer, renameKey, mergeImport, connectorSearchEntries, applyMcpEdit, applyA2AEdit, isHttp };
+  // credentialsChanged tells whether a save from before to after changes a
+  // credential: a value of an MCP server's env or headers, an A2A peer's
+  // headers, or a server's oauth.client_secret (changed, added or removed,
+  // with its entry or alone). Docs are whole mcp ({servers}) or a2a ({agents}).
+  function credentialsOf(doc) {
+    const out = {};
+    if (!isObj(doc)) return out;
+    for (const key of ["servers", "agents"]) {
+      const map = isObj(doc[key]) ? doc[key] : {};
+      for (const name of Object.keys(map)) {
+        const e = map[name];
+        if (!isObj(e)) continue;
+        for (const field of ["env", "headers"]) {
+          if (!isObj(e[field])) continue;
+          for (const k of Object.keys(e[field])) out[JSON.stringify([key, name, field, k])] = JSON.stringify(e[field][k]);
+        }
+        if (isObj(e.oauth) && e.oauth.client_secret !== undefined) {
+          out[JSON.stringify([key, name, "oauth.client_secret"])] = JSON.stringify(e.oauth.client_secret);
+        }
+      }
+    }
+    return out;
+  }
+  function credentialsChanged(before, after) {
+    const a = credentialsOf(before), b = credentialsOf(after);
+    const ka = Object.keys(a), kb = Object.keys(b);
+    if (ka.length !== kb.length) return true;
+    return ka.some((k) => !Object.prototype.hasOwnProperty.call(b, k) || a[k] !== b[k]);
+  }
+
+  const api = { connectorItems, newMcpServer, renameKey, mergeImport, connectorSearchEntries, applyMcpEdit, applyA2AEdit, isHttp, credentialsChanged };
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;
     return;

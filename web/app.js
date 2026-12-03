@@ -15740,8 +15740,8 @@ function renderProviderWarning() {
 
 // openProviderHealthModal shows a popup listing the unreachable providers (or
 // all of them when none are currently failing) with editable base URL + API key
-// fields. Saving writes the raw models.json back via the config editor route
-// (preserving its on-disk shape and untouched fields), reloads the agent, and
+// fields. Saving goes through the Settings store's models section (the
+// authored doc, If-Match, reload, the restart flag and an Undo toast), then
 // re-probes so the user sees whether the fix worked.
 async function openProviderHealthModal() {
   await checkProviderHealth(); // freshest verdict before opening
@@ -15749,18 +15749,15 @@ async function openProviderHealthModal() {
   const failing = (health.providers || []).filter(p => !p.ok);
   const list = failing.length ? failing : (health.providers || []);
 
-  // Load the raw models.json so edits preserve env-var references and any
-  // fields the popup doesn't touch; mtime guards against a concurrent edit.
-  let raw = {}, mtime;
+  // The authored models.json the store holds (env-var references and the
+  // fields the popup does not touch are kept); its ETag guards the save.
+  const OSet = window.OmnisSettings || {};
+  const models = OSet.store && OSet.store.default ? OSet.store.default.section("models") : null;
+  let raw = {};
   try {
-    const res = await apiFetch("/api/config/parsed/models");
-    if (res.ok) {
-      const body = await res.json();
-      raw = body.data || {};
-      mtime = body.mtime;
-    }
+    if (models) raw = (await models.load({ force: true })) || {};
   } catch (_) { /* fall through with empty raw */ }
-  raw.providers = raw.providers || {};
+  if (!raw.providers || typeof raw.providers !== "object") raw.providers = {};
 
   const overlay = uiModalShell("Model connection");
   overlay.classList.add("provider-health-modal");
@@ -15860,32 +15857,28 @@ async function openProviderHealthModal() {
   };
 
   ok.addEventListener("click", async () => {
-    // Apply the edits onto the raw providers block.
-    for (const f of fields) {
-      const prov = raw.providers[f.rk] || (raw.providers[f.rk] = {});
-      prov.base_url = f.baseEl.value.trim();
-      const key = f.keyEl.value.trim();
-      if (key) prov.api_key = key; // blank keeps the existing value / env ref
-    }
+    if (!models) { setStatus(tr("app.provider.failed", { error: "settings store not loaded" }), "is-error"); return; }
+    const edits = fields.map((f) => ({ rk: f.rk, base: f.baseEl.value.trim(), key: f.keyEl.value.trim() }));
     ok.disabled = true;
     setStatus(tr("app.provider.saving"));
     try {
-      const putRes = await apiFetch("/api/config/parsed/models", {
-        method: "PUT",
-        body: JSON.stringify({ data: raw, mtime }),
-      });
-      if (!putRes.ok) {
-        const j = await putRes.json().catch(() => ({}));
-        throw new Error(j.error || `HTTP ${putRes.status}`);
+      // Apply the edits onto the providers block of the doc the store holds
+      // at write time. The store reloads the agent after the write.
+      const res = await models.save((doc) => {
+        if (!doc.providers || typeof doc.providers !== "object") doc.providers = {};
+        for (const e of edits) {
+          const prov = doc.providers[e.rk] || (doc.providers[e.rk] = {});
+          prov.base_url = e.base;
+          if (e.key) prov.api_key = e.key; // blank keeps the existing value / env ref
+        }
+      }, { quietError: true });
+      if (!res || !res.ok) {
+        ok.disabled = false;
+        if (res && res.reason === "conflict") setStatus(tr("set.store.conflict"), "is-error");
+        else setStatus(tr("app.provider.failed", { error: (res && res.message) || "" }), "is-error");
+        return;
       }
-      setStatus(tr("app.provider.reloading"));
-      const relRes = await apiFetch("/api/config/reload", { method: "POST" });
-      if (!relRes.ok) {
-        const j = await relRes.json().catch(() => ({}));
-        throw new Error(j.error || `HTTP ${relRes.status}`);
-      }
-      const relBody = await relRes.json().catch(() => ({}));
-      window.dispatchEvent(new CustomEvent("omnis:config-reloaded", { detail: { generation: relBody.generation } }));
+      window.dispatchEvent(new CustomEvent("omnis:config-reloaded", { detail: {} }));
       await checkProviderHealth();
       const stillBad = (providerHealthState?.providers || []).filter(p => !p.ok);
       if (stillBad.length) {

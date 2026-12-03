@@ -392,3 +392,33 @@ test("meta() origins are empty when the GET carries none", async () => {
   await s.load();
   assert.deepEqual(s.meta(), { origins: {} });
 });
+
+test("quietError: a refused write resolves {ok:false} without an error notify", async () => {
+  const h = harness({ puts: [{ status: 400, body: { error: "bad rule" }, headers: {} }] });
+  const s = h.store.section("mcp");
+  await s.load();
+  const r = await s.save((d) => { d.a = 9; }, { quietError: true });
+  assert.deepEqual(r, { ok: false, reason: "error", message: "bad rule" });
+  assert.equal(h.events.filter((e) => e.type === "error").length, 0);
+});
+
+test("quietError: a group is quiet only when every caller asked for it", async () => {
+  const h = harness({ puts: [{ status: 400, body: { error: "bad" }, headers: {} }] });
+  const s = h.store.section("mcp");
+  await s.load();
+  const p1 = s.change((d) => { d.a = 2; }, { quietError: true });
+  const p2 = s.change((d) => { d.c = 3; });
+  await h.timers.tick(600);
+  assert.equal((await p1).reason, "error");
+  assert.equal((await p2).reason, "error");
+  assert.equal(h.events.filter((e) => e.type === "error").length, 1);
+});
+
+test("quietError keeps the conflict notify", async () => {
+  const h = harness({ puts: [{ status: 409, body: { error: "changed elsewhere" }, headers: {} }] });
+  const s = h.store.section("mcp");
+  await s.load();
+  const r = await s.save((d) => { d.a = 9; }, { quietError: true });
+  assert.equal(r.reason, "conflict");
+  assert.equal(h.events.filter((e) => e.type === "conflict").length, 1);
+});

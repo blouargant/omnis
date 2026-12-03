@@ -247,7 +247,7 @@
         if (j >= 0) list.splice(i, 1); // the edit made it a duplicate
         else list[i] = next;
         replaceDoc(d, M.setRules(d, tier, list));
-      }, { confirm });
+      }, { confirm, quietError: true });
     } finally {
       // Route once the block has taken its saved values (no leave prompt).
       setTimeout(() => {
@@ -271,7 +271,7 @@
     }
     const res = await handle().save((d) => {
       replaceDoc(d, M.addRule(d, tier, rule));
-    }, { confirm: confirmFor(T("set.perms.confirm.add", { tier: tierWord(tier), rule: M.ruleText(rule) })) });
+    }, { confirm: confirmFor(T("set.perms.confirm.add", { tier: tierWord(tier), rule: M.ruleText(rule) })), quietError: true });
     if (res && res.ok) setTimeout(() => { if (view === v) go({ section: "permissions", item: "rule:" + tier + ":" + key }); }, 0);
     return inlineError(res);
   }
@@ -512,7 +512,7 @@
           } catch (_) { ok = false; }
           if (!ok) return { ok: false, reason: "cancelled" };
         }
-        const res = await handle().save((doc) => replaceDoc(doc, parsed), { confirm: confirmFor(T("set.perms.confirm.json")) });
+        const res = await handle().save((doc) => replaceDoc(doc, parsed), { confirm: confirmFor(T("set.perms.confirm.json")), quietError: true });
         if (res && res.ok) {
           state.base = JSON.stringify(parsed, null, 2);
           state.stale = false;
