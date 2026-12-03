@@ -51,6 +51,11 @@
   // The matcher as a row shows it: "All" when empty or when the event has none.
   const matcherName = (event, matcher) => (M.matcherMeaning(event) && matcher ? matcher : T("set.hooks.all"));
   const hookTitle = (it) => it.event + " · " + matcherName(it.event, it.matcher);
+  // hookConfirmText: "The {event} hook {matcher} will be <kind>d", or the
+  // variant without a matcher when there is none to name (not "hook All").
+  const hookConfirmText = (kind, event, matcher) => (M.matcherMeaning(event) && matcher
+    ? T("set.hooks.confirm." + kind, { event, matcher })
+    : T("set.hooks.confirm." + kind + "Any", { event }));
   const cmdLine = (c) => (isObj(c) ? str(c.command) : "");
 
   // ---- the page on screen ----
@@ -125,7 +130,7 @@
   async function deleteHook(it) {
     const confirm = isGuard(it)
       ? confirmFor(T("set.hooks.confirm.shippedDelete"), { confirmText: T("common.delete"), danger: true })
-      : confirmFor(T("set.hooks.confirm.delete", { event: it.event, matcher: matcherName(it.event, it.matcher) }), { confirmText: T("common.delete"), danger: true });
+      : confirmFor(hookConfirmText("delete", it.event, it.matcher), { confirmText: T("common.delete"), danger: true });
     // On the hook page the deleted hook's page goes back to the list (no
     // "no longer exists" toast: the Saved toast with its Undo stays).
     const v = view && view.kind === "hook" ? view : null;
@@ -189,7 +194,7 @@
       message = T("set.hooks.confirm.shippedGuard");
       extra = { danger: true };
     } else if (it.shipped) message = T("set.hooks.confirm.shippedEdit");
-    else message = T("set.hooks.confirm.save", { event, matcher: matcherName(event, next.matcher) });
+    else message = hookConfirmText("save", event, next.matcher);
     v.saving = true;
     let res;
     try {
@@ -222,7 +227,7 @@
     }
     const res = await handle().save((d) => {
       replaceDoc(d, M.addHook(d, event, entry));
-    }, { confirm: confirmFor(T("set.hooks.confirm.add", { event, matcher: matcherName(event, entry.matcher) })) });
+    }, { confirm: confirmFor(hookConfirmText("add", event, entry.matcher)) });
     if (res && res.ok) setTimeout(() => { if (view === v) go({ section: "hooks", item: "hook:" + event + ":" + key }); }, 0);
     return inlineError(res);
   }

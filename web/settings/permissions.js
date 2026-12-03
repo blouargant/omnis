@@ -195,11 +195,14 @@
     return res;
   }
 
+  // A deliberate action (save, not change): two quick picks are two writes,
+  // each with its own confirm, never one write after two confirms.
   function changeMode(mode) {
-    return handle().change((d) => {
+    const risky = mode === "bypassPermissions" || mode === "dontAsk";
+    return handle().save((d) => {
       if (!isObj(d.permissions)) d.permissions = {};
       d.permissions.defaultMode = mode;
-    }, { confirm: confirmFor(T("set.perms.confirm.mode", { mode }), { confirmText: T("set.perms.changeMode") }) }).then(afterWrite);
+    }, { confirm: confirmFor(T("set.perms.confirm.mode", { mode }), { confirmText: T("set.perms.changeMode"), danger: risky }) }).then(afterWrite);
   }
 
   // ruleEdit reads an edit block's values into applyRuleEdit's input.
@@ -221,6 +224,18 @@
     if (cur === null) return invalid(T("set.perms.gone"));
     const next = M.applyRuleEdit(cur, edit);
     const newKey = M.canonical(next);
+    // A shipped deny whose match changes (pattern, tools, cwd) no longer
+    // blocks what it blocked: as serious as deleting it.
+    const it = itemOf(tier, key);
+    const curTools = isObj(cur) ? asArr(cur.tools) : [];
+    const nextTools = isObj(next) ? asArr(next.tools) : [];
+    const curCwd = isObj(cur) && typeof cur.cwd === "string" ? cur.cwd : "";
+    const nextCwd = isObj(next) && typeof next.cwd === "string" ? next.cwd : "";
+    const matchChanged = M.ruleText(cur) !== M.ruleText(next)
+      || M.canonical(curTools) !== M.canonical(nextTools) || curCwd !== nextCwd;
+    const confirm = shippedDeny(it) && matchChanged
+      ? confirmFor(T("set.perms.confirm.shippedDenyEdit"), { danger: true })
+      : confirmFor(T("set.perms.confirm.save", { tier: tierWord(tier), rule: M.ruleText(next) }));
     v.saving = true;
     let res;
     try {
@@ -232,7 +247,7 @@
         if (j >= 0) list.splice(i, 1); // the edit made it a duplicate
         else list[i] = next;
         replaceDoc(d, M.setRules(d, tier, list));
-      }, { confirm: confirmFor(T("set.perms.confirm.save", { tier: tierWord(tier), rule: M.ruleText(next) })) });
+      }, { confirm });
     } finally {
       // Route once the block has taken its saved values (no leave prompt).
       setTimeout(() => {
