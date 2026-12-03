@@ -253,21 +253,7 @@ func resolveSkillsDeps(cfgFiles configFiles) skillsDeps {
 
 	// The full ordered list of skill read directories, recomputed per call
 	// (plugin skill dirs are published after this runs).
-	allDirsFn := func() []string {
-		allDirs := paths.SkillsAllSearchDirs()
-		if v := os.Getenv("OMNIS_SKILLS_REGISTRY_DIR"); v != "" {
-			// When the env var overrides the registry dir, only that dir is used.
-			absEnv, _ := filepath.Abs(v)
-			allDirs = []string{absEnv}
-		}
-		var out []string
-		for _, d := range allDirs {
-			if abs, err := filepath.Abs(d); err == nil {
-				out = append(out, abs)
-			}
-		}
-		return out
-	}
+	allDirsFn := skillReadDirs
 	absAllDirs := allDirsFn()
 
 	// Legacy single-dir field: first directory that exists (for callers that
@@ -1104,7 +1090,7 @@ func registerSkillsRoutes(rg *gin.RouterGroup, deps skillsDeps) {
 		// previous request is visible immediately, without restart.
 		p, _ := filepath.Abs(paths.FindConfig("remote_registries.json"))
 		return p
-	}, deps.RemoteRegistriesCfgWrite, deps.RegistryDir, deps.RegistryWriteDir)
+	}, deps.RemoteRegistriesCfgWrite, deps.installedSkillDirs, deps.RegistryWriteDir)
 
 	// POST /agents/:agent/skills — bulk action: body {"action":"all"} or {"action":"none"}.
 	rg.POST("/agents/:agent/skills", func(c *gin.Context) {
@@ -1164,4 +1150,46 @@ func registerSkillsRoutes(rg *gin.RouterGroup, deps skillsDeps) {
 		}
 		c.JSON(http.StatusOK, gin.H{"linked": linked})
 	})
+}
+
+// skillReadDirs is the full ordered list of skill read directories (absolute):
+// the skill search chain, or only OMNIS_SKILLS_REGISTRY_DIR when it is set.
+// Cheap and side-effect free, so routes call it per request.
+func skillReadDirs() []string {
+	allDirs := paths.SkillsAllSearchDirs()
+	if v := os.Getenv("OMNIS_SKILLS_REGISTRY_DIR"); v != "" {
+		// When the env var overrides the registry dir, only that dir is used.
+		allDirs = []string{v}
+	}
+	var out []string
+	for _, d := range allDirs {
+		if abs, err := filepath.Abs(d); err == nil {
+			out = append(out, abs)
+		}
+	}
+	return out
+}
+
+// installedSkillDirs lists, per request, every directory an installed skill
+// may live in: the live skill search chain plus the dirs resolved at start
+// and the install target. Re-resolving matters because the browse route's
+// Installed flag used to read a directory picked once at start, so a skill
+// installed into a registry dir created later read "not installed" until a
+// restart.
+func (d skillsDeps) installedSkillDirs() []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(dirs ...string) {
+		for _, p := range dirs {
+			if p == "" || seen[p] {
+				continue
+			}
+			seen[p] = true
+			out = append(out, p)
+		}
+	}
+	add(skillReadDirs()...)
+	add(d.RegistryWriteDir, d.RegistryDir)
+	add(d.RegistryAllDirs...)
+	return out
 }

@@ -91,6 +91,17 @@ func BrowseAgents(ref RepoRef, token, agentsRegistryDir string) ([]AgentInfo, er
 	var agents []AgentInfo
 	suffix := "/" + AgentManifestFile
 
+	// Registries often ship an agent in both formats: a native directory
+	// with agent.json plus a Claude-format .md beside it (omnis-registry has
+	// agent.json + agent.md in every agent dir). Both describe the same agent,
+	// so a .md inside a native agent directory is never listed on its own.
+	nativeDirs := map[string]bool{}
+	for _, e := range entries {
+		if e.Type == "blob" && strings.HasSuffix(e.Path, suffix) {
+			nativeDirs[strings.TrimSuffix(e.Path, suffix)] = true
+		}
+	}
+
 	for _, e := range entries {
 		if e.Path == "__truncated__" {
 			agents = append(agents, AgentInfo{Name: "__truncated__", DirPath: "__truncated__"})
@@ -155,6 +166,9 @@ func BrowseAgents(ref RepoRef, token, agentsRegistryDir string) ([]AgentInfo, er
 		// --- Claude Code markdown format: <name>.md (not instruction.md) ---
 		if strings.HasSuffix(e.Path, ".md") && !strings.HasSuffix(e.Path, "/instruction.md") &&
 			e.Path != "instruction.md" {
+			if parent := pathDir(e.Path); nativeDirs[parent] {
+				continue
+			}
 			// Only fetch the file if the name (without .md) looks like a valid agent name.
 			base := filepath.Base(e.Path)
 			nameCandidate := strings.TrimSuffix(base, ".md")
@@ -197,10 +211,41 @@ func BrowseAgents(ref RepoRef, token, agentsRegistryDir string) ([]AgentInfo, er
 		}
 	}
 
-	if agents == nil {
-		agents = []AgentInfo{}
+	return dedupeAgents(agents), nil
+}
+
+// pathDir returns the slash-separated parent of a registry path ("" at root).
+func pathDir(p string) string {
+	if i := strings.LastIndex(p, "/"); i >= 0 {
+		return p[:i]
 	}
-	return agents, nil
+	return ""
+}
+
+// dedupeAgents drops entries that describe an agent already listed: the same
+// DirPath twice, or a Claude-format entry whose name a native entry also
+// claims (both would install into the same registry/agents/<name>/, so the
+// native one is kept). Order is otherwise preserved.
+func dedupeAgents(in []AgentInfo) []AgentInfo {
+	native := map[string]bool{}
+	for _, a := range in {
+		if a.Format == "" && a.Name != "__truncated__" {
+			native[a.Name] = true
+		}
+	}
+	seen := map[string]bool{}
+	out := make([]AgentInfo, 0, len(in))
+	for _, a := range in {
+		if a.Format == FormatClaude && native[a.Name] {
+			continue
+		}
+		if seen[a.DirPath] {
+			continue
+		}
+		seen[a.DirPath] = true
+		out = append(out, a)
+	}
+	return out
 }
 
 // FetchAgentJSON returns the agent definition content at dirPath inside the registry.

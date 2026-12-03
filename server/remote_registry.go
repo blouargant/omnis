@@ -113,10 +113,12 @@ func containsStr(list []string, s string) bool {
 // subsequent reads transparently pick it up. writePath is fixed under
 // $OMNIS_HOME/config (the fork-on-first-edit destination).
 // registerRemoteRegistryRoutes mounts the /remotes endpoints on rg.
-// registryReadDir is used by browse to check which skills are already installed
-// (first-existing-wins). registryWriteDir is the install target — always
+// installedDirs is called on every browse to list the skill directories an
+// installed skill may live in, so a directory created after start (the first
+// install into $OMNIS_HOME/registry/skills) is seen without a restart.
+// registryWriteDir is the install target — always
 // $OMNIS_HOME/registry/skills so remote installs never land in a local checkout.
-func registerRemoteRegistryRoutes(rg *gin.RouterGroup, readPath func() string, writePath, registryReadDir, registryWriteDir string) {
+func registerRemoteRegistryRoutes(rg *gin.RouterGroup, readPath func() string, writePath string, installedDirs func() []string, registryWriteDir string) {
 	registerRemoteRegistryCRUD(rg, readPath, writePath, registries.KindSkills)
 
 	// GET /remotes/:id/browse — fetch skill list using the provider's tree API.
@@ -125,7 +127,7 @@ func registerRemoteRegistryRoutes(rg *gin.RouterGroup, readPath func() string, w
 		if !ok {
 			return
 		}
-		skills, err := registries.BrowseSkills(ref, reg.Token, registryReadDir)
+		skills, err := registries.BrowseSkillsIn(ref, reg.Token, installedDirs())
 		if err != nil {
 			c.JSON(http.StatusBadGateway, skillsErr("REMOTE_ERROR", err.Error()))
 			return
