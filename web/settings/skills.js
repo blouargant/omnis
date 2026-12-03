@@ -116,6 +116,8 @@
   }
 
   // ---- skill actions ----
+  // deleteSkill deletes (or reverts) a skill after asking; resolves true when
+  // it was removed.
   async function deleteSkill(it, revert) {
     const ok = await uiConfirm({
       title: T(revert ? "set.skills.revertTitle" : "set.skills.deleteTitle"),
@@ -124,7 +126,7 @@
       cancelText: T("common.cancel"),
       danger: true,
     });
-    if (!ok) return;
+    if (!ok) return false;
     const send = (force) => apiFetch("/api/skills/registry/" + enc(it.name) + (force ? "?force=1" : ""), { method: "DELETE" });
     try {
       let r = await send(false);
@@ -139,15 +141,18 @@
           cancelText: T("common.cancel"),
           danger: true,
         });
-        if (!again) return;
+        if (!again) return false;
         r = await send(true);
       }
       if (!r.ok) throw new Error((await readError(r)).message);
       OS.ui.toast(T(revert ? "set.skills.reverted" : "set.skills.deleted", { name: it.name }));
     } catch (e) {
       OS.ui.toast(T("set.skills.actionFailed", { error: (e && e.message) || String(e) }));
+      await reloadList();
+      return false;
     }
     await reloadList();
+    return true;
   }
 
   async function newSkill() {
@@ -298,13 +303,21 @@
     return out;
   }
 
+  // skillRemoveItems is the Delete / Revert entry of a skill's ⋯ menu (row or
+  // page); after(revert) runs once the skill was removed.
+  function skillRemoveItems(it, detail, after) {
+    const acts = M.skillActions(it, detail);
+    const run = (revert) => async () => {
+      if (await deleteSkill(it, revert) && after) after(revert);
+    };
+    if (acts.canDelete) return [{ label: T("set.skills.delete"), danger: true, onClick: run(false) }];
+    if (acts.canRevert) return [{ label: T("set.skills.revert"), danger: true, onClick: run(true) }];
+    return [{ label: T("set.skills.delete"), disabled: true, tip: T("set.skills.deleteShippedTip") }];
+  }
+
   function renderSkillRow(it) {
     const open = () => go({ section: "skills", item: it.id });
-    const acts = M.skillActions(it);
-    const menu = [{ label: T("set.skills.open"), onClick: open }];
-    if (acts.canDelete) menu.push({ label: T("set.skills.delete"), danger: true, onClick: () => deleteSkill(it, false) });
-    else if (acts.canRevert) menu.push({ label: T("set.skills.revert"), danger: true, onClick: () => deleteSkill(it, true) });
-    else menu.push({ label: T("set.skills.delete"), disabled: true, tip: T("set.skills.deleteShippedTip") });
+    const menu = [{ label: T("set.skills.open"), onClick: open }].concat(skillRemoveItems(it));
     const used = it.usedBy.length
       ? T("set.skills.usedBy", { names: it.usedBy.join(", ") })
       : T("set.skills.unused");
@@ -403,7 +416,9 @@
     const seq = ++renderSeq;
     const cur = { host, loading: true };
     current = cur;
-    if (route && route.tab) setTab(route.tab);
+    // The tab hint (old "user-commands" id, a search entry) applies once: a later
+    // re-render of the same route (the assistant) keeps the tab picked since.
+    if (route && route.tab) { setTab(route.tab); delete route.tab; }
     filterText = ""; // a new visit starts unfiltered
     subscribe();
     host.innerHTML = "";
@@ -417,15 +432,247 @@
   // ---- item pages (skill: Task 4, command:/builtin: Task 5) ----
   const crumbs = (extra) => [{ label: T("settings.nav.skills"), onClick: () => go({ section: "skills" }) }].concat(extra);
 
+  // ---- skill page ----
+  // The detail is read on each visit; the only write is the SKILL.md Save (and
+  // the ⋯ Delete / Revert).
+  const LOWER_LAYERS = ["system", "plugin", "agentskills"];
+  let skillPage = null; // {host, name, detail, error}
+
+  // stripFrontmatter drops the YAML block for the preview.
+  function stripFrontmatter(content) {
+    const s = String(content || "").trimStart();
+    if (!s.startsWith("---")) return String(content || "");
+    const rest = s.slice(3);
+    const idx = rest.indexOf("\n---");
+    if (idx < 0) return String(content || "");
+    return rest.slice(idx + 4).replace(/^[^\n]*\n?/, "").trimStart();
+  }
+
+  async function fetchDetail(p) {
+    try {
+      const r = await apiFetch("/api/skills/registry/" + enc(p.name));
+      if (r.status === 404) { p.detail = null; p.error = T("set.skills.notFound", { name: p.name }); return; }
+      if (!r.ok) throw new Error((await readError(r)).message);
+      p.detail = await r.json();
+      p.error = null;
+    } catch (e) {
+      p.detail = null;
+      p.error = T("set.skills.detailFailed", { error: (e && e.message) || String(e) });
+    }
+  }
+
+  async function renderSkillPage(host, name, seq) {
+    const p = { host, name, detail: null, error: null };
+    skillPage = p;
+    host.innerHTML = "";
+    host.appendChild(el("div", "sx-meta", T("set.overview.loading")));
+    await Promise.all([fetchDetail(p), fetchAgents()]);
+    if (seq !== renderSeq || skillPage !== p || !host.isConnected) return;
+    paintSkill(p);
+  }
+
+  // reloadSkill re-reads the detail (and the list) and repaints the page.
+  async function reloadSkill(p) {
+    await Promise.all([fetchDetail(p), fetchSkills()]);
+    if (skillPage === p && p.host.isConnected) paintSkill(p);
+  }
+
+  function infoLine(label, valueNode) {
+    const row = el("div", "sx-skill-info");
+    row.appendChild(el("span", "sx-skill-info-label", label));
+    row.appendChild(typeof valueNode === "string" ? el("span", "sx-skill-info-value", valueNode) : valueNode);
+    return row;
+  }
+
+  function aboutBlock(p) {
+    const d = p.detail;
+    const box = el("div", "sx-skill-about");
+    box.appendChild(el("p", d.description ? "sx-skill-desc" : "settings-hint sx-conn-line",
+      d.description || T("set.skills.noDescription")));
+    if (d.author) box.appendChild(infoLine(T("set.skills.field.author"), d.author));
+    const tags = asArr(d.tags);
+    if (tags.length) {
+      const chips = el("div", "sx-chips");
+      for (const t of tags) chips.appendChild(el("span", "sx-chip sx-skill-tag", t));
+      box.appendChild(infoLine(T("set.skills.field.tags"), chips));
+    }
+    const meta = d.metadata && typeof d.metadata === "object" ? d.metadata : {};
+    for (const k of Object.keys(meta).sort()) {
+      if (k === "author" || k === "tags") continue;
+      const v = meta[k];
+      box.appendChild(infoLine(k, typeof v === "string" ? v : JSON.stringify(v)));
+    }
+
+    const users = M.skillUsers(p.name, src.agents);
+    const named = new Set(src.agents
+      .filter((a) => a && asArr(a.skills).some((s) => String(s).toLowerCase() === p.name.toLowerCase()))
+      .map((a) => a.name));
+    const used = el("div", "sx-models-used");
+    if (!users.length) used.appendChild(el("p", "settings-hint sx-conn-line", T("set.skills.inactiveHint")));
+    for (const u of users) {
+      const all = !named.has(u);
+      const b = el("button", "sx-chip sx-models-link", all ? T("set.skills.allSkillsChip", { name: u }) : u);
+      b.type = "button";
+      if (all) b.setAttribute("data-tip", T("set.skills.allSkillsTip"));
+      b.addEventListener("click", () => go({ section: "agents", item: "agent:" + u }));
+      used.appendChild(b);
+    }
+    box.appendChild(infoLine(T("set.skills.usedByTitle"), used));
+    return box;
+  }
+
+  function requiresBlock(reqs) {
+    const box = el("div", "sx-skill-reqs");
+    for (const r of reqs) {
+      const row = el("div", "sx-skill-req");
+      const head = el("div", "sx-skill-req-head");
+      head.appendChild(el("code", "sx-skill-mono", r.command || ""));
+      if (r.label) head.appendChild(el("span", "sx-meta", r.label));
+      head.appendChild(badge(r.present));
+      row.appendChild(head);
+      if (r.install) {
+        const inst = el("div", "sx-skill-req-install");
+        inst.appendChild(el("span", "sx-meta", T("set.skills.req.install")));
+        inst.appendChild(el("code", "sx-skill-mono", r.install));
+        row.appendChild(inst);
+      }
+      box.appendChild(row);
+    }
+    return box;
+  }
+  function badge(present) {
+    return el("span", "sx-badge sx-badge--" + (present ? "neutral" : "warn"),
+      T(present ? "set.skills.req.present" : "set.skills.req.missing"));
+  }
+
+  function filesBlock(files) {
+    if (!files.length) return el("p", "settings-hint sx-conn-line", T("set.skills.noFiles"));
+    const ul = el("ul", "sx-skill-files");
+    for (const f of files) ul.appendChild(el("li", "sx-skill-mono", f));
+    return ul;
+  }
+
+  async function saveSkill(p, content) {
+    const lower = LOWER_LAYERS.includes(p.detail.layer);
+    let r;
+    try {
+      r = await apiFetch("/api/skills/registry/" + enc(p.name), {
+        method: "PUT",
+        body: JSON.stringify({ content, mtime: p.detail.mtime }),
+      });
+    } catch (e) {
+      OS.ui.toast(T("set.skills.saveFailed", { error: (e && e.message) || String(e) }));
+      return { ok: false };
+    }
+    if (r.status === 409) {
+      OS.ui.toast(T("set.skills.changedElsewhere"), {
+        actionLabel: T("set.skills.reload"),
+        onAction: () => {
+          const blk = p.host.querySelector(".sx-skill-md .sx-edit-block");
+          if (blk && blk.sxReset) blk.sxReset();
+          reloadSkill(p);
+        },
+        timeoutMs: 15000,
+      });
+      return { ok: false, reason: "invalid", message: T("set.skills.changedElsewhere") };
+    }
+    if (!r.ok) {
+      OS.ui.toast(T("set.skills.saveFailed", { error: (await readError(r)).message }));
+      return { ok: false };
+    }
+    const j = await r.json().catch(() => ({}));
+    if (j && j.mtime) p.detail.mtime = j.mtime;
+    OS.ui.toast(T(lower ? "set.skills.savedCopied" : "set.skills.saved", { name: p.name }));
+    // Repaint from the server once the block holds no newer text; else keep the
+    // text and only take the new mtime (and layer) for the next Save.
+    setTimeout(async () => {
+      if (skillPage !== p) return;
+      const blk = p.host.querySelector(".sx-skill-md .sx-edit-block");
+      if (blk && !OS.ui.pageDirty()) { reloadSkill(p); return; }
+      const old = p.detail;
+      await Promise.all([fetchDetail(p), fetchSkills()]);
+      if (!p.detail) p.detail = old;
+    }, 0);
+    return { ok: true };
+  }
+
+  function skillMdBlock(p) {
+    const d = p.detail;
+    const box = el("div", "sx-skill-md");
+    const bar = el("div", "sx-skill-md-bar");
+    const toggle = el("button", "sx-action", T("set.skills.preview"));
+    toggle.type = "button";
+    bar.appendChild(toggle);
+    box.appendChild(bar);
+    if (LOWER_LAYERS.includes(d.layer)) box.appendChild(el("p", "settings-hint sx-conn-line", T("set.skills.forkHint")));
+    const blk = OS.ui.editBlock({
+      fields: [{ key: "content", kind: "textarea", label: "", rows: 22, inputClass: "sx-skill-md-input", value: d.content || "" }],
+      onSave: (v) => saveSkill(p, v.content),
+    });
+    const ta = blk.querySelector("textarea");
+    if (ta) { ta.spellcheck = false; ta.setAttribute("autocapitalize", "off"); }
+    const preview = el("div", "sx-skill-preview markdown-body");
+    preview.hidden = true;
+    toggle.addEventListener("click", () => {
+      const on = preview.hidden;
+      preview.hidden = !on;
+      if (ta) ta.closest(".sx-field").hidden = on;
+      toggle.textContent = T(on ? "set.skills.edit" : "set.skills.preview");
+      if (on) {
+        const body = stripFrontmatter(ta ? ta.value : d.content);
+        if (typeof renderMarkdown === "function") renderMarkdown(preview, body);
+        else preview.textContent = body;
+      }
+    });
+    blk.insertBefore(preview, blk.firstChild);
+    box.appendChild(blk);
+    return box;
+  }
+
+  function paintSkill(p) {
+    const host = p.host;
+    if (!p.detail) {
+      OS.ui.detailPage(host, {
+        crumbs: crumbs([{ label: p.name }]),
+        title: p.name,
+        description: p.error || "",
+      });
+      const desc = host.querySelector(".sx-detail-desc");
+      if (desc) desc.classList.add("is-error");
+      return;
+    }
+    const d = p.detail;
+    const item = { name: p.name, layer: d.layer, deletable: d.deletable, shadows: d.shadows };
+    const reqs = asArr(d.requires);
+    const missing = reqs.filter((r) => r && r.present === false).map((r) => r.command);
+    const badges = skillBadges({ layer: d.layer, missing });
+    const after = (revert) => {
+      if (revert) reloadSkill(p);
+      else go({ section: "skills" });
+    };
+    const blocks = [{ title: T("set.skills.about"), el: aboutBlock(p) }];
+    if (reqs.length) blocks.push({ title: T("set.skills.requirements"), el: requiresBlock(reqs) });
+    blocks.push({ title: T("set.skills.files"), el: filesBlock(asArr(d.resources)) });
+    blocks.push({ title: "SKILL.md", el: skillMdBlock(p) });
+    OS.ui.detailPage(host, {
+      crumbs: crumbs([{ label: p.name }]),
+      title: p.name,
+      badges,
+      menu: skillRemoveItems(item, d, after),
+      blocks,
+    });
+  }
+
   function renderItem(host, route) {
     current = null;
     ++renderSeq;
-    if (route.tab) setTab(route.tab); // going back lands on the item's tab
+    if (route.tab) { setTab(route.tab); delete route.tab; } // going back lands on the item's tab
     const item = String(route.item || "");
     const i = item.indexOf(":");
     const kind = i < 0 ? "" : item.slice(0, i);
     const name = i < 0 ? "" : item.slice(i + 1);
     if (!["skill", "command", "builtin"].includes(kind)) return go({ section: "skills" });
+    if (kind === "skill") return renderSkillPage(host, name, renderSeq);
     OS.ui.detailPage(host, {
       crumbs: crumbs([{ label: name || T("set.skills.newCommand") }]),
       title: kind === "skill" ? name : "/" + (name || "…"),

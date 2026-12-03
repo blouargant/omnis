@@ -331,3 +331,26 @@ textarea.sx-input.sx-instr-input { font-family: var(--font-mono, ui-monospace, m
 /* Skills & commands page (web/settings/skills.js): the Skills tab is a drop
    zone for skill archives. */
 .sx-list.drop-active { outline: 2px dashed var(--accent); outline-offset: 4px; border-radius: var(--radius-md); }
+
+/* Skill page: about lines, requirements, files, SKILL.md editor + preview. */
+.sx-skill-about { display: flex; flex-direction: column; gap: 8px; }
+.sx-skill-desc { margin: 0; font-size: 14px; line-height: 1.5; color: var(--text); overflow-wrap: anywhere; }
+.sx-skill-info { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 13px; }
+.sx-skill-info-label { flex: 0 0 auto; min-width: 80px; color: var(--text-muted); }
+.sx-skill-info-value { flex: 1 1 200px; min-width: 0; color: var(--text); overflow-wrap: anywhere; }
+.sx-skill-info > .sx-chips, .sx-skill-info > .sx-models-used { flex: 1 1 200px; min-width: 0; }
+.sx-skill-tag { cursor: default; }
+.sx-skill-mono { font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; overflow-wrap: anywhere; }
+.sx-skill-reqs { display: flex; flex-direction: column; gap: 8px; }
+.sx-skill-req { padding: 6px 0; border-bottom: 1px solid var(--border); }
+.sx-skill-req-head, .sx-skill-req-install { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; }
+.sx-skill-req-install { margin-top: 4px; }
+.sx-skill-files { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 2px; color: var(--text); }
+.sx-skill-md-bar { display: flex; justify-content: flex-end; margin-bottom: 6px; }
+textarea.sx-input.sx-skill-md-input {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px; line-height: 1.5; min-height: 260px; tab-size: 2;
+}
+.sx-skill-preview { padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); color: var(--text); overflow-wrap: anywhere; max-height: 60vh; overflow-y: auto; }
+.sx-skill-preview[hidden] { display: none; }
+.sx-skill-md .sx-field-label:empty { display: none; }
