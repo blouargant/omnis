@@ -207,7 +207,7 @@ ones were not loaded.
   `mcp_deferred_budget` (in `agents.json`, default 10000 tokens), the largest
   servers are deferred until the rest fits. `0` turns automatic deferral off.
   The `OMNIS_MCP_DEFERRED_BUDGET` environment variable overrides the setting.
-- **Per server.** In **Settings → MCP**, each server has a **Load tools**
+- **Per server.** In **Settings → Connectors**, each server has a **Load tools**
   choice: **Auto** (the budget decides), **Always on demand** (`"deferred": true`
   in `mcp_config.json`; the server is not started until a `tool_search` names
   it) or **Always declared** (`"deferred": false`).
@@ -261,7 +261,7 @@ first" when the server's headers ask for a value you have not given yet).
 Right after startup a server may show "The server is not loaded yet": it is
 synced as soon as the agents are built.
 
-**Settings → MCP → a server.** For an HTTP server, the **Skills** block shows
+**Settings → Connectors → a server.** For an HTTP server, the **Skills** block shows
 how many skills the server has, when they were last synced, the last error, and
 the skill names, with a **Sync** button. The **Skills** select is **Auto** (sync
 them) or **Off** (never ask this server for skills; saved as `"skills": false`).
@@ -352,7 +352,7 @@ reach the web addresses it declared. Its tool calls and page reads are
 recorded in the event log. An error from the server reaches the app as
 "MCP server error" (the details stay in the server log).
 
-**Two modes.** Settings → MCP shows which one the server runs.
+**Two modes.** Settings → Connectors shows which one the server runs.
 
 - **Sandboxed** (default, nothing to set up). The page runs in a sealed frame
   with no web origin. It works everywhere, but the app cannot use browser
@@ -383,7 +383,7 @@ apps_origin: https://omnis-apps.example.net
 apps_addr: 127.0.0.1:8091
 ```
 
-**Per server.** In Settings → MCP → a server, **Apps** is **Auto** (show its
+**Per server.** In Settings → Connectors → a server, **Apps** is **Auto** (show its
 apps) or **Off** (saved as `"apps": false`): the tools give their text result
 only and the server's app-only tools cannot be called. Tools a server marks
 for apps only are never offered to agents, even with apps off.

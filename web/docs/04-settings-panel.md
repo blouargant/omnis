@@ -52,16 +52,24 @@ a client-only view:
 | **Agents & squads** | `agents.json` + `registry/agents/` | Roles, model profiles, tool wiring, global env. Per-agent details live in `registry/agents/<name>/`. |
 | **Permissions**| `permissions.json`     | What the agent may run without asking. |
 | **Hooks**      | `hooks.json`           | Shell commands fired at lifecycle moments (before/after a tool, on prompt/session/compaction). |
-| **MCP**        | `mcp_config.json`      | External tool servers (Model Context Protocol). |
-| **A2A**        | `a2a_config.json`      | Remote A2A agent endpoints; each entry becomes an `a2a_<name>` tool on the leader. |
+| **Connectors** | `mcp_config.json`, `a2a_config.json` | External tool servers (MCP) and remote A2A agents, in one list. |
 | **Commands**   | (client only)                 | Custom slash command templates that expand to a prompt. |
 | **Documentation** | (client only)              | This page. |
 
-A JSON section shows a **Form / Raw JSON** toggle above its content; Raw JSON
-switches it to a text editor. The toggle preserves unsaved edits across visits
-within the same session.
+Sections that have not been redesigned yet show a **Form / Raw JSON** toggle
+above their content; Raw JSON switches it to a text editor.
 
 ## Save flow
+
+In the redesigned sections (**Connectors**, Preferences) there is no global Save
+button. Choices (selects, toggles) are saved **immediately**; text fields have
+their own **Save** / **Cancel** buttons. After each save the agent reloads on its
+own and a toast appears with an **Undo** button that restores the previous
+value. If you try to leave a page with unsaved text, you are asked first. If the
+file was changed elsewhere (another tab, a hand edit), the page shows **Changed
+elsewhere · Reload** instead of overwriting it.
+
+The other sections:
 
 JSON sections show **Discard** and **Save** at the top right. Saving runs a
 server-side validation pass; on success a non-intrusive banner offers to
@@ -163,39 +171,37 @@ hard safety floor, and they receive the event as JSON on stdin — a `PreToolUse
 hook can block a tool by exiting `2`. See the **[Lifecycle Hooks](22-hooks.md)**
 concept page for the input/output protocol and examples.
 
-## Editing MCP
+## Connectors
 
-The MCP section lists every external server defined in `mcp_config.json` along
-with its command, args, env vars, and resolved tool list (fetched live).
+**Settings → Connectors** lists every external server (MCP) and remote agent
+(A2A) in one place. Tabs **All / MCP / A2A** filter it; rows are grouped as
+**Needs attention** (signed out, unreachable), **Active** and **Inactive**, and
+each row says which agents use it ("Used by …"). **Browse registries** opens the
+Registries section to install more.
 
-- **Inputs** — declare named secrets the server needs (e.g. an API key). At
-  call time the agent emits the `ASK_USER` sentinel; the Web UI prompts you,
-  caches the answer for the rest of the session, and coalesces concurrent
-  requests for the same input.
-- **Import / Export** — paste a snippet from another tool's MCP catalogue;
-  duplicates are detected and you choose merge / replace / skip per server.
+The section menu offers **Add MCP server**, **Add A2A peer**, **Import MCP JSON**
+(paste a snippet from another tool; Undo is kept), **Inputs** and **Edit as JSON**.
 
-The MCP subprocess pool deduplicates by `(command, args, env)` hash: two
-agent generations that mount the same server share a single child process.
+Opening a row shows its page:
 
-## Editing A2A
+- **General** — enable/disable, when its tools load (always / on demand), apps,
+  skills sync: choices saved at once.
+- **Connection** — command, args, env (or URL and headers) with **Save** /
+  **Cancel**. You can rename a connector; the page warns when agents still use
+  the old name.
+- **Authentication** — for OAuth servers, **Connect** / **Sign out** for your own
+  account.
+- **Skills** — the skills the server publishes, with **Sync**.
+- **A2A peers** — URL, description, default squad, session name, "create session
+  if missing", and headers (values support `${input:id}`).
 
-The A2A section manages outbound connections to remote Agent-to-Agent peers.
-It has two sub-tabs:
+**Inputs** (MCP and A2A each have a page) declare named secrets: the agent asks
+you the first time they are needed and the answer is cached for the session.
+Reference them as `${input:id}`. **Edit as JSON** (whole file, or one connector)
+opens the raw text for anything the form does not cover.
 
-- **Agents** — list of remote endpoints. Each peer card has four sections:
-  - **General Settings** — peer name (becomes an `a2a_<name>` tool on the leader).
-  - **Connection** — URL and optional description.
-  - **Routing** — default squad, session name, and "create session if missing"
-    checkbox sent with every call (the agent can override per-invocation).
-  - **Headers** — arbitrary HTTP headers; values support `${input:id}` to
-    keep credentials out of the saved config.
-- **Remotes** — browse and install A2A agent definitions from remote
-  repositories (same infrastructure as skill/agent remotes).
-
-**Inputs** in the Agents sub-tab declare named secrets that the Web UI
-prompts for at first use and caches for the session. Reference them from
-header values as `${input:id}`.
+The MCP subprocess pool deduplicates by `(command, args, env)` hash: two agent
+generations that mount the same server share a single child process.
 
 After adding a peer here, open the **Agents** section and enable the peer
 under the target agent's **A2A Agents** block so the leader can delegate to it.

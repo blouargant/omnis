@@ -9043,9 +9043,10 @@ heavy parser produces the authoritative final HTML at block flush / finalize.
 Settings open in a **modal dialog** over the chat, like Claude Desktop's — the chat
 panes stay mounted behind it. The dialog is being **rewritten section by section**
 (design: [docs/superpowers/specs/2026-12-02-settings-redesign-design.md](docs/superpowers/specs/2026-12-02-settings-redesign-design.md));
-this is the state after the **foundation plan**: a new shell, an Overview and a
-Preferences section are rewritten, every other section is still the old editor,
-bridged. The full redesign continues in later plans.
+this is the state after the **Connectors plan**: a new shell, an Overview, a
+Preferences section and **Connectors** (MCP servers + A2A peers) are rewritten,
+every other section is still the old editor, bridged. The full redesign continues
+in later plans.
 
 **Modules** (all `defer` scripts in [web/index.html](web/index.html), under
 [web/settings/](web/settings/), styles in [web/css/settings/](web/css/settings/)
@@ -9060,6 +9061,9 @@ bridged. The full redesign continues in later plans.
 | [overview.js](web/settings/overview.js) | The Overview page; `collectAttention` and `tiles` are pure and node-tested. |
 | [prefs.js](web/settings/prefs.js) | Preference core moved out of the old settings.js: theme catalogue + `applyTheme`, `saveNotifications`, `savePromptSuggestions`, `syncThemeFromServer`, the `prefsReady` promise (server `preferences.json` ⇄ localStorage cache). `editCount` counts the user's own changes: a server sync that started before one skips its reconcile, so it never reverts a click. |
 | [preferences.js](web/settings/preferences.js) | The **Preferences** section (theme, language, prompt suggestions, desktop notifications); contributes its own search entries. |
+| [store.js](web/settings/store.js) | The per-section **store** (load, change/save, Undo, ETag) — see "Saving (store)". |
+| [connectors-model.js](web/settings/connectors-model.js) | Pure, node-tested model of the Connectors page: merges MCP servers + A2A peers into list rows (tabs, groups, "Used by …"), ignores malformed entries. |
+| [connectors.js](web/settings/connectors.js) | The **Connectors** section: list, detail pages, inputs pages, JSON pages. |
 | [assistant.js](web/settings/assistant.js) | The Helper chat (see "Settings Assistant"). |
 | [web/settings.js](web/settings.js) | The **legacy editors**, now an IIFE that only exposes **`window.SettingsLegacy`** `{mount(host, id), hasUnsaved(id?), invalidate(id), onDialogToggle(open), restart, refreshSchedules, refreshMcpAuth, refreshEventSubs}` — it no longer owns the dialog or `window.Settings`. |
 
@@ -9079,10 +9083,10 @@ bridged. The full redesign continues in later plans.
   the page body; **any other section is bridged**: the shell calls
   `SettingsLegacy.mount(host, legacyId)`, which mounts the old editor panel
   (its own Save/Discard, banner and Form/Raw toggle) inside the page. Merged
-  sections show a **segmented switch** in the page head — **Connectors: MCP | A2A**
-  and **Skills & commands: Skills | Commands** — remembering the last pick per
+  sections show a **segmented switch** in the page head — **Skills & commands:
+  Skills | Commands** (Connectors no longer has one: it is rewritten) — remembering the last pick per
   section. A **seq guard** drops a stale async render when the user navigates
-  again mid-render. Registered (rewritten) sections today: Overview, Preferences.
+  again mid-render. Registered (rewritten) sections today: Overview, Preferences, Connectors.
   A route is `{section, item?, legacy?}`; `item` (a detail page) is kept only on
   a registered section (`isDetailRoute`) — a bridged one drops it, so a row of
   the Overview that names a server lands on the editor and one Escape closes
@@ -9133,7 +9137,41 @@ bridged. The full redesign continues in later plans.
   calls `SettingsLegacy.restart`.
 - The **Settings assistant** FAB + drawer are attached to `.settings-page-frame`
   and show on every section (see "Settings Assistant").
-- **Not done yet (later plans)**: Connectors, Agents & squads, Skills & commands,
+- **Connectors** ([connectors.js](web/settings/connectors.js)): one list of MCP
+  servers and A2A peers (tabs All / MCP / A2A; groups Needs attention / Active /
+  Inactive; "Used by …" from the agents' `mcp_servers`/`a2a_agents`), fed by
+  `GET /api/mcp/status` ([server/mcp_status.go](server/mcp_status.go): every server
+  of the merged `mcp_config.json` with the pool's state and the caller's OAuth
+  state; **never connects**). Routes: `mcp:<name>`, `a2a:<name>`, `inputs:mcp|a2a`,
+  `json:mcp|a2a`, `json:<kind>:<name>`. Detail pages: General (selects), Connection
+  (an edit block, incl. rename with a "still used by" note), Authentication/OAuth
+  (Connect / Sign out), Skills (Sync), A2A fields. Section menu: Add MCP server /
+  Add A2A peer / Import MCP JSON (Undo kept) / inputs / Edit as JSON; "Browse
+  registries" opens the Registries section. The legacy MCP/A2A renderers in
+  `web/settings.js` are unreachable and go with the file in plan 9.
+- **Saving (store)** ([store.js](web/settings/store.js)): one store per config
+  section. `load` is cached; **selects/toggles call `change()`** (grouped in 600 ms
+  bursts), **deliberate actions call `save()`** (immediate); one write in flight;
+  every PUT sends `If-Match`; after each write the store reloads the agent (a
+  failed reload toasts "saved but not applied") and calls
+  `SettingsLegacy.invalidate(name)`. **Undo** re-sends the previous document with
+  the write's ETag — never `/api/settings/rollback`. A 409 shows "Changed
+  elsewhere · Reload". Option `{message}` sets the toast; a null document is
+  edited from `{}`. Text fields use `editBlock` (Save/Cancel) from
+  [ui.js](web/settings/ui.js), which also has `selectField`, `toggleField`,
+  `cleanList`/`cleanMap` and the **leave guard** (`confirmLeave`: one pending
+  confirm, Discard resets the blocks); the shell's `go()` asks before leaving
+  dirty text and ignores superseded navigations, `requestClose()` serves ✕/Escape
+  (`close()` stays synchronous).
+- **ETag / `If-Match`** ([server/config_etag.go](server/config_etag.go),
+  [server/config.go](server/config.go)): `GET /api/config/parsed/:name` returns an
+  `ETag` header and body `etag` (sha256 of the returned `data`); `PUT` honours
+  `If-Match` (mismatch → 409 `{error:"changed elsewhere", etag}`, nothing written;
+  no header ⇒ old behaviour) and returns the new etag. **GOTCHA:** for section
+  `agent` the hash covers the *resolved* runtime view (model, source, plugin…), so
+  it can change without a file edit — the Agents section must not use it until
+  plan 3 hashes the authored view.
+- **Not done yet (later plans)**: Agents & squads, Skills & commands,
   Automations, Models, Permissions, Hooks and Registries are still the old editors
   behind the bridge; each gets rewritten (and contributes search entries) in turn.
 
