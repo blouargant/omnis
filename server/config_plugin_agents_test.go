@@ -194,3 +194,44 @@ func TestModelsRoundTripKeepsClaudeModelMap(t *testing.T) {
 		t.Fatalf("claude_model_map lost on save: %v", m)
 	}
 }
+
+// A claude_model_map alias a lower layer declares stays cleared after a save
+// that drops it, and a save that keeps it writes nothing about the map.
+func TestModelsSaveClearsLowerLayerClaudeAlias(t *testing.T) {
+	_, home := pluginServerEnv(t, "", "")
+	r := newTestEngine(t, editorFiles())
+	userModels := filepath.Join(home, "models.json")
+	get := func() map[string]any {
+		w := do(t, r, http.MethodGet, "/api/config/parsed/models", nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("get: %d %s", w.Code, w.Body.String())
+		}
+		return parsedAgentData(t, w.Body.String())
+	}
+
+	// Unchanged save: nothing about claude_model_map lands in the user layer.
+	data := get()
+	if w := do(t, r, http.MethodPut, "/api/config/parsed/models", map[string]any{"data": data}); w.Code != http.StatusOK {
+		t.Fatalf("put: %d %s", w.Code, w.Body.String())
+	}
+	if raw, err := os.ReadFile(userModels); err == nil && strings.Contains(string(raw), "claude_model_map") {
+		t.Fatalf("no-op save wrote claude_model_map: %s", raw)
+	}
+
+	// Clear the alias.
+	data = get()
+	data["claude_model_map"] = map[string]any{}
+	if w := do(t, r, http.MethodPut, "/api/config/parsed/models", map[string]any{"data": data}); w.Code != http.StatusOK {
+		t.Fatalf("put: %d %s", w.Code, w.Body.String())
+	}
+	if m, _ := get()["claude_model_map"].(map[string]any); len(m) != 0 {
+		t.Fatalf("cleared alias came back: %v", m)
+	}
+	raw, _ := os.ReadFile(userModels)
+	if !strings.Contains(string(raw), "claude_model_map_removed") {
+		t.Fatalf("expected a tombstone in the user layer: %s", raw)
+	}
+	if _, err := agent.ResolveRuntimeSettings(agent.Options{ConfigPathStrict: true}); err != nil {
+		t.Fatalf("resolution failed after the clear: %v", err)
+	}
+}

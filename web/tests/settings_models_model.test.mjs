@@ -26,6 +26,17 @@ test("applyModelEdit sends typed empties when there was a value", () => {
   assert.deepEqual(M.applyModelEdit({ max_output_tokens: 4096 }, { max_output_tokens: undefined }), { max_output_tokens: 0 });
   assert.deepEqual(M.applyModelEdit({ note: "x" }, { note: "" }), { note: "" });
 });
+test("picking a provider clears the model's inline connection", () => {
+  const before = { provider: "openai", base_url: "https://x", api_key: "k", model: "m" };
+  assert.deepEqual(
+    M.applyModelEdit(before, { provider_ref: "gw", provider: "", base_url: "", api_key: "" }),
+    { provider: "", base_url: "", api_key: "", model: "m", provider_ref: "gw" },
+  );
+  assert.deepEqual(
+    M.applyModelEdit({ base_url: "https://x" }, { provider_ref: "gw", provider: "", base_url: "", api_key: "" }),
+    { base_url: "", provider_ref: "gw" },
+  );
+});
 test("vision is always explicit", () => {
   assert.deepEqual(M.applyModelEdit({ vision: true }, { vision: false }), { vision: false });
   assert.deepEqual(M.applyModelEdit({}, { vision: false }), { vision: false });

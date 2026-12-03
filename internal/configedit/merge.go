@@ -75,6 +75,9 @@ var sectionSpecs = map[string][]collectionSpec{
 	"models.json": {
 		{path: []string{"providers"}, kind: mapColl},
 		{path: []string{"models"}, kind: mapColl},
+		// Merged by alias with a claude_model_map_removed tombstone, so a
+		// save that drops an alias a lower layer declares really drops it.
+		{path: []string{"claude_model_map"}, kind: mapColl},
 	},
 	"mcp_config.json": {
 		{path: []string{"servers"}, kind: mapColl},

@@ -1629,5 +1629,7 @@
   "set.models.err.integer": "{key}: enter a whole number above 0.",
   "set.models.credJsonTitle": "Change credentials?",
   "set.models.credJsonMsg": "This changes an API key or base URL of a provider or a model.",
+  "set.models.dropInlineTitle": "Use the provider's connection?",
+  "set.models.dropInlineMsg": "This model sets its own {keys}, which override the provider's. Picking \"{provider}\" removes them, so the model uses the provider's connection.",
   "set.models.modelJsonHint": "This model's entry as the merged layers show it. Saving writes only what you change to your layer."
 }

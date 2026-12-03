@@ -1629,5 +1629,7 @@
   "set.models.err.integer": "{key}: introduce un número entero mayor que 0.",
   "set.models.credJsonTitle": "¿Cambiar credenciales?",
   "set.models.credJsonMsg": "Esto cambia una clave de API o una URL base de un proveedor o de un modelo.",
+  "set.models.dropInlineTitle": "¿Usar la conexión del proveedor?",
+  "set.models.dropInlineMsg": "Este modelo define sus propios {keys}, que sustituyen a los del proveedor. Elegir «{provider}» los elimina, así que el modelo usará la conexión del proveedor.",
   "set.models.modelJsonHint": "La entrada de este modelo tal como la muestran las capas fusionadas. Al guardar solo se escribe en tu capa lo que cambias."
 }

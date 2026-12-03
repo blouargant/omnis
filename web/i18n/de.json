@@ -1629,5 +1629,7 @@
   "set.models.err.integer": "{key}: Geben Sie eine ganze Zahl über 0 ein.",
   "set.models.credJsonTitle": "Zugangsdaten ändern?",
   "set.models.credJsonMsg": "Dies ändert einen API-Schlüssel oder eine Basis-URL eines Anbieters oder Modells.",
+  "set.models.dropInlineTitle": "Verbindung des Anbieters verwenden?",
+  "set.models.dropInlineMsg": "Dieses Modell legt eigene Werte für {keys} fest, die die des Anbieters überschreiben. Die Auswahl von „{provider}“ entfernt sie, sodass das Modell die Verbindung des Anbieters verwendet.",
   "set.models.modelJsonHint": "Der Eintrag dieses Modells, wie die zusammengeführten Ebenen ihn zeigen. Speichern schreibt nur Ihre Änderungen in Ihre Ebene."
 }

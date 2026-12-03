@@ -1629,5 +1629,7 @@
   "set.models.err.integer": "{key} : saisissez un nombre entier supérieur à 0.",
   "set.models.credJsonTitle": "Modifier des identifiants ?",
   "set.models.credJsonMsg": "Cela modifie une clé d'API ou une URL de base d'un fournisseur ou d'un modèle.",
+  "set.models.dropInlineTitle": "Utiliser la connexion du fournisseur ?",
+  "set.models.dropInlineMsg": "Ce modèle définit ses propres {keys}, qui remplacent ceux du fournisseur. Choisir « {provider} » les supprime : le modèle utilisera la connexion du fournisseur.",
   "set.models.modelJsonHint": "L'entrée de ce modèle telle que la montrent les couches fusionnées. L'enregistrement n'écrit dans votre couche que ce que vous modifiez."
 }

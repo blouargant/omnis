@@ -3635,8 +3635,8 @@ per-user `agents.json` no longer freezes the whole config. The engine lives in
 
 - **Merge rules** (per-file `sectionSpecs`): the `agents` name-list is a **union**;
   `squads` merge **by `name`** (scalar fields higher-wins, `members` replaced when
-  the overlay sets them); `providers`/`models`/mcp `servers`/a2a `agents` are
-  **maps deep-merged by key**; `inputs` merge by `id`; permission `allow`/`ask`/
+  the overlay sets them); `providers`/`models`/`claude_model_map`/mcp `servers`/
+  a2a `agents`/`plugin_mcp_servers`/`prompts` are **maps deep-merged by key**; `inputs` merge by `id`; permission `allow`/`ask`/
   `deny` tiers **union**; `hooks.<event>` arrays concat; all other scalars/objects
   are generic deep-merge (higher layer wins, nested objects recurse). Per-agent
   `registry/agents/<name>/agent.json` also deep-merges across layers (generic:
@@ -3644,7 +3644,8 @@ per-user `agents.json` no longer freezes the whole config. The engine lives in
   keeps its other fields evolving ([loadAgentFromRegistry](agent/runtime_config.go)).
 - **Removals via tombstones**: a sibling `<key>_removed` list in a higher layer
   drops entries a lower layer contributed — `agents_removed`, `squads_removed`,
-  `models_removed`, `providers_removed`, `mcp_servers`→`servers_removed`,
+  `models_removed`, `providers_removed`, `claude_model_map_removed`,
+  `mcp_servers`→`servers_removed`,
   a2a `agents_removed`, permission `allow_removed`/`ask_removed`/`deny_removed`,
   `hooks_removed`. Tombstone keys are stripped from the effective config.
 - **Delta-write (only the modified data)**: a save persists **only the diff**
@@ -9263,12 +9264,21 @@ in later plans.
   cleared value survives the next save); generic sections already kept `""`/`0`/
   `false`. The plan-3 pre-write resolve check (`configTxn`, 422, nothing written)
   also guards the `models` PUT (removing a model an agent's `model_ref` names, or a
-  provider a model's `provider_ref` names, is fatal at resolution). Old id `models`
-  resolves here; Overview unreachable-provider rows open `provider:<ref>`. Known
-  limits: unticking Embedding on the active embedder keeps `embed_model_ref`
-  (runtime ignores the flag); bad number input reads as cleared; the app.js
-  provider-health modal still writes `models.json` without `If-Match`. Tests:
-  `server/config_empty_override_test.go`.
+  provider a model's `provider_ref` names, is fatal at resolution) — enforced only
+  when the config resolved **before** the save (a config already broken can still
+  be repaired from the page). `claude_model_map` is merged by alias (`mapColl`,
+  tombstone `claude_model_map_removed`), so clearing an alias a lower layer
+  declares sticks. Picking a `provider_ref` on a model that has inline
+  `provider`/`base_url`/`api_key` asks (credential confirm) and sends them as `""`
+  in the same write (an empty inline field falls back to the provider in
+  `normalizeModelCatalog`); Cancel reverts the select. A number input the browser
+  cannot parse (`validity.badInput`) is refused, never saved as cleared. Old id
+  `models` resolves here; Overview unreachable-provider rows open
+  `provider:<ref>`. Known limits: unticking Embedding on the active embedder keeps
+  `embed_model_ref` (runtime ignores the flag); the app.js provider-health modal
+  still writes `models.json` without `If-Match`. Tests:
+  `server/config_empty_override_test.go`,
+  `TestModelsSaveClearsLowerLayerClaudeAlias`.
 - **Not done yet (later plans)**: Skills & commands,
   Automations, Permissions, Hooks and Registries are still the old editors
   behind the bridge; each gets rewritten (and contributes search entries) in turn.

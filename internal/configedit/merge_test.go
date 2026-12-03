@@ -258,3 +258,19 @@ func TestPluginMCPServersMapMergesByKey(t *testing.T) {
 	// A save that drops a plugin's mapping a lower layer declares round-trips.
 	assertRoundTrip(t, "agents.json", system, mustParse(t, `{"plugin_mcp_servers":{"demo":["a"]}}`))
 }
+
+func TestClaudeModelMapMergesByKeyWithTombstone(t *testing.T) {
+	system := mustParse(t, `{"claude_model_map":{"haiku":"hosted","opus":"premium"}}`)
+	user := mustParse(t, `{"claude_model_map":{"sonnet":"high"},"claude_model_map_removed":["haiku"]}`)
+	merged := MergeSection("models.json", []map[string]any{system, user})
+	want := map[string]any{"opus": "premium", "sonnet": "high"}
+	if !reflect.DeepEqual(merged["claude_model_map"], want) {
+		t.Fatalf("claude_model_map = %v, want %v", merged["claude_model_map"], want)
+	}
+	if _, leaked := merged["claude_model_map_removed"]; leaked {
+		t.Fatal("tombstone key must not appear in effective config")
+	}
+	// Dropping one alias, or all of them, from a lower layer round-trips.
+	assertRoundTrip(t, "models.json", system, mustParse(t, `{"claude_model_map":{"opus":"premium"}}`))
+	assertRoundTrip(t, "models.json", system, mustParse(t, `{"claude_model_map":{}}`))
+}

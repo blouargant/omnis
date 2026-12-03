@@ -43,7 +43,8 @@ Different sub-agents can use different models. A common configuration:
 - **investigator / summariser** — smaller, faster model for evidence
   gathering and text condensation.
 
-The **Models** section in Settings (right after Agents) exposes every
+The **Models** section in Settings (first in the administration group, after
+Automations) exposes every
 field. See [Using the Models section](#using-the-models-section) below.
 
 ## Prompt caching
@@ -97,8 +98,8 @@ the model.
 selects and toggles apply at once, and every write offers **Undo**. If the file
 changed elsewhere meanwhile, you are asked to reload instead of overwriting it.
 
-- **Provider page** — kind, `base_url` and `api_key` (shown masked; both may
-  be an env-var name). **Test connection** probes the values currently typed,
+- **Provider page** — kind, `base_url` and `api_key` (only `api_key` is shown
+  masked; both may be an env-var name). **Test connection** probes the values currently typed,
   without saving; a blank field falls back to the saved provider. Saving a
   changed credential asks for confirmation first.
 - **Model page** — provider, model id, limits and prices (context length,
@@ -109,6 +110,10 @@ changed elsewhere meanwhile, you are asked to reload instead of overwriting it.
   flag), never overwriting what you set. **Detect** reads an embedding model's
   dimension with one small request. A page shows which agents use the model.
   Models cannot be renamed: use **Duplicate**, then **Delete** the old one.
+  When a model carries its own `provider` / `base_url` / `api_key`, picking a
+  provider asks first, then removes them so the provider's connection applies.
+- Number fields refuse a value the browser cannot read (for example `12,5`)
+  instead of saving it as cleared.
 - **Delete** is unavailable for a model an agent's `model_ref` names, and for
   a provider a model uses; the tooltip names them. The server also refuses
   such a write (nothing is written), since a dangling reference would stop the
@@ -117,7 +122,8 @@ changed elsewhere meanwhile, you are asked to reload instead of overwriting it.
   the `/goal` evaluator model, the internal embedding model, and the
   Claude Code plugin model aliases (`claude_model_map`). Clearing a set model
   writes an explicit empty value, so a model chosen in a lower layer is unset
-  too.
+  too; removing an alias a lower layer declares writes a
+  `claude_model_map_removed` entry, so it stays removed.
 - **Restart** — changing the embedding model (or its id, dimension or
   provider connection) needs a server restart; the restart banner appears.
   Everything else applies on reload. Unticking **Embedding** on the model

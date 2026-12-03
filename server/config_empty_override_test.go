@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
 )
 
 func userAgentJSON(t *testing.T, home, name string) map[string]any {

@@ -839,6 +839,18 @@
   const statusLine = () => { const s = el("div", "sx-test-status"); s.setAttribute("role", "status"); return s; };
   const setStatus = (s, cls, text) => { s.className = "sx-test-status" + (cls ? " " + cls : ""); s.textContent = text; };
 
+  // A model's own connection settings, which override its provider_ref's.
+  const INLINE_CONN_KEYS = ["provider", "base_url", "api_key"];
+
+  // badNumberInput names the first number input the browser could not parse
+  // (its value then reads "", which would otherwise save as cleared).
+  function badNumberInput(inputs, keys) {
+    for (let i = 0; i < inputs.length; i++) {
+      if (inputs[i] && inputs[i].validity && inputs[i].validity.badInput) return keys[i];
+    }
+    return null;
+  }
+
   const PREFILL_KEYS = ["context_length", "input_token_price_per_million", "cached_input_token_price_per_million",
     "cache_creation_token_price_per_million", "output_token_price_per_million", "dim", "embedding"];
 
@@ -854,12 +866,35 @@
     const opts = provs.map((p) => ({ value: p, label: p }));
     if (cur && !match) opts.push({ value: cur, label: cur });
     if (!cur) opts.unshift({ value: "", label: m.provider ? T("set.models.inlineProvider", { kind: str(m.provider) }) : "—" });
-    box.appendChild(OS.ui.selectField({
+    const provField = OS.ui.selectField({
       label: T("set.models.field.provider"),
       value: match || cur,
       options: opts,
-      onChange: (val) => { if (val) changeModel(name, { provider_ref: val }); },
-    }));
+      onChange: async (val) => {
+        if (!val) return;
+        // An inline provider/base_url/api_key overrides the provider's at
+        // resolution, so picking a provider would change nothing: ask, then
+        // drop them in the same write. Cancel puts the select back.
+        const now = modelOf(name) || m;
+        const inline = INLINE_CONN_KEYS.filter((k) => str(now[k]).trim());
+        if (!inline.length) { changeModel(name, { provider_ref: val }); return; }
+        const values = { provider_ref: val };
+        for (const k of INLINE_CONN_KEYS) values[k] = "";
+        const res = afterWrite(await handle().save(modelMutation(name, values), {
+          confirm: {
+            title: T("set.models.dropInlineTitle"),
+            message: T("set.models.dropInlineMsg", { provider: val, keys: inline.join(", ") }),
+            confirmText: T("common.save"),
+            cancelText: T("common.cancel"),
+          },
+        }));
+        if (!res || !res.ok) {
+          const sel = provField.querySelector("select");
+          if (sel) sel.value = match || cur;
+        }
+      },
+    });
+    box.appendChild(provField);
 
     let pending = null; // {id, values}: the metadata of the picked id
     const note = el("p", "settings-hint sx-models-prefill");
@@ -984,6 +1019,8 @@
         placeholder: f.key === "max_output_tokens" ? T("set.models.none") : "",
       })),
       onSave: async (v) => {
+        const bad = badNumberInput(inputs, LIMIT_FIELDS.map((f) => f.key));
+        if (bad) return invalid(T("set.models.err.number", { key: bad }));
         const ch = changedValues(init, v);
         const edit = {};
         for (const f of LIMIT_FIELDS) {
@@ -996,7 +1033,7 @@
         return afterWrite(await handle().save(modelMutation(name, edit)));
       },
     }));
-    numberInputs(blk, LIMIT_FIELDS.map((f) => ({ int: f.int, tip: f.tip ? T(f.tip) : "" })));
+    const inputs = numberInputs(blk, LIMIT_FIELDS.map((f) => ({ int: f.int, tip: f.tip ? T(f.tip) : "" })));
     blk.classList.add("sx-models-limits");
     return blk;
   }
@@ -1040,6 +1077,7 @@
     const blk = keyed("dim", OS.ui.editBlock({
       fields: [{ key: "dim", label: "dim", value: numText(m.dim, true), hint: T("set.models.dimHint") }],
       onSave: async (v) => {
+        if (badNumberInput([input], ["dim"])) return invalid(T("set.models.err.integer", { key: "dim" }));
         const r = parseNumber("dim", v.dim, true);
         if (r.error) return invalid(r.error);
         if (r.value === 0) return invalid(T("set.models.err.integer", { key: "dim" }));
