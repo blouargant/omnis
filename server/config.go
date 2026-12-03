@@ -772,181 +772,10 @@ func registerConfigRoutes(rg *gin.RouterGroup, files configFiles, restart *resta
 		// config that actually takes effect — including package-shipped items a
 		// per-user overlay would otherwise shadow. (The agent branch below
 		// further resolves per-agent detail from the registry.)
-		filename, _ := configedit.FileNameForSection(name)
-		merged, _, mErr := configedit.LoadMergedSection(filename)
-		if mErr != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("file is not valid JSON: %v", mErr)})
+		parsed, configWarnings, status, verr := parsedView(&files, name)
+		if verr != nil {
+			c.JSON(status, gin.H{"error": verr.Error()})
 			return
-		}
-		var parsed any
-		if merged != nil {
-			parsed = merged
-		}
-
-		// Special handling for agent config: resolve agents from the registry
-		// and return the full RuntimeSettings so the UI sees the resolved
-		// agent definitions, not just the names from config/agents.json.
-		var configWarnings []string
-		if name == "agent" && parsed != nil {
-			settings, err := agent.ResolveRuntimeSettings(agent.Options{ConfigPathStrict: true})
-			configWarnings = settings.ConfigWarnings
-			// A resolve failure must NOT be swallowed. `parsed` then still holds
-			// the RAW agents value from agents.json — a list of NAMES, not agent
-			// objects — which the editor renders as a fleet of "(unnamed)" rows
-			// with an empty detail panel, and whose save is destructive: the PUT
-			// skips every non-object entry, so the agents list saves back EMPTY
-			// and the orphan sweep deletes every per-user agent overlay. Fail
-			// loudly instead — the resolver's message names the offending
-			// squad/agent, so the user can repair agents.json in the Raw JSON view.
-			if err != nil {
-				c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("agent configuration is invalid: %v — repair agents.json in the Raw JSON view", err)})
-				return
-			}
-			if parsed != nil {
-				// Merge the runtime agents and models back into the parsed config
-				// so the UI displays the full agent details.
-				if m, ok := parsed.(map[string]any); ok {
-					// Build agent objects from resolved configs
-					agents := make([]any, 0, len(settings.Agents))
-					// Resolve frontmatter once per agent so we can surface
-					// recommended_model when the agent ships a "model:" hint
-					// (e.g. `model: sonnet`) that the user's models.json
-					// catalogue does not provide.
-					modelCatalog := settings.Models
-					for _, a := range settings.Agents {
-						fm := agent.ReadAgentInstructionFrontmatter(a.Name)
-						var recommendedModel string
-						if fm.Model != "" {
-							if _, ok := modelCatalog[strings.ToLower(fm.Model)]; !ok {
-								recommendedModel = fm.Model
-							}
-						}
-						agentMap := map[string]any{
-							"name":                    a.Name,
-							"description":             a.Description,
-							"enabled":                 a.Enabled,
-							"leader":                  a.Leader,
-							"builtin":                 a.BuiltIn,
-							"source":                  agentSourceLayer(a.Name),
-							"model_ref":               a.ModelRef,
-							"model":                   a.Model,
-							"recommended_model":       recommendedModel,
-							"tools":                   a.Tools,
-							"skills":                  a.Skills,
-							"allow_file_attachments":  a.AllowFileAttachments,
-							"mcp_config_path":         a.MCPConfigPath,
-							"mcp_servers":             a.MCPServers,
-							"permissions_config_path": a.PermissionsConfigPath,
-							"a2a_agents":              a.A2AAgents,
-							"instruction":             agent.ReadAgentInstruction(a.Name),
-						}
-						// Only surface max_instances when it opts into parallelism, so
-						// default agents don't grow a noisy "max_instances": 1 on save.
-						if a.MaxInstances > 1 {
-							agentMap["max_instances"] = a.MaxInstances
-						}
-						// Resumable sessions are opt-out (ON by default), so only surface
-						// the flag when explicitly disabled — an absent flag means enabled,
-						// keeping agent.json clean for the common case. The editor reads
-						// `resumable_sessions !== false`, so an omitted key shows as checked.
-						if !a.ResumableSessions {
-							agentMap["resumable_sessions"] = false
-						}
-						// Same discipline for the agent's own team and its per-turn
-						// tool-call cap: surface them only when set, so an agent that has
-						// neither keeps a clean agent.json. Both MUST round-trip through
-						// the editor — a `subagents` list silently dropped on save would
-						// strip a specialist's gatherer and hand its retrieval back to the
-						// expensive model.
-						if len(a.SubAgents) > 0 {
-							agentMap["subagents"] = a.SubAgents
-						}
-						if a.MaxToolCalls > 0 {
-							agentMap["max_tool_calls"] = a.MaxToolCalls
-						}
-						if a.MaxToolCallsPerCall > 0 {
-							agentMap["max_tool_calls_per_call"] = a.MaxToolCallsPerCall
-						}
-						if len(a.DeferredTools) > 0 {
-							agentMap["deferred_tools"] = a.DeferredTools
-						}
-						if a.TurnReminder != "" {
-							agentMap["turn_reminder"] = a.TurnReminder
-						}
-						if a.ReadOnly {
-							agentMap["read_only"] = true
-						}
-						// Lessons are opt-out (on by default): surface the flag only when
-						// off, so an untouched save writes no `lessons` key.
-						if !a.Lessons {
-							agentMap["lessons"] = false
-						}
-						// Display-only (absent from the PUT allowlist): marks an agent
-						// that comes from a Claude Code plugin so the UI can badge it.
-						if a.Plugin != "" {
-							agentMap["plugin"] = a.Plugin
-						}
-						agents = append(agents, agentMap)
-					}
-					// Sort agents: built-in first, then custom
-					sort.SliceStable(agents, func(i, j int) bool {
-						aBuiltIn := agents[i].(map[string]any)["builtin"]
-						bBuiltIn := agents[j].(map[string]any)["builtin"]
-						aIsBuiltIn := aBuiltIn == true
-						bIsBuiltIn := bBuiltIn == true
-						if aIsBuiltIn != bIsBuiltIn {
-							return aIsBuiltIn // built-in comes first
-						}
-						// Within same category, maintain order
-						return false
-					})
-					m["agents"] = agents
-
-					// Squads: hand back the AUTHORED entries from the merged view
-					// (system → user → local) untouched. Do NOT substitute
-					// settings.Squads here — resolveSquadEntries NORMALISES a squad
-					// (lower-cases its name, rewrites leader "none" → "", drops the
-					// leader from its own members list). The editor PUTs back exactly
-					// what this GET returned and the delta writer keys squads by
-					// `name`, so a save after a normalised GET emitted the WHOLE squad
-					// list into the user layer under new (lower-cased) ids *plus* a
-					// `squads_removed` tombstone for every shipped one. That froze the
-					// fleet: package squad updates stopped flowing through, and a squad
-					// left over from an experiment kept referencing an agent that no
-					// longer exists — breaking config resolution outright (and, before
-					// the guard above, showing every agent as "(unnamed)").
-					// The merged view already spans all three layers, so a
-					// newly-installed squad under $OMNIS_HOME is visible without the
-					// resolved list. Fall back to it only when NO layer declares a
-					// squads block, so the synthesized default squad stays visible.
-					if declared, ok := m["squads"].([]any); !ok || len(declared) == 0 {
-						squads := make([]any, 0, len(settings.Squads))
-						for _, sq := range settings.Squads {
-							// A plugin's squad is derived from the plugin, never authored:
-							// handing it back would persist it into agents.json on save.
-							if sq.Plugin != "" {
-								continue
-							}
-							entry := map[string]any{
-								"name":        sq.Name,
-								"description": sq.Description,
-								"leader":      sq.Leader,
-								"members":     sq.Members,
-							}
-							// Round-trip `hidden`: this map is what the editor PUTs
-							// back, so a key omitted here is a key DELETED from
-							// agents.json on the next save — which would make the
-							// Session Search squad surface in the picker and become a
-							// routing target the moment the user edits anything else.
-							if sq.Hidden {
-								entry["hidden"] = true
-							}
-							squads = append(squads, entry)
-						}
-						m["squads"] = squads
-					}
-				}
-			}
 		}
 
 		st, _ := os.Stat(effectiveMtimePath(path, wpath))
@@ -954,10 +783,13 @@ func registerConfigRoutes(rg *gin.RouterGroup, files configFiles, restart *resta
 		if st != nil {
 			mtime = st.ModTime()
 		}
+		etag := sectionETag(parsed)
+		c.Header("ETag", etag)
 		resp := gin.H{
 			"name":  name,
 			"data":  parsed,
 			"mtime": mtime,
+			"etag":  etag,
 		}
 		// Problems the resolver worked around (a squad dropped because its
 		// leader no longer exists…), so Settings can say why a squad is gone.
@@ -981,6 +813,20 @@ func registerConfigRoutes(rg *gin.RouterGroup, files configFiles, restart *resta
 		if err := c.ShouldBindJSON(&req); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid JSON body"})
 			return
+		}
+
+		// Optimistic concurrency: refuse before writing anything (including the
+		// per-agent fan-out below) when the section changed since the client's GET.
+		if ifm := c.GetHeader("If-Match"); ifm != "" {
+			cur, _, st, verr := parsedView(&files, name)
+			if verr != nil {
+				c.JSON(st, gin.H{"error": verr.Error()})
+				return
+			}
+			if curTag := sectionETag(cur); !ifMatchMatches(ifm, curTag) {
+				c.JSON(http.StatusConflict, gin.H{"error": "changed elsewhere", "etag": curTag})
+				return
+			}
 		}
 
 		// Track which layers we wrote per-agent files into so we can sweep
@@ -1252,11 +1098,17 @@ func registerConfigRoutes(rg *gin.RouterGroup, files configFiles, restart *resta
 		if st != nil {
 			mtime = st.ModTime()
 		}
-		c.JSON(http.StatusOK, gin.H{
+		resp := gin.H{
 			"name":    name,
 			"content": string(out),
 			"mtime":   mtime,
-		})
+		}
+		if view, _, vst, verr := parsedView(&files, name); verr == nil && vst == 0 {
+			newTag := sectionETag(view)
+			c.Header("ETag", newTag)
+			resp["etag"] = newTag
+		}
+		c.JSON(http.StatusOK, resp)
 	})
 }
 
@@ -1295,4 +1147,185 @@ func isEmptyOverlayValue(v any) bool {
 	default:
 		return false
 	}
+}
+
+// parsedView is the body of GET /config/parsed/:name: the MERGED authored
+// section (for "agent", enriched with the resolved runtime view). status is 0
+// on success; otherwise it is the HTTP status to answer with.
+func parsedView(files *configFiles, name string) (data any, warnings []string, status int, err error) {
+	filename, _ := configedit.FileNameForSection(name)
+	merged, _, mErr := configedit.LoadMergedSection(filename)
+	if mErr != nil {
+		return nil, nil, http.StatusBadRequest, fmt.Errorf("file is not valid JSON: %v", mErr)
+	}
+	var parsed any
+	if merged != nil {
+		parsed = merged
+	}
+
+	// Special handling for agent config: resolve agents from the registry
+	// and return the full RuntimeSettings so the UI sees the resolved
+	// agent definitions, not just the names from config/agents.json.
+	var configWarnings []string
+	if name == "agent" && parsed != nil {
+		settings, err := agent.ResolveRuntimeSettings(agent.Options{ConfigPathStrict: true})
+		configWarnings = settings.ConfigWarnings
+		// A resolve failure must NOT be swallowed. `parsed` then still holds
+		// the RAW agents value from agents.json — a list of NAMES, not agent
+		// objects — which the editor renders as a fleet of "(unnamed)" rows
+		// with an empty detail panel, and whose save is destructive: the PUT
+		// skips every non-object entry, so the agents list saves back EMPTY
+		// and the orphan sweep deletes every per-user agent overlay. Fail
+		// loudly instead — the resolver's message names the offending
+		// squad/agent, so the user can repair agents.json in the Raw JSON view.
+		if err != nil {
+			return nil, nil, http.StatusBadRequest, fmt.Errorf("agent configuration is invalid: %v — repair agents.json in the Raw JSON view", err)
+		}
+		if parsed != nil {
+			// Merge the runtime agents and models back into the parsed config
+			// so the UI displays the full agent details.
+			if m, ok := parsed.(map[string]any); ok {
+				// Build agent objects from resolved configs
+				agents := make([]any, 0, len(settings.Agents))
+				// Resolve frontmatter once per agent so we can surface
+				// recommended_model when the agent ships a "model:" hint
+				// (e.g. `model: sonnet`) that the user's models.json
+				// catalogue does not provide.
+				modelCatalog := settings.Models
+				for _, a := range settings.Agents {
+					fm := agent.ReadAgentInstructionFrontmatter(a.Name)
+					var recommendedModel string
+					if fm.Model != "" {
+						if _, ok := modelCatalog[strings.ToLower(fm.Model)]; !ok {
+							recommendedModel = fm.Model
+						}
+					}
+					agentMap := map[string]any{
+						"name":                    a.Name,
+						"description":             a.Description,
+						"enabled":                 a.Enabled,
+						"leader":                  a.Leader,
+						"builtin":                 a.BuiltIn,
+						"source":                  agentSourceLayer(a.Name),
+						"model_ref":               a.ModelRef,
+						"model":                   a.Model,
+						"recommended_model":       recommendedModel,
+						"tools":                   a.Tools,
+						"skills":                  a.Skills,
+						"allow_file_attachments":  a.AllowFileAttachments,
+						"mcp_config_path":         a.MCPConfigPath,
+						"mcp_servers":             a.MCPServers,
+						"permissions_config_path": a.PermissionsConfigPath,
+						"a2a_agents":              a.A2AAgents,
+						"instruction":             agent.ReadAgentInstruction(a.Name),
+					}
+					// Only surface max_instances when it opts into parallelism, so
+					// default agents don't grow a noisy "max_instances": 1 on save.
+					if a.MaxInstances > 1 {
+						agentMap["max_instances"] = a.MaxInstances
+					}
+					// Resumable sessions are opt-out (ON by default), so only surface
+					// the flag when explicitly disabled — an absent flag means enabled,
+					// keeping agent.json clean for the common case. The editor reads
+					// `resumable_sessions !== false`, so an omitted key shows as checked.
+					if !a.ResumableSessions {
+						agentMap["resumable_sessions"] = false
+					}
+					// Same discipline for the agent's own team and its per-turn
+					// tool-call cap: surface them only when set, so an agent that has
+					// neither keeps a clean agent.json. Both MUST round-trip through
+					// the editor — a `subagents` list silently dropped on save would
+					// strip a specialist's gatherer and hand its retrieval back to the
+					// expensive model.
+					if len(a.SubAgents) > 0 {
+						agentMap["subagents"] = a.SubAgents
+					}
+					if a.MaxToolCalls > 0 {
+						agentMap["max_tool_calls"] = a.MaxToolCalls
+					}
+					if a.MaxToolCallsPerCall > 0 {
+						agentMap["max_tool_calls_per_call"] = a.MaxToolCallsPerCall
+					}
+					if len(a.DeferredTools) > 0 {
+						agentMap["deferred_tools"] = a.DeferredTools
+					}
+					if a.TurnReminder != "" {
+						agentMap["turn_reminder"] = a.TurnReminder
+					}
+					if a.ReadOnly {
+						agentMap["read_only"] = true
+					}
+					// Lessons are opt-out (on by default): surface the flag only when
+					// off, so an untouched save writes no `lessons` key.
+					if !a.Lessons {
+						agentMap["lessons"] = false
+					}
+					// Display-only (absent from the PUT allowlist): marks an agent
+					// that comes from a Claude Code plugin so the UI can badge it.
+					if a.Plugin != "" {
+						agentMap["plugin"] = a.Plugin
+					}
+					agents = append(agents, agentMap)
+				}
+				// Sort agents: built-in first, then custom
+				sort.SliceStable(agents, func(i, j int) bool {
+					aBuiltIn := agents[i].(map[string]any)["builtin"]
+					bBuiltIn := agents[j].(map[string]any)["builtin"]
+					aIsBuiltIn := aBuiltIn == true
+					bIsBuiltIn := bBuiltIn == true
+					if aIsBuiltIn != bIsBuiltIn {
+						return aIsBuiltIn // built-in comes first
+					}
+					// Within same category, maintain order
+					return false
+				})
+				m["agents"] = agents
+
+				// Squads: hand back the AUTHORED entries from the merged view
+				// (system → user → local) untouched. Do NOT substitute
+				// settings.Squads here — resolveSquadEntries NORMALISES a squad
+				// (lower-cases its name, rewrites leader "none" → "", drops the
+				// leader from its own members list). The editor PUTs back exactly
+				// what this GET returned and the delta writer keys squads by
+				// `name`, so a save after a normalised GET emitted the WHOLE squad
+				// list into the user layer under new (lower-cased) ids *plus* a
+				// `squads_removed` tombstone for every shipped one. That froze the
+				// fleet: package squad updates stopped flowing through, and a squad
+				// left over from an experiment kept referencing an agent that no
+				// longer exists — breaking config resolution outright (and, before
+				// the guard above, showing every agent as "(unnamed)").
+				// The merged view already spans all three layers, so a
+				// newly-installed squad under $OMNIS_HOME is visible without the
+				// resolved list. Fall back to it only when NO layer declares a
+				// squads block, so the synthesized default squad stays visible.
+				if declared, ok := m["squads"].([]any); !ok || len(declared) == 0 {
+					squads := make([]any, 0, len(settings.Squads))
+					for _, sq := range settings.Squads {
+						// A plugin's squad is derived from the plugin, never authored:
+						// handing it back would persist it into agents.json on save.
+						if sq.Plugin != "" {
+							continue
+						}
+						entry := map[string]any{
+							"name":        sq.Name,
+							"description": sq.Description,
+							"leader":      sq.Leader,
+							"members":     sq.Members,
+						}
+						// Round-trip `hidden`: this map is what the editor PUTs
+						// back, so a key omitted here is a key DELETED from
+						// agents.json on the next save — which would make the
+						// Session Search squad surface in the picker and become a
+						// routing target the moment the user edits anything else.
+						if sq.Hidden {
+							entry["hidden"] = true
+						}
+						squads = append(squads, entry)
+					}
+					m["squads"] = squads
+				}
+			}
+		}
+	}
+	return parsed, configWarnings, 0, nil
 }
