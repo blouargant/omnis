@@ -40,20 +40,17 @@ immediately — there is no Save button. The account menu's **Preferences** and
 
 ### Other sections
 
-The remaining sections still use their original editors, shown inside the new
-dialog; more will move to the new layout in upcoming releases. **Connectors**
-switches between **MCP** and **A2A**, and **Skills & commands** between
-**Skills** and **Commands**. Each maps either to a JSON config file on disk or to
-a client-only view:
+Some sections still use their original editors, shown inside the new dialog; more
+will move to the new layout in upcoming releases. Each maps either to a file on
+disk or to a client-only view:
 
 | Section        | Backing file                  | Purpose |
 |---|---|---|
-| **Skills**     | `registry/skills/`             | Manage authored playbooks the agent can load on demand. |
+| **Skills & commands** | `registry/skills/`, `user_commands.json` | Playbooks the agent can load on demand, and your own slash commands (see [Skills](11-skills.md) and [Commands](18-commands.md)). |
 | **Agents & squads** | `agents.json` + `registry/agents/` | Roles, model profiles, tool wiring, global env. Per-agent details live in `registry/agents/<name>/`. |
 | **Permissions**| `permissions.json`     | What the agent may run without asking. |
 | **Hooks**      | `hooks.json`           | Shell commands fired at lifecycle moments (before/after a tool, on prompt/session/compaction). |
 | **Connectors** | `mcp_config.json`, `a2a_config.json` | External tool servers (MCP) and remote A2A agents, in one list. |
-| **Commands**   | (client only)                 | Custom slash command templates that expand to a prompt. |
 | **Documentation** | (client only)              | This page. |
 
 Sections that have not been redesigned yet show a **Form / Raw JSON** toggle
@@ -208,18 +205,10 @@ generations that mount the same server share a single child process.
 After adding a peer here, open the **Agents** section and enable the peer
 under the target agent's **A2A Agents** block so the leader can delegate to it.
 
-## Editing Commands
+## Skills & commands
 
-The Commands section is client-only (no backing config file is loaded from
-the server-side config chain). It shows:
+One list with **Skills** and **Commands** tabs; each row opens its own page. See
+[Skills](11-skills.md) and [Commands](18-commands.md) for the details. Unlike the
+settings above, these pages have no Undo: every Save and Delete is a deliberate
+action, and Delete asks first.
 
-- **Built-in commands** — read-only table of commands shipped with the Web UI
-  (`/help`, `/compress`, `/create-skill`, `/update-skill`, `/status`, …).
-  These names are reserved and cannot be reused.
-- **User commands** — CRUD table of custom slash commands. Each command
-  has a name, optional description, optional args hint, and a prompt
-  template body. Template placeholders: `$1`, `$2`, … for positional
-  arguments; `$*` for all arguments joined together.
-
-User commands are persisted to `$OMNIS_HOME/user_commands.json` and
-take effect immediately — no reload required.

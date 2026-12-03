@@ -125,8 +125,10 @@ Things to know:
 
 ## User commands
 
-User commands are stored in `$OMNIS_HOME/user_commands.json` and
-managed via the CRUD table in the panel.
+User commands are stored in `$OMNIS_HOME/user_commands.json`. Manage them in
+**Settings → Skills & commands**, on the **Commands** tab: your commands and the
+read-only built-in ones are listed, each opening its own page. Names that
+belong to a built-in command cannot be reused.
 
 Each command has four fields:
 

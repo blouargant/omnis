@@ -50,14 +50,34 @@ composer rather than in the conversation (see *The Composer → Loaded skills*).
 
 ## Managing skills from the Web UI
 
-The **Skills** section behaves like a small marketplace:
+Open **Settings → Skills & commands** and pick the **Skills** tab. Skills are
+listed with where they come from (the layer they live in) and which agents use
+them; agents that have no explicit skills list use every skill and are shown as
+using "all skills".
 
-- **Installed skills** — cards for each skill in the registry, with an inline
-  editor for name, description, body, and any skill-contributed permissions.
-- **Remote registries** — connect to external skill catalogues; browse and
-  install one-click into the local registry.
-- **Upload archive** — drop a `.zip` / `.tar.gz` into the panel to install a
-  skill bundle.
+- **New skill** creates one in your user layer.
+- **Upload archive** installs a `.zip` / `.tar.gz` skill bundle: pick a file, or
+  drop it anywhere on the Skills tab. A name that already exists in your user
+  layer asks before it is overwritten.
+- A **skill page** edits `SKILL.md` in a text box with a preview. It shows the
+  agents that use the skill (open them from the Agents section to change which
+  skills an agent has), the tool dependencies from `requires.json` (and whether
+  each command is installed), and the skill's layer. If the file changed on disk
+  since you opened it, Save tells you instead of overwriting.
+- **Saving a skill that lives in a lower layer** (for example the system
+  install) copies the **whole skill directory** — references, scripts and other
+  files — into your user layer, then applies your edit to that copy. A skill in
+  a directory searched before your user layer (a project `.agents/skills`) is
+  edited in place.
+- **Delete** only removes a copy in your user layer. If that copy shadows a
+  skill of a lower layer, the action is **Revert** and the lower skill comes
+  back (agents keep it). Deleting a skill agents still use asks first and
+  unlinks it from them; a skill that is the only one in an agent's explicit
+  list cannot be unlinked (an empty list would mean "all skills"). Skills in
+  other layers are never deleted from here.
+
+Skills published by MCP servers are shown on the **Connectors** page, not here.
+Remote skill catalogues are browsed from **Registries**.
 
 ## Skill-contributed permissions
 

@@ -9080,6 +9080,8 @@ in later plans.
 | [agent-assistant.js](web/settings/agent-assistant.js) | The agent-instruction drafting assistant, moved out of settings.js (same contract; settings.js keeps a delegate). |
 | [models-model.js](web/settings/models-model.js) | Pure, node-tested model of Models: `providerItems`/`modelItems`, `applyProviderEdit`/`applyModelEdit(model, values, providerKind)` (a key that HAD a value is sent explicitly, even false/empty; false/empty is never added to an absent key; an unchanged explicit `false` is kept), `promptCacheDefault`, `embedderFingerprint`, `referencers`, `agentReferencers`. |
 | [models.js](web/settings/models.js) | The **Models** section: Providers/Models tabs, provider page (Test connection with the typed values; a credential change asks first), General page (override, `/goal` evaluator, embedder, `claude_model_map`; clearing a ref sends `""`), model page (List models prefill of empty fields, Detect dim, used-by), JSON pages (`json:models`, `json:models:<name>`; a save changing an `api_key`/`base_url` asks). Delete is disabled for a model an agent uses and a provider a model uses. Routes `provider:<n>`, `model:<n>`, `general`. Models are not renamable (Duplicate + Delete). |
+| [skills-model.js](web/settings/skills-model.js) | Pure, node-tested model of Skills & commands: `skillUsers` (agents using a skill, including agents with no explicit `skills` list, which use "all skills"), `skillItems`, `commandItems`, `skillActions` (`canDelete` = `deletable` and not `shadows`; `canRevert` = `deletable` and `shadows`), `skillsSearchEntries`. |
+| [skills.js](web/settings/skills.js) | The **Skills & commands** section: Skills/Commands tabs (remembered in `sessionStorage`), archive upload (button + drop zone over the Skills tab), new skill/command, skill page (SKILL.md textarea + preview, mtime conflict, requires, used-by agents), command page, read-only built-in page. Routes `skill:<name>`, `command:<name>`, `builtin:<name>`; old ids `skills` and `user-commands` (opens the Commands tab, via `{section, tab}` in `nav.js`' `EXTRA_ALIASES` and an optional `route.tab` in the shell's `go()`). Uses `OS.ui.renderListPage`'s new `extraGroups`. **Does not use the section store**: skills and commands have their own routes (`/api/skills/registry…`, `/api/user-commands…`), every write is a deliberate Save/Delete (Delete asks first), so there is no Undo. No "Add to agent" on the skill page (linking edits the agent: the Agents section's job). MCP-server skills stay on Connectors. |
 | [assistant.js](web/settings/assistant.js) | The Helper chat (see "Settings Assistant"). |
 | [web/settings.js](web/settings.js) | The **legacy editors**, now an IIFE that only exposes **`window.SettingsLegacy`** `{mount(host, id), hasUnsaved(id?), invalidate(id), onDialogToggle(open), restart, refreshSchedules, refreshMcpAuth, refreshEventSubs}` — it no longer owns the dialog or `window.Settings`. |
 
@@ -9099,10 +9101,9 @@ in later plans.
   the page body; **any other section is bridged**: the shell calls
   `SettingsLegacy.mount(host, legacyId)`, which mounts the old editor panel
   (its own Save/Discard, banner and Form/Raw toggle) inside the page. Merged
-  sections show a **segmented switch** in the page head — **Skills & commands:
-  Skills | Commands** (Connectors no longer has one: it is rewritten) — remembering the last pick per
-  section. A **seq guard** drops a stale async render when the user navigates
-  again mid-render. Registered (rewritten) sections today: Overview, Preferences, Connectors, Agents, Models.
+  sections show a **segmented switch** in the page head (none left today: Connectors
+  and Skills & commands are rewritten and use their own tabs). A **seq guard** drops a stale async render when the user navigates
+  again mid-render. Registered (rewritten) sections today: Overview, Preferences, Connectors, Agents, Models, Skills & commands.
   A route is `{section, item?, legacy?}`; `item` (a detail page) is kept only on
   a registered section (`isDetailRoute`) — a bridged one drops it, so a row of
   the Overview that names a server lands on the editor and one Escape closes
@@ -9279,8 +9280,31 @@ in later plans.
   still writes `models.json` without `If-Match`. Tests:
   `server/config_empty_override_test.go`,
   `TestModelsSaveClearsLowerLayerClaudeAlias`.
-- **Not done yet (later plans)**: Skills & commands,
-  Automations, Permissions, Hooks and Registries are still the old editors
+- **Skills & commands server side** ([server/skills.go](server/skills.go),
+  [server/skills_links.go](server/skills_links.go)). The skill API (`GET /api/skills/registry[/:name]`)
+  carries `layer` (`paths.SkillDirLayer` of the winning dir), `shadows` (a lower
+  dir holds the same name), `deletable` (the winning copy is the user write
+  dir's own) and `requires[{command,label,install,present}]` (from
+  `requires.json`; `present` = on PATH). **PUT of a skill from a lower layer
+  forks the WHOLE directory** (references, scripts, root files) into a
+  `.tmp-<name>-*` dir in the user write dir, writes SKILL.md, then renames it
+  into place (symlinks followed inside the skill, escaping ones and cycles
+  skipped, modes kept; a concurrent fork or a changed mtime answers 409). A
+  skill in a dir searched **above** the write dir (`$OMNIS_HOME/skills`, a local
+  `.agents`) is edited in place, since a fork would be shadowed. **DELETE only
+  removes the user copy**: 409 `NOT_IN_USER_LAYER` when the winning copy is
+  elsewhere; deleting a user copy that shadows a lower one is a revert and
+  leaves agent links alone; otherwise agents still using it give 409
+  `LINKED_IN_AGENTS`, and `?force=1` unlinks them and removes the directory (moved
+  aside to `.del-*`, deleted after commit). Force-delete, link and unlink write
+  through the layered agent writer under `sectionLock("agent")` and `configTxn`
+  (journal, rollback), then `agent.RequestReload()` (exported). An unlink that
+  would empty an explicit `skills` list is refused 409 `SKILLS_WOULD_BE_EMPTY`
+  (an empty list means all skills). Link routes find the skill in any dir per
+  request. Dot-directories in a skills dir (`.tmp-*`, `.del-*`) are skipped by
+  the skill loader and the permission-overlay scan. **Known gap:** the Helper's
+  `link_skill_to_agent` still uses `internal/registries/link.go`, not this path.
+- **Not done yet (later plans)**: Automations, Permissions, Hooks and Registries are still the old editors
   behind the bridge; each gets rewritten (and contributes search entries) in turn.
 
 ### Account menu (sidebar footer)
