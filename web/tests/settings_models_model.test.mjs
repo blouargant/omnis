@@ -45,6 +45,20 @@ test("prompt_cache vs default", () => {
   assert.deepEqual(M.applyModelEdit({}, { prompt_cache: false }, "openai_compat"), { prompt_cache: false });
   assert.deepEqual(M.applyModelEdit({ prompt_cache: false }, { prompt_cache: true }, "openai_compat"), { prompt_cache: true });
 });
+test("an unchanged explicit false is kept, false is never added", () => {
+  assert.deepEqual(M.applyModelEdit({ disable_streaming: false }, { disable_streaming: false }), { disable_streaming: false });
+  assert.deepEqual(M.applyModelEdit({ embedding: false }, { embedding: false }), { embedding: false });
+  assert.deepEqual(M.applyModelEdit({}, { embedding: false }), {});
+  assert.deepEqual(M.applyModelEdit({ embedding: true }, { embedding: false }), { embedding: false });
+});
+test("an explicit empty the item holds stays", () => {
+  assert.deepEqual(M.applyModelEdit({ max_output_tokens: 0 }, { max_output_tokens: undefined }), { max_output_tokens: 0 });
+});
+test("prompt_cache set back to the default keeps the explicit value when the key was there", () => {
+  assert.deepEqual(M.applyModelEdit({ prompt_cache: true }, { prompt_cache: true }, "openai_compat"), { prompt_cache: true });
+  assert.deepEqual(M.applyModelEdit({ prompt_cache: true }, { prompt_cache: false }, "openai"), { prompt_cache: false });
+  assert.deepEqual(M.applyModelEdit({}, { prompt_cache: false }, "openai"), {});
+});
 test("applyProviderEdit", () => {
   assert.deepEqual(M.applyProviderEdit({ kind: "openai", base_url: "u" }, { base_url: "" }), { kind: "openai", base_url: "" });
   assert.deepEqual(M.applyProviderEdit({ kind: "openai" }, { base_url: "" }), { kind: "openai" });

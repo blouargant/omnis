@@ -32,6 +32,7 @@
     return "";
   };
   const hasValue = (v) => !isEmptyValue(v) && v !== false;
+  const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
   // Set the edited keys. An empty value deletes the key — unless the item had
   // a value, then the typed empty is sent explicitly so a lower layer's value
@@ -43,9 +44,11 @@
       const v = values[k];
       if (special && special[k]) { special[k](out, prev, v); continue; }
       if (!isEmptyValue(v) && v !== false) { out[k] = clone(v); continue; }
-      if (v === false && typeof prev[k] !== "boolean") { out[k] = false; continue; }
+      // false: kept or sent when the item names the key, never added.
+      if (v === false) { if (has(prev, k)) out[k] = false; else delete out[k]; continue; }
       if (hasValue(prev[k])) out[k] = typedEmpty(prev[k]);
-      else delete out[k];
+      // An explicit empty the item already holds stays (it masks a lower layer).
+      else if (!has(prev, k)) delete out[k];
     }
     return out;
   }
@@ -57,13 +60,13 @@
       vision: (out, prev, v) => { out.vision = !!v; },
       disable_streaming: (out, prev, v) => {
         if (v) out.disable_streaming = true;
-        else if (prev.disable_streaming === true) out.disable_streaming = false;
+        else if (has(prev, "disable_streaming")) out.disable_streaming = false;
         else delete out.disable_streaming;
       },
       prompt_cache: (out, prev, v) => {
         const b = !!v;
         if (b !== promptCacheDefault(providerKind)) out.prompt_cache = b;
-        else if (Object.prototype.hasOwnProperty.call(prev, "prompt_cache")) out.prompt_cache = b;
+        else if (has(prev, "prompt_cache")) out.prompt_cache = b;
         else delete out.prompt_cache;
       },
     });

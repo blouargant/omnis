@@ -1,8 +1,8 @@
 // The Models page of the Settings dialog: providers and models in one list
 // (Providers / Models tabs), the section actions (add a provider or a model,
-// General, edit as JSON), the provider page (provider:<name>), the General
-// page (general) and the JSON page (json:models). The model page
-// (model:<name>) comes later; a placeholder stands in for it.
+// General, edit as JSON), the provider page (provider:<name>), the model page
+// (model:<name>), the General page (general) and the JSON pages (json:models,
+// json:models:<model>).
 // Writes go through the section store (OS.store.default): selects and toggles
 // with change(), edit blocks and menus with save(). The store's afterWrite
 // hook arms the restart banner when the embedder changes.
@@ -82,7 +82,7 @@
       if (!isCurrent()) return;
       src.health = h;
       if (onHealth) onHealth();
-    });
+    }).catch(() => { /* a repaint error must not surface as an unhandled rejection */ });
     const [err] = await Promise.all([forceLoad(handle()), forceLoad(agentH())]);
     src.error = err;
     const ad = agentH().doc();
@@ -751,47 +751,419 @@
     });
   }
 
-  // ---- model page (placeholder until the model editor lands) ----
+  // ---- model page ----
+  // The kind of a model's provider: the model's inline provider, else its
+  // provider_ref's kind (read from the doc given, the store's draft in writes).
+  function modelKind(d, m) {
+    if (!m) return "";
+    if (m.provider) return str(m.provider);
+    const pk = keyOf(d && d.providers, m.provider_ref);
+    return pk ? str(d.providers[pk].kind) : "";
+  }
+
+  const isEmptyField = (v) => v == null || v === "" || v === 0 || v === false;
+
+  // The mutation applying values to a model through applyModelEdit. A key of
+  // `ifEmpty` is only set when the model holds no value for it (prefills).
+  function modelMutation(name, values, ifEmpty) {
+    return (d) => {
+      const k = keyOf(d.models, name);
+      if (!k) throw gone(name);
+      const m = d.models[k];
+      const vals = Object.assign({}, values);
+      for (const key of Object.keys(ifEmpty || {})) {
+        if (isEmptyField(m[key])) vals[key] = ifEmpty[key];
+      }
+      d.models[k] = M.applyModelEdit(m, vals, modelKind(d, m));
+    };
+  }
+  const changeModel = (name, values) => handle().change(modelMutation(name, values)).then(afterWrite);
+
+  // The body of a List / Detect call: the provider_ref (its key stays on the
+  // server), else a model's inline provider settings. Always a POST body.
+  function providerBody(m) {
+    const ref = str(m.provider_ref).trim();
+    if (ref) return { provider_ref: ref };
+    const provider = str(m.provider).trim();
+    if (!provider) return null;
+    const b = { provider };
+    if (m.api_key) b.api_key = m.api_key;
+    if (m.base_url) b.base_url = m.base_url;
+    return b;
+  }
+
+  async function postJSON(path, body) {
+    try {
+      const r = await apiFetch(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      let j = {};
+      try { j = await r.json(); } catch (_) { /* no body */ }
+      if (!r.ok) return { ok: false, error: j.error || r.statusText || "HTTP " + r.status };
+      return { ok: true, body: j };
+    } catch (e) {
+      return { ok: false, error: (e && e.message) || String(e) };
+    }
+  }
+
+  // numberInputs turns an edit block's text inputs (in field order) into
+  // number inputs; a field's tip goes on its wrapper.
+  function numberInputs(blk, fields) {
+    const inputs = blk.querySelectorAll(".sx-field > input.sx-input");
+    fields.forEach((f, i) => {
+      const input = inputs[i];
+      if (!input) return;
+      input.type = "number";
+      input.min = "0";
+      input.step = f.int ? "1" : "any";
+      input.inputMode = f.int ? "numeric" : "decimal";
+      if (f.tip) input.closest(".sx-field").setAttribute("data-tip", f.tip);
+    });
+    return inputs;
+  }
+
+  // parseNumber reads a number field: "" is undefined (cleared), else a
+  // number of 0 or more (whole when int). Returns {value} or {error}.
+  function parseNumber(key, raw, int) {
+    const t = str(raw).trim();
+    if (!t) return { value: undefined };
+    const n = Number(t);
+    if (!Number.isFinite(n) || n < 0) return { error: T("set.models.err.number", { key }) };
+    if (int && !Number.isInteger(n)) return { error: T("set.models.err.integer", { key }) };
+    return { value: n };
+  }
+
+  const numText = (v, zeroIsEmpty) => (v == null || v === "" || (zeroIsEmpty && v === 0) ? "" : String(v));
+  const statusLine = () => { const s = el("div", "sx-test-status"); s.setAttribute("role", "status"); return s; };
+  const setStatus = (s, cls, text) => { s.className = "sx-test-status" + (cls ? " " + cls : ""); s.textContent = text; };
+
+  const PREFILL_KEYS = ["context_length", "input_token_price_per_million", "cached_input_token_price_per_million",
+    "cache_creation_token_price_per_million", "output_token_price_per_million", "dim", "embedding"];
+
+  // The Connection block: the provider select (saved at once) and the model
+  // id with List models. A picked id may carry LiteLLM metadata: the fields
+  // the model leaves empty are filled with it when the block is saved.
+  function connectionBlock(name, m) {
+    const box = el("div", "sx-agent-general");
+    const d = docOf();
+    const provs = isObj(d.providers) ? Object.keys(d.providers) : [];
+    const cur = str(m.provider_ref);
+    const match = provs.find((p) => lc(p) === lc(cur));
+    const opts = provs.map((p) => ({ value: p, label: p }));
+    if (cur && !match) opts.push({ value: cur, label: cur });
+    if (!cur) opts.unshift({ value: "", label: m.provider ? T("set.models.inlineProvider", { kind: str(m.provider) }) : "—" });
+    box.appendChild(OS.ui.selectField({
+      label: T("set.models.field.provider"),
+      value: match || cur,
+      options: opts,
+      onChange: (val) => { if (val) changeModel(name, { provider_ref: val }); },
+    }));
+
+    let pending = null; // {id, values}: the metadata of the picked id
+    const note = el("p", "settings-hint sx-models-prefill");
+    note.hidden = true;
+    const clearPending = () => { pending = null; note.hidden = true; };
+    const blk = keyed("model-id", OS.ui.editBlock({
+      fields: [{ key: "model", label: T("set.models.field.modelId"), value: str(m.model) }],
+      onSave: async (v) => {
+        const id = str(v.model).trim();
+        if (!id) return invalid(T("set.models.err.modelId"));
+        const fill = pending && pending.id === id ? pending.values : null;
+        const res = afterWrite(await handle().save(modelMutation(name, { model: id }, fill)));
+        if (res && res.ok) clearPending();
+        return res;
+      },
+    }));
+    const input = blk.querySelector("input.sx-input");
+    input.spellcheck = false;
+    input.autocomplete = "off";
+
+    const bar = el("div", "sx-instr-bar");
+    const listBtn = el("button", "sx-action", T("set.models.listModels"));
+    listBtn.type = "button";
+    bar.appendChild(listBtn);
+    const status = statusLine();
+    const picker = el("div", "sx-models-pick");
+    picker.hidden = true;
+    const filter = el("input", "sx-input sx-models-pick-filter");
+    filter.type = "text";
+    filter.placeholder = T("set.models.pickFilter");
+    filter.autocomplete = "off";
+    filter.spellcheck = false;
+    filter.setAttribute("aria-label", T("set.models.pickFilter"));
+    const list = el("div", "sx-models-pick-list");
+    picker.appendChild(filter);
+    picker.appendChild(list);
+
+    let models = [];
+    function paintPick() {
+      list.innerHTML = "";
+      const q = lc(filter.value);
+      const shown = q ? models.filter((x) => lc(x.id).includes(q) || lc(x.display_name).includes(q)) : models;
+      if (!shown.length) { list.appendChild(el("div", "settings-hint sx-models-pick-empty", T("set.models.noMatch"))); return; }
+      for (const x of shown) {
+        const b = el("button", "sx-models-pick-item");
+        b.type = "button";
+        b.appendChild(el("span", "sx-models-pick-id", x.id));
+        if (x.display_name && x.display_name !== x.id) b.appendChild(el("span", "sx-models-pick-name", x.display_name));
+        b.addEventListener("click", () => pick(x));
+        list.appendChild(b);
+      }
+    }
+    filter.addEventListener("input", paintPick);
+
+    function pick(x) {
+      const now = modelOf(name) || m;
+      const values = {};
+      for (const k of PREFILL_KEYS) {
+        if (x[k] && isEmptyField(now[k])) values[k] = x[k];
+      }
+      input.value = x.id;
+      input.dispatchEvent(new Event("input"));
+      pending = Object.keys(values).length ? { id: x.id, values } : null;
+      if (pending) {
+        note.textContent = T("set.models.prefillNote", { keys: Object.keys(values).map((k) => k + " " + values[k]).join(", ") });
+        note.hidden = false;
+      } else note.hidden = true;
+      picker.hidden = true;
+      input.focus();
+    }
+    // A hand-typed id, or Cancel, drops the picked metadata.
+    input.addEventListener("input", () => {
+      if (pending && str(input.value).trim() !== pending.id) clearPending();
+    });
+    const cancel = blk.querySelector(".sx-edit-actions .btn-small:not(.sx-save)");
+    if (cancel) cancel.addEventListener("click", clearPending);
+
+    listBtn.addEventListener("click", async () => {
+      const body = providerBody(modelOf(name) || m);
+      if (!body) { setStatus(status, "is-fail", T("set.models.setProviderFirst")); return; }
+      listBtn.disabled = true;
+      picker.hidden = true;
+      setStatus(status, "", T("set.models.listing"));
+      const r = await postJSON("/api/providers/models", body);
+      listBtn.disabled = false;
+      if (!r.ok) {
+        setStatus(status, "is-fail", T("set.models.listFailed", { error: r.error }));
+        return;
+      }
+      models = asArr(r.body && r.body.models).filter((x) => x && x.id)
+        .sort((a, b) => str(a.id).localeCompare(str(b.id), undefined, { sensitivity: "base" }));
+      setStatus(status, "is-ok", T("set.models.listed", { count: models.length }));
+      filter.value = "";
+      paintPick();
+      picker.hidden = false;
+      filter.focus();
+    });
+
+    const err = blk.querySelector(".sx-edit-error");
+    for (const n of [bar, status, picker, note]) blk.insertBefore(n, err);
+    box.appendChild(blk);
+    return box;
+  }
+
+  const LIMIT_FIELDS = [
+    { key: "context_length", int: true },
+    { key: "max_output_tokens", int: true, tip: "set.models.maxOutputTip", zeroIsEmpty: true },
+    { key: "input_token_price_per_million" },
+    { key: "cached_input_token_price_per_million", tip: "set.models.cachedInputTip" },
+    { key: "cache_creation_token_price_per_million", tip: "set.models.cacheCreationTip" },
+    { key: "output_token_price_per_million" },
+  ];
+
+  function limitsBlock(name, m) {
+    const init = {};
+    for (const f of LIMIT_FIELDS) init[f.key] = numText(m[f.key], f.zeroIsEmpty);
+    const blk = keyed("limits", OS.ui.editBlock({
+      fields: LIMIT_FIELDS.map((f) => ({
+        key: f.key,
+        label: f.key,
+        value: init[f.key],
+        placeholder: f.key === "max_output_tokens" ? T("set.models.none") : "",
+      })),
+      onSave: async (v) => {
+        const ch = changedValues(init, v);
+        const edit = {};
+        for (const f of LIMIT_FIELDS) {
+          if (!hasOwn(ch, f.key)) continue;
+          const r = parseNumber(f.key, ch[f.key], f.int);
+          if (r.error) return invalid(r.error);
+          edit[f.key] = r.value;
+        }
+        if (!Object.keys(edit).length) return { ok: true };
+        return afterWrite(await handle().save(modelMutation(name, edit)));
+      },
+    }));
+    numberInputs(blk, LIMIT_FIELDS.map((f) => ({ int: f.int, tip: f.tip ? T(f.tip) : "" })));
+    blk.classList.add("sx-models-limits");
+    return blk;
+  }
+
+  function behaviourBlock(name, m) {
+    const box = el("div", "sx-agent-general");
+    const kind = modelKind(docOf(), m);
+    const def = M.promptCacheDefault(kind);
+    box.appendChild(OS.ui.toggleField({
+      label: T("set.models.streaming"),
+      hint: T("set.models.streamTip"),
+      checked: !m.disable_streaming,
+      onChange: (on) => changeModel(name, { disable_streaming: !on }),
+    }));
+    const cache = OS.ui.toggleField({
+      label: T("set.models.promptCache"),
+      hint: T("set.models.cacheDefault", { kind: kind || "?", state: T(def ? "set.models.on" : "set.models.off") }),
+      checked: m.prompt_cache == null ? def : !!m.prompt_cache,
+      onChange: (on) => changeModel(name, { prompt_cache: on }),
+    });
+    cache.setAttribute("data-tip", T("set.models.cacheTip"));
+    box.appendChild(cache);
+    box.appendChild(OS.ui.toggleField({
+      label: T("set.models.vision"),
+      hint: T("set.models.visionTip"),
+      checked: m.vision === true,
+      onChange: (on) => changeModel(name, { vision: on }),
+    }));
+    return box;
+  }
+
+  function embeddingBlock(name, m) {
+    const box = el("div", "sx-agent-general");
+    box.appendChild(OS.ui.toggleField({
+      label: T("set.models.embeddingToggle"),
+      hint: T("set.models.embeddingHint"),
+      checked: m.embedding === true,
+      onChange: (on) => changeModel(name, { embedding: on }),
+    }));
+    if (m.embedding !== true) return box;
+    const blk = keyed("dim", OS.ui.editBlock({
+      fields: [{ key: "dim", label: "dim", value: numText(m.dim, true), hint: T("set.models.dimHint") }],
+      onSave: async (v) => {
+        const r = parseNumber("dim", v.dim, true);
+        if (r.error) return invalid(r.error);
+        if (r.value === 0) return invalid(T("set.models.err.integer", { key: "dim" }));
+        return afterWrite(await handle().save(modelMutation(name, { dim: r.value })));
+      },
+    }));
+    const input = numberInputs(blk, [{ int: true }])[0];
+    const bar = el("div", "sx-instr-bar");
+    const detect = el("button", "sx-action", T("set.models.detect"));
+    detect.type = "button";
+    bar.appendChild(detect);
+    const status = statusLine();
+    detect.addEventListener("click", async () => {
+      const cur = modelOf(name) || m;
+      const id = str(cur.model).trim();
+      if (!id) { setStatus(status, "is-fail", T("set.models.setModelFirst")); return; }
+      const body = providerBody(cur);
+      if (!body) { setStatus(status, "is-fail", T("set.models.setProviderFirst")); return; }
+      body.model = id;
+      detect.disabled = true;
+      setStatus(status, "", T("set.models.detecting"));
+      const r = await postJSON("/api/providers/embedding-dim", body);
+      detect.disabled = false;
+      const dim = r.ok && r.body ? Number(r.body.dim) : 0;
+      if (!r.ok || !dim) {
+        setStatus(status, "is-fail", T("set.models.detectFailed", { error: r.ok ? T("set.models.noDim") : r.error }));
+        return;
+      }
+      input.value = String(dim);
+      input.dispatchEvent(new Event("input"));
+      setStatus(status, "is-ok", T("set.models.detected", { dim }));
+    });
+    const err = blk.querySelector(".sx-edit-error");
+    blk.insertBefore(bar, err);
+    blk.insertBefore(status, err);
+    box.appendChild(blk);
+    return box;
+  }
+
+  function usedByBlock(name) {
+    const box = el("div", "sx-models-used");
+    const refs = M.referencers(docOf(), src.agents, name, "model");
+    const agents = new Set(M.agentReferencers(src.agents, name));
+    if (!refs.length) box.appendChild(el("p", "settings-hint sx-conn-line", T("set.models.notUsed")));
+    for (const r of refs) {
+      const b = el("button", "sx-chip sx-models-link", r);
+      b.type = "button";
+      const route = agents.has(r) ? { section: "agents", item: "agent:" + r } : { section: "models", item: "general" };
+      b.addEventListener("click", () => go(route));
+      box.appendChild(b);
+    }
+    return box;
+  }
+
   function paintModel(host, name) {
     const m = modelOf(name);
     if (!m) return;
     const it = modelList().find((x) => lc(x.name) === lc(name)) || { name, meta: "", usedBy: [] };
-    const box = el("div", "sx-agent-general");
-    box.appendChild(el("p", "settings-hint sx-conn-line", T("set.models.modelSoon")));
-    const jsonBtn = el("button", "sx-action", T("set.models.editJson"));
-    jsonBtn.type = "button";
-    jsonBtn.addEventListener("click", () => go({ section: "models", item: "json:models" }));
-    box.appendChild(jsonBtn);
-    OS.ui.detailPage(host, {
+    const h = m.provider_ref ? healthOf(m.provider_ref) : null;
+    const bad = !!h && h.ok === false;
+    const page = OS.ui.detailPage(host, {
       crumbs: crumbs([{ label: name }]),
       title: name,
       badges: modelBadges(it),
-      description: modelMeta(it),
-      blocks: [{ el: box }],
+      description: bad ? T("set.models.providerUnreachable", { provider: str(m.provider_ref), error: h.error || "" }) : it.meta,
+      blocks: [
+        { title: T("set.models.block.connection"), el: connectionBlock(name, m) },
+        { title: T("set.models.block.limits"), el: limitsBlock(name, m) },
+        { title: T("set.models.block.behaviour"), el: behaviourBlock(name, m) },
+        { title: T("set.models.block.embedding"), el: embeddingBlock(name, m) },
+        { title: T("set.models.block.modelUsedBy"), el: usedByBlock(name) },
+      ],
       menu: [
         { label: T("set.models.duplicate"), onClick: () => duplicate("model", name) },
+        { label: T("set.models.editJson"), onClick: () => go({ section: "models", item: "json:models:" + name }) },
         deleteModelEntry(name),
       ],
     });
+    page.classList.add("sx-models-model");
+    if (bad) {
+      const d = page.querySelector(".sx-detail-desc");
+      if (d) d.classList.add("is-error");
+    }
   }
 
-  // ---- the JSON page ----
-  const pretty = () => JSON.stringify(handle().doc() || {}, null, 2);
+  // ---- the JSON pages ----
+  // json:models edits the whole doc, json:models:<name> one model (v.name).
+  function jsonValue(v) {
+    if (!v.name) return handle().doc() || {};
+    return modelOf(v.name) || {};
+  }
+  const pretty = (v) => JSON.stringify(jsonValue(v), null, 2);
+
+  // credentialsChanged tells whether an api_key or base_url of a provider or
+  // of a model itself differs between two docs (a sensitive write).
+  function credentialsChanged(before, after) {
+    for (const coll of ["providers", "models"]) {
+      const a = isObj(before && before[coll]) ? before[coll] : {};
+      const b = isObj(after && after[coll]) ? after[coll] : {};
+      for (const k of new Set(Object.keys(a).concat(Object.keys(b)))) {
+        const x = isObj(a[k]) ? a[k] : {};
+        const y = isObj(b[k]) ? b[k] : {};
+        if (str(x.api_key) !== str(y.api_key) || str(x.base_url) !== str(y.base_url)) return true;
+      }
+    }
+    return false;
+  }
 
   // After a write or a reload: refresh the text when it is untouched, else
   // flag the unsaved text as taken from an older version.
   function jsonChanged(v) {
     const p = v.json;
     if (!p) return;
+    if (v.name && !modelOf(v.name)) { go({ section: "models" }); return; }
     if (isDirtyBlock(p.blk)) {
-      p.state.stale = pretty() !== p.state.base;
+      p.state.stale = pretty(v) !== p.state.base;
       p.notice.hidden = !p.state.stale;
     } else paintJson(v);
   }
 
   function paintJson(v) {
     const host = v.host;
-    const text = pretty();
+    const name = v.name;
+    const text = pretty(v);
     const state = { base: text, stale: false };
     const notice = el("div", "sx-conn-stale");
     const blk = OS.ui.editBlock({
@@ -813,10 +1185,28 @@
           } catch (_) { ok = false; }
           if (!ok) return { ok: false, reason: "cancelled" };
         }
+        const before = handle().doc() || {};
+        const after = name
+          ? Object.assign({}, before, { models: Object.assign({}, before.models, { [keyOf(before.models, name) || name]: parsed }) })
+          : parsed;
+        const opts = credentialsChanged(before, after) ? {
+          confirm: {
+            title: T("set.models.credJsonTitle"),
+            message: T("set.models.credJsonMsg"),
+            confirmText: T("common.save"),
+            cancelText: T("common.cancel"),
+          },
+        } : undefined;
         const res = await handle().save((doc) => {
+          if (name) {
+            const k = keyOf(doc.models, name);
+            if (!k) throw gone(name);
+            doc.models[k] = parsed;
+            return;
+          }
           for (const k of Object.keys(doc)) delete doc[k];
           Object.assign(doc, parsed);
-        });
+        }, opts);
         if (res && res.ok) {
           state.base = JSON.stringify(parsed, null, 2);
           state.stale = false;
@@ -839,9 +1229,11 @@
     notice.appendChild(reloadBtn);
     blk.insertBefore(notice, blk.firstChild);
     OS.ui.detailPage(host, {
-      crumbs: crumbs([{ label: T("set.models.jsonTitle") }]),
-      title: T("set.models.jsonTitle"),
-      description: T("set.models.jsonHint"),
+      crumbs: name
+        ? crumbs([{ label: name, onClick: () => go({ section: "models", item: "model:" + name }) }, { label: "JSON" }])
+        : crumbs([{ label: T("set.models.jsonTitle") }]),
+      title: name ? name : T("set.models.jsonTitle"),
+      description: T(name ? "set.models.modelJsonHint" : "set.models.jsonHint"),
       blocks: [{ el: blk }],
     });
     v.json = { blk, state, notice };
@@ -855,6 +1247,14 @@
       paintFn(v);
     });
     if (item === "json:models") return page("json", "", T("set.models.jsonTitle"), paintJson);
+    if (item.startsWith("json:models:")) {
+      const name = item.slice("json:models:".length);
+      return page("json", name, name, (v) => {
+        if (!modelOf(name)) { go({ section: "models" }); return; }
+        v.name = keyOf(docOf().models, name);
+        paintJson(v);
+      });
+    }
     if (item === "general") return page("general", "", T("set.models.general"), (v) => paintGeneral(v.host));
     if (item.startsWith("provider:")) {
       const name = item.slice("provider:".length);

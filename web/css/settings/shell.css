@@ -315,3 +315,15 @@ textarea.sx-input.sx-instr-input { font-family: var(--font-mono, ui-monospace, m
 /* Models section */
 .sx-models-used { display: flex; flex-wrap: wrap; gap: 6px; }
 .sx-detail-desc.is-error { color: var(--danger-fg); overflow-wrap: anywhere; }
+.sx-models-prefill { margin: 4px 0 0; overflow-wrap: anywhere; }
+.sx-models-pick { margin-top: 6px; border: 1px solid var(--border); border-radius: var(--radius-sm, 6px); background: var(--bg-raised, var(--bg)); padding: 6px; }
+.sx-models-pick-filter { width: 100%; box-sizing: border-box; margin-bottom: 6px; }
+.sx-models-pick-list { max-height: 240px; overflow-y: auto; display: flex; flex-direction: column; }
+.sx-models-pick-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; width: 100%; text-align: left; padding: 6px 8px; border: 0; border-radius: var(--radius-sm, 6px); background: transparent; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+.sx-models-pick-item:hover, .sx-models-pick-item:focus-visible { background: var(--bg-raised-hover); }
+.sx-models-pick-id { font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; overflow-wrap: anywhere; }
+.sx-models-pick-name { color: var(--text-muted); font-size: 12px; }
+.sx-models-pick-empty { padding: 6px 8px; margin: 0; }
+.sx-models-limits { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); column-gap: 12px; }
+.sx-models-limits > .sx-edit-error, .sx-models-limits > .sx-edit-actions { grid-column: 1 / -1; }
+.sx-models-limits .sx-field-label { overflow-wrap: anywhere; }
