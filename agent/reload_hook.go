@@ -34,3 +34,8 @@ func requestReload() bool {
 	fn()
 	return true
 }
+
+// RequestReload fires the process-wide hot-reload trigger, if one is set, and
+// reports whether it fired. Server routes that edit agent configuration call
+// it so the running generation picks the change up.
+func RequestReload() bool { return requestReload() }

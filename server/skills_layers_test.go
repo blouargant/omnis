@@ -178,8 +178,13 @@ func TestSkillUserOnlyDeleteUnchanged(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(user, "SKILL.md"), []byte("---\nname: u\ndescription: d\n---\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if w := do(t, f.r, http.MethodPost, "/api/skills/agents/helper/skills/u", nil); w.Code != 204 {
-		t.Fatalf("link: %d %s", w.Code, w.Body.String())
+	// A second linked skill keeps the list non-empty once u is unlinked (an
+	// empty list would mean every skill: see skills_links_test.go).
+	f.sysSkill(t, "keep", map[string]string{"SKILL.md": "---\nname: keep\ndescription: d\n---\n"})
+	for _, s := range []string{"keep", "u"} {
+		if w := do(t, f.r, http.MethodPost, "/api/skills/agents/helper/skills/"+s, nil); w.Code != 204 {
+			t.Fatalf("link %s: %d %s", s, w.Code, w.Body.String())
+		}
 	}
 	w := do(t, f.r, http.MethodDelete, "/api/skills/registry/u", nil)
 	if w.Code != 409 || skillBody(t, w.Body.Bytes())["code"] != "LINKED_IN_AGENTS" {

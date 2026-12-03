@@ -5,7 +5,6 @@ import (
 	"archive/zip"
 	"bytes"
 	"compress/gzip"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -21,9 +20,9 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/blouargant/omnis/agent"
+	"github.com/blouargant/omnis/internal/configedit"
 	depcheck "github.com/blouargant/omnis/internal/deps"
 	"github.com/blouargant/omnis/internal/paths"
-	"github.com/blouargant/omnis/internal/registries"
 	"github.com/blouargant/omnis/internal/registrymeta"
 	skillpkg "github.com/blouargant/omnis/internal/skills"
 )
@@ -907,11 +906,45 @@ func registerSkillsRoutes(rg *gin.RouterGroup, deps skillsDeps) {
 					gin.H{"agents": linkedAgents}))
 				return
 			}
-			// Remove the skill from each agent's list when force=1.
-			for _, a := range agents {
-				if slices.Contains(a.Skills, name) {
-					_, _ = registries.RemoveSkillFromAgent(deps.AgentsRegistryReadDir, deps.AgentsRegistryWriteDir, a.Name, name)
+			// force=1: plan every unlink first, so a refusal or a read error
+			// changes nothing; then write, and abort before the skill dir is
+			// removed if a write fails.
+			var plans []unlinkPlan
+			var emptied []string
+			for _, a := range linkedAgents {
+				p, ok, err := planUnlink(a, name)
+				switch {
+				case errors.Is(err, errSkillsWouldBeEmpty):
+					emptied = append(emptied, a)
+				case err != nil:
+					c.JSON(http.StatusInternalServerError, skillsErrDetail("CONFIG_ERROR",
+						fmt.Sprintf("cannot unlink %q from agent %q: %v", name, a, err), gin.H{"agents": []string{a}}))
+					return
+				case ok:
+					plans = append(plans, p)
 				}
+			}
+			if len(emptied) > 0 {
+				c.JSON(http.StatusConflict, skillsErrDetail("SKILLS_WOULD_BE_EMPTY",
+					fmt.Sprintf("cannot unlink %q from %s: %v", name, strings.Join(emptied, ", "), errSkillsWouldBeEmpty),
+					gin.H{"agents": emptied}))
+				return
+			}
+			var done []string
+			for _, p := range plans {
+				if err := p.apply(); err != nil {
+					if len(done) > 0 {
+						agent.RequestReload()
+					}
+					c.JSON(http.StatusInternalServerError, skillsErrDetail("CONFIG_ERROR",
+						fmt.Sprintf("cannot unlink %q from agent %q: %v; the skill was not deleted", name, p.agent, err),
+						gin.H{"agents": []string{p.agent}, "unlinked": done}))
+					return
+				}
+				done = append(done, p.agent)
+			}
+			if len(done) > 0 {
+				defer agent.RequestReload()
 			}
 		}
 		// Delete from the home-anchored write dir only (never delete from dev checkout).
@@ -959,15 +992,18 @@ func registerSkillsRoutes(rg *gin.RouterGroup, deps skillsDeps) {
 			c.JSON(http.StatusNotFound, skillsErr("AGENT_NOT_FOUND", err.Error()))
 			return
 		}
-		registrySkillDir := filepath.Join(deps.RegistryDir, skillName)
-		if _, err := os.Stat(registrySkillDir); os.IsNotExist(err) {
+		if deps.findSkillDir(skillName) == "" {
 			c.JSON(http.StatusNotFound, skillsErr("NOT_FOUND",
 				fmt.Sprintf("skill %q not found in registry", skillName)))
 			return
 		}
-		if _, err := registries.AddSkillToAgent(deps.AgentsRegistryReadDir, deps.AgentsRegistryWriteDir, agentName, skillName); err != nil {
+		added, err := linkSkills(agentName, skillName)
+		if err != nil {
 			c.JSON(http.StatusInternalServerError, skillsErr("CONFIG_ERROR", err.Error()))
 			return
+		}
+		if len(added) > 0 {
+			agent.RequestReload()
 		}
 		c.Status(http.StatusNoContent)
 	})
@@ -984,9 +1020,21 @@ func registerSkillsRoutes(rg *gin.RouterGroup, deps skillsDeps) {
 			c.JSON(http.StatusNotFound, skillsErr("AGENT_NOT_FOUND", err.Error()))
 			return
 		}
-		if _, err := registries.RemoveSkillFromAgent(deps.AgentsRegistryReadDir, deps.AgentsRegistryWriteDir, agentName, skillName); err != nil {
+		p, ok, err := planUnlink(agentName, skillName)
+		if errors.Is(err, errSkillsWouldBeEmpty) {
+			c.JSON(http.StatusConflict, skillsErrDetail("SKILLS_WOULD_BE_EMPTY",
+				fmt.Sprintf("cannot unlink %q from %s: %v", skillName, agentName, err), gin.H{"agents": []string{agentName}}))
+			return
+		}
+		if err == nil && ok {
+			err = p.apply()
+		}
+		if err != nil {
 			c.JSON(http.StatusInternalServerError, skillsErr("CONFIG_ERROR", err.Error()))
 			return
+		}
+		if ok {
+			agent.RequestReload()
 		}
 		c.Status(http.StatusNoContent)
 	})
@@ -1015,41 +1063,20 @@ func registerSkillsRoutes(rg *gin.RouterGroup, deps skillsDeps) {
 		}
 
 		if req.Action == "none" {
-			// Read from read dir; write to home-anchored write dir.
-			readAgentPath := filepath.Join(deps.AgentsRegistryReadDir, agentName, "agent.json")
-			data, err := os.ReadFile(readAgentPath)
+			// An empty skills list means every skill at runtime, so "none"
+			// cannot be expressed as a list: refuse rather than grant all.
+			entry, err := mergedAgentEntry(agentName)
 			if err != nil {
 				c.JSON(http.StatusInternalServerError, skillsErr("CONFIG_ERROR", err.Error()))
 				return
 			}
-			var entry map[string]any
-			if err := json.Unmarshal(data, &entry); err != nil {
-				c.JSON(http.StatusInternalServerError, skillsErr("CONFIG_ERROR", err.Error()))
+			if len(configedit.AgentSkills(entry)) == 0 {
+				c.JSON(http.StatusOK, gin.H{"removed": []string{}})
 				return
 			}
-			removed := []string{}
-			if raw, ok := entry["skills"]; ok {
-				if list, ok := raw.([]any); ok {
-					for _, item := range list {
-						if s, ok := item.(string); ok {
-							removed = append(removed, s)
-						}
-					}
-				}
-			}
-			entry["skills"] = []string{}
-			out, _ := json.MarshalIndent(entry, "", "  ")
-			out = append(out, '\n')
-			writeAgentPath := filepath.Join(deps.AgentsRegistryWriteDir, agentName, "agent.json")
-			if err := os.MkdirAll(filepath.Dir(writeAgentPath), 0o755); err != nil {
-				c.JSON(http.StatusInternalServerError, skillsErr("CONFIG_ERROR", err.Error()))
-				return
-			}
-			if err := os.WriteFile(writeAgentPath, out, 0o644); err != nil {
-				c.JSON(http.StatusInternalServerError, skillsErr("CONFIG_ERROR", err.Error()))
-				return
-			}
-			c.JSON(http.StatusOK, gin.H{"removed": removed})
+			c.JSON(http.StatusConflict, skillsErrDetail("SKILLS_WOULD_BE_EMPTY",
+				fmt.Sprintf("cannot unlink every skill from %s: %v", agentName, errSkillsWouldBeEmpty),
+				gin.H{"agents": []string{agentName}}))
 			return
 		}
 
@@ -1059,14 +1086,17 @@ func registerSkillsRoutes(rg *gin.RouterGroup, deps skillsDeps) {
 			c.JSON(http.StatusInternalServerError, skillsErr("FS_ERROR", err.Error()))
 			return
 		}
-		var linked []string
+		linked := make([]string, 0, len(skillsList))
 		for _, sk := range skillsList {
-			if _, err := registries.AddSkillToAgent(deps.AgentsRegistryReadDir, deps.AgentsRegistryWriteDir, agentName, sk.Name); err == nil {
-				linked = append(linked, sk.Name)
-			}
+			linked = append(linked, sk.Name)
 		}
-		if linked == nil {
-			linked = []string{}
+		added, err := linkSkills(agentName, linked...)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, skillsErr("CONFIG_ERROR", err.Error()))
+			return
+		}
+		if len(added) > 0 {
+			agent.RequestReload()
 		}
 		c.JSON(http.StatusOK, gin.H{"linked": linked})
 	})
