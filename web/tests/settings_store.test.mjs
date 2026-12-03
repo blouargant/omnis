@@ -256,3 +256,22 @@ test("diffDoc", () => {
   assert.equal(diffDoc({ a: [1] }, { a: [1, 2] }), true);
   assert.equal(diffDoc({ a: { x: null } }, { a: {} }), true);
 });
+
+test("a section loaded as null is edited from an empty doc", async () => {
+  const h = harness({ data: null });
+  const s = h.store.section("mcp");
+  await s.load();
+  const res = await s.save((d) => { d.servers = { a: { command: "x" } }; });
+  assert.deepEqual(res, { ok: true });
+  assert.deepEqual(putsOf(h.calls)[0].body.data, { servers: { a: { command: "x" } } });
+});
+
+test("a save's message reaches the saved event", async () => {
+  const h = harness();
+  const s = h.store.section("mcp");
+  await s.load();
+  await s.save((d) => { d.a = 2; }, { message: "Added: x" });
+  assert.equal(h.events.find((e) => e.type === "saved").message, "Added: x");
+  await s.save((d) => { d.a = 3; });
+  assert.equal(h.events.filter((e) => e.type === "saved")[1].message, undefined);
+});

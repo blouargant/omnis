@@ -1355,5 +1355,6 @@
   "set.conn.imported": "Añadidos: {names}",
   "set.conn.importRenamed": "renombrados: {names}",
   "set.conn.importInputs": "entradas renombradas: {ids}",
-  "set.conn.loadFailed": "No se pudo cargar la configuración {what}."
+  "set.conn.loadFailed": "No se pudo cargar la configuración {what}.",
+  "set.conn.commandHint": "Solo el programa (p. ej. npx o uvx): sus argumentos y su entorno se configuran en la página del servidor una vez añadido."
 }

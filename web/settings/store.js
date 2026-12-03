@@ -121,8 +121,9 @@
           try { ok = await deps.confirm(c); } catch (_) { ok = false; }
           if (!ok) return { ok: false, reason: "cancelled" };
         }
-        const before = clone(doc);
-        const draft = clone(doc);
+        // A section no layer defines loads as null: edit it from an empty doc.
+        const before = doc == null ? {} : clone(doc);
+        const draft = clone(before);
         try {
           for (const m of g.mutates) m(draft);
         } catch (e) {
@@ -137,6 +138,7 @@
         etag = (res.body && res.body.etag) || (res.headers && res.headers.etag) || etag;
         const reloadFailed = await reload();
         const ev = { type: "saved", section: name, undo: undoOf(before, etag) };
+        if (g.message) ev.message = g.message;
         if (reloadFailed) ev.reloadFailed = true;
         notify(ev);
         changed();
@@ -172,6 +174,8 @@
           if (!group) group = { mutates: [], confirms: [], resolvers: [], timer: null };
           group.mutates.push(mutate);
           if (o && o.confirm) group.confirms.push(o.confirm);
+          // A caller's text for the Saved toast (the last one of a burst wins).
+          if (o && o.message) group.message = o.message;
           group.resolvers.push(resolve);
           if (group.timer != null) clearT(group.timer);
           group.timer = null;
@@ -238,7 +242,7 @@
       if (e.type === "saved") {
         invalidate(e.section);
         if (e.reloadFailed) toast(t("set.store.notApplied"), { actionLabel: t("set.toast.undo"), onAction: () => e.undo() });
-        else toast(t("set.store.saved"), { actionLabel: t("set.toast.undo"), onAction: () => e.undo() });
+        else toast(e.message || t("set.store.saved"), { actionLabel: t("set.toast.undo"), onAction: () => e.undo() });
       } else if (e.type === "undone") {
         invalidate(e.section);
         toast(e.reloadFailed ? t("set.store.notApplied") : t("set.store.undone"));

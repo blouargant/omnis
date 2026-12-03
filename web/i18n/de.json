@@ -1355,5 +1355,6 @@
   "set.conn.imported": "Hinzugefügt: {names}",
   "set.conn.importRenamed": "umbenannt: {names}",
   "set.conn.importInputs": "Eingaben umbenannt: {ids}",
-  "set.conn.loadFailed": "Die {what}-Konfiguration konnte nicht geladen werden."
+  "set.conn.loadFailed": "Die {what}-Konfiguration konnte nicht geladen werden.",
+  "set.conn.commandHint": "Nur das Programm (z. B. npx oder uvx): Argumente und Umgebung werden nach dem Hinzufügen auf der Seite des Servers festgelegt."
 }

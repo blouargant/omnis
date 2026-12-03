@@ -1355,5 +1355,6 @@
   "set.conn.imported": "Added: {names}",
   "set.conn.importRenamed": "renamed: {names}",
   "set.conn.importInputs": "inputs renamed: {ids}",
-  "set.conn.loadFailed": "The {what} configuration could not be loaded."
+  "set.conn.loadFailed": "The {what} configuration could not be loaded.",
+  "set.conn.commandHint": "Just the program (e.g. npx or uvx): its arguments and environment are set on the server's page once it is added."
 }

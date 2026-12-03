@@ -80,6 +80,7 @@ test("inputs-only import", () => {
   const r = M.mergeImport({}, JSON.stringify({ inputs: [{ id: "tok" }] }));
   assert.deepEqual(r.added, []);
   assert.deepEqual(r.doc.inputs, [{ id: "tok" }]);
+  assert.equal("servers" in r.doc, false);
 });
 test("search entries", () => {
   const e = M.connectorSearchEntries(M.connectorItems({ mcp, a2a, agents }));

@@ -102,8 +102,8 @@
     if (!Object.keys(incoming).length && !inIds.length) throw new Error("No servers or inputs found");
 
     const out = JSON.parse(JSON.stringify(doc || {}));
-    out.servers = out.servers || {};
-    const taken = new Set(Object.keys(out.servers));
+    if (Object.keys(incoming).length) out.servers = out.servers || {};
+    const taken = new Set(Object.keys(out.servers || {}));
     const added = [], renamed = [], inputs = [];
     for (const name of Object.keys(incoming)) {
       const n = uniqueName(name, taken);

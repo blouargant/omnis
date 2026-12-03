@@ -161,13 +161,11 @@
   async function duplicate(it) {
     const h = handleOf(it.kind);
     const key = keyOf(it.kind);
-    const doc = h.doc() || {};
-    const map = doc[key] || {};
-    if (!map[it.name]) return repaint();
-    const name = copyName(it.name, new Set(Object.keys(map)));
+    // The copy name is chosen against the doc of this write.
     afterWrite(await h.save((d) => {
-      d[key] = d[key] || {};
-      d[key][name] = JSON.parse(JSON.stringify(d[key][it.name]));
+      const map = d[key];
+      if (!map || !map[it.name]) return;
+      map[copyName(it.name, new Set(Object.keys(map)))] = JSON.parse(JSON.stringify(map[it.name]));
     }));
   }
 
@@ -180,7 +178,7 @@
       confirmText: T("set.conn.delete"),
       danger: true,
     };
-    afterWrite(await h.change((d) => {
+    afterWrite(await h.save((d) => {
       if (d && d[key]) delete d[key][it.name];
     }, { confirm }));
   }
@@ -307,7 +305,8 @@
           { value: "stdio", label: T("set.conn.type.stdio") },
           { value: "http", label: T("set.conn.type.http") },
         ] },
-        { key: "command", label: T("set.conn.field.command"), placeholder: "npx", showIf: (x) => x.type !== "http" },
+        { key: "command", label: T("set.conn.field.command"), placeholder: "npx",
+          hint: T("set.conn.commandHint"), showIf: (x) => x.type !== "http" },
         { key: "url", label: T("set.conn.field.url"), placeholder: "https://example.com/mcp", showIf: (x) => x.type === "http" },
       ],
       validate: (x) => {
@@ -371,21 +370,21 @@
       },
     });
     if (!v) return;
-    let result = summary;
-    const res = afterWrite(await h.save((d) => {
-      // Merge against the stored doc of this write (it may have moved since the dialog).
-      result = M.mergeImport(d, v.text);
-      for (const k of Object.keys(d)) delete d[k];
-      Object.assign(d, result.doc);
-    }));
-    if (!res || !res.ok || !result) return;
+    // The summary (shown in the Saved toast, with its Undo) comes from the
+    // dialog's check; the write merges again against its own doc.
     const parts = [];
-    if (result.added.length) parts.push(T("set.conn.imported", { names: result.added.join(", ") }));
-    if (result.renamed.length) {
-      parts.push(T("set.conn.importRenamed", { names: result.renamed.map((p) => p[0] + " → " + p[1]).join(", ") }));
+    if (summary) {
+      if (summary.added.length) parts.push(T("set.conn.imported", { names: summary.added.join(", ") }));
+      if (summary.renamed.length) {
+        parts.push(T("set.conn.importRenamed", { names: summary.renamed.map((p) => p[0] + " → " + p[1]).join(", ") }));
+      }
+      if (summary.inputs.length) parts.push(T("set.conn.importInputs", { ids: summary.inputs.join(", ") }));
     }
-    if (result.inputs.length) parts.push(T("set.conn.importInputs", { ids: result.inputs.join(", ") }));
-    if (parts.length) OS.ui.toast(parts.join(" · "), { timeoutMs: 10000 });
+    afterWrite(await h.save((d) => {
+      const r = M.mergeImport(d, v.text);
+      for (const k of Object.keys(d)) delete d[k];
+      Object.assign(d, r.doc);
+    }, parts.length ? { message: parts.join(" · ") } : undefined));
   }
 
   function sectionMenu() {
@@ -401,6 +400,7 @@
   }
 
   // ---- list page ----
+  let filterText = "";
   function paint(host) {
     const tab = getTab();
     const all = items();
@@ -423,21 +423,31 @@
       },
     });
     const page = host.querySelector(".sx-list");
-    const notes = [];
-    if (!src.mcpOk) notes.push(T("set.conn.loadFailed", { what: "MCP" }));
-    if (!src.a2aOk) notes.push(T("set.conn.loadFailed", { what: "A2A" }));
-    for (const n of notes) page.appendChild(el("p", "settings-hint sx-conn-note", n));
+    // The filter text survives a repaint (a write, a tab switch, a sign-in).
+    const filter = page.querySelector(".sx-filter");
+    if (filter) {
+      filter.addEventListener("input", () => { filterText = filter.value; });
+      if (filterText) {
+        filter.value = filterText;
+        filter.dispatchEvent(new Event("input"));
+      }
+    }
+    // Notes go above the "Browse registries" link.
+    const footer = page.querySelector(".sx-footer-link");
+    const addNote = (text) => page.insertBefore(el("p", "settings-hint sx-conn-note", text), footer);
+    if (!src.mcpOk) addNote(T("set.conn.loadFailed", { what: "MCP" }));
+    if (!src.a2aOk) addNote(T("set.conn.loadFailed", { what: "A2A" }));
     if (src.apps && (tab === "all" || tab === "mcp")) {
-      const line = src.apps.mode === "proxy"
+      addNote(src.apps.mode === "proxy"
         ? T("set.mcp.appsModeProxy", { origin: src.apps.apps_origin || "" })
-        : T("set.mcp.appsModeSealed");
-      page.appendChild(el("p", "settings-hint sx-conn-note", line));
+        : T("set.mcp.appsModeSealed"));
     }
   }
 
   async function renderList(host) {
     const seq = ++renderSeq;
     current = { host };
+    filterText = ""; // a new visit starts unfiltered
     subscribe();
     host.innerHTML = "";
     host.appendChild(el("div", "sx-meta", T("set.overview.loading")));
