@@ -1,8 +1,8 @@
 # Agents Settings
 
 The **Settings → Agents** panel is the central place for managing the agent
-fleet. Changes are saved to `agents.json` (global list, models, squads,
-globals) and to individual files under `registry/agents/<name>/` (per-agent
+fleet. Changes are saved to `agents.json` (global list, squads,
+fleet settings) and to individual files under `registry/agents/<name>/` (per-agent
 definitions and instructions).
 
 The section opens on a list with three tabs — **Agents**, **Squads** and
@@ -161,17 +161,7 @@ they were written with; comparisons ignore case.
 
 Delete a non-default squad from the row's **⋯** menu.
 
-### Graph view (removed)
-
-The previous editor had a **Graph** view that visualised the
-selected squad's structure as a left-to-right delegation tree — the leader (or,
-for a leaderless squad, its single agent) on the left, its members in a column to
-the right, and each member's own nested sub-agents further right. For the **Omnis
-router** squad the graph instead shows Omnis and every squad it can route to (each
-with its member count and leader). Hover a node for its model tier and
-description; click an agent node to open a read-only info panel for that agent (or
-jump from there to its full configuration), or a routable-squad node (in the Omnis
-graph) to drill into that squad's graph.
+The squad graph view of the previous editor was removed in the redesign.
 
 ### The Omnis router squad
 
@@ -188,29 +178,9 @@ in `agents.json` (or `OMNIS_ROUTER_SQUAD=none`) — new chats then start on the
 
 ---
 
-## Remotes
+## Remote agents
 
-Browse and install agent definitions and squad templates from remote Git
-repositories (GitHub, GitLab, Gitea). The left sidebar switches between
-**Agents** and **Squads** registry views.
-
-Remote agent repositories follow this layout:
-
-```
-repo/path/
-├── leader/
-│   ├── agent.json
-│   └── instruction.md   (optional)
-└── investigator/
-    └── agent.json
-```
-
-Installing an agent downloads all files in the matched directory to
-`$OMNIS_HOME/registry/agents/<name>/`. The install dialog offers
-**Enable in agents.json** to wire the agent in on the next
-hot-reload.
-
-Browse and install them from **Settings → Registries**.
+Browse and install agent definitions from remote Git repositories under **Settings → Registries**.
 
 ---
 

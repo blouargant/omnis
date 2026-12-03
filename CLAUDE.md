@@ -3786,8 +3786,9 @@ per-user `agents.json` no longer freezes the whole config. The engine lives in
 - **GOTCHA — an unchanged agents save must write no agent overlay.** The PUT
   drops `builtin:false` (the default) and drops `description`/`tools`/`skills`/
   `mcp_servers` when they equal the agent's `instruction.md` frontmatter, unless
-  the save also writes an instruction override; and the generic parsed PUT no
-  longer creates a file just to write an empty `{}` delta. Pinned by
+  the save also writes an instruction override; and the parsed PUT no
+  longer creates a missing target file just to write an empty `{}` delta (an
+  existing file is still rewritten, so restoring defaults works). Pinned by
   [server/config_agent_shipped_noop_test.go](server/config_agent_shipped_noop_test.go).
 - **Reads return the merged effective view**: `ResolveRuntimeSettings`,
   `mcp.LoadMerged`/`a2a.LoadMerged`, and the web-UI/settings readers
