@@ -1982,6 +1982,8 @@
   "set.regs.addHint": "Un dépôt GitHub, GitLab ou Gitea (ou un de ses dossiers) qui fournit des skills, agents, squads, serveurs MCP, pairs A2A, commandes ou jeux de règles de permissions.",
   "set.regs.addTitle": "Nouveau registre",
   "set.regs.added": "Registre {name} ajouté",
+  "set.regs.alreadyExisted": "Ce registre existait déjà : ses types de contenu ont été ajoutés",
+  "set.regs.truncated": "Ce dépôt est volumineux : l'arborescence a été tronquée, des éléments peuvent manquer.",
   "set.regs.allRegistries": "Tous les registres",
   "set.regs.browseEmpty": "Ce registre ne contient aucun élément de type {kind}.",
   "set.regs.browseFailed": "Impossible de lire {kind} de ce registre : {error}",

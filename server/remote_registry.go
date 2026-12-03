@@ -313,6 +313,12 @@ func registerRemoteRegistryCRUD(rg *gin.RouterGroup, readPath func() string, wri
 				}
 				list[i].Kinds = merged
 				list[i].Kind = ""
+				if n := strings.TrimSpace(req.Name); n != "" {
+					list[i].Name = n
+				}
+				if tk := strings.TrimSpace(req.Token); tk != "" {
+					list[i].Token = tk
+				}
 				if err := registries.SaveRegistries(writePath, list); err != nil {
 					c.JSON(http.StatusInternalServerError, skillsErr("FS_ERROR", err.Error()))
 					return

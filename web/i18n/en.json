@@ -1982,6 +1982,8 @@
   "set.regs.addHint": "A GitHub, GitLab or Gitea repository (or a folder of one) that serves skills, agents, squads, MCP servers, A2A peers, commands or permission rule-sets.",
   "set.regs.addTitle": "New registry",
   "set.regs.added": "Registry {name} added",
+  "set.regs.alreadyExisted": "This registry already existed: its content kinds were added",
+  "set.regs.truncated": "This repository is large: the tree was truncated, so some items may be missing.",
   "set.regs.allRegistries": "All registries",
   "set.regs.browseEmpty": "This registry has no {kind}.",
   "set.regs.browseFailed": "Could not read the {kind} of this registry: {error}",

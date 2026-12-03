@@ -66,20 +66,24 @@
 
   function browseItems(kind, body) {
     const k = kindOf(kind);
-    const list = arr(body && body[k.listKey]);
+    const all = arr(body && body[k.listKey]);
+    const isSentinel = (it) => it && (it.dir_path === "__truncated__" || it.name === "__truncated__");
+    const truncated = all.some(isSentinel);
+    const list = all.filter((it) => !isSentinel(it));
     const order = [];
     const by = new Map();
     for (const it of list) {
       const g = it.group || "";
       if (!by.has(g)) { by.set(g, []); order.push(g); }
       by.get(g).push({
-        name: it.name, dirPath: it.dir_path, description: it.description || "",
+        name: it.name || String(it.dir_path || "").split("/").filter(Boolean).pop() || "",
+        dirPath: it.dir_path, description: it.description || "",
         installed: !!it.installed, format: it.format || "", hasReadme: !!it.has_readme,
         extra: extraOf(k.id, it),
       });
     }
     order.sort((a, b) => (a === "" ? -1 : b === "" ? 1 : 0)); // ungrouped first, rest stable
-    return { groups: order.map((g) => ({ label: g, items: by.get(g) })), count: list.length };
+    return { groups: order.map((g) => ({ label: g, items: by.get(g) })), count: list.length, truncated };
   }
 
   // Read lazily (R1): the shared safe renderer lives in skills-model.js.

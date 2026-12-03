@@ -1982,6 +1982,8 @@
   "set.regs.addHint": "Un repositorio de GitHub, GitLab o Gitea (o una de sus carpetas) que ofrece skills, agentes, squads, servidores MCP, pares A2A, comandos o conjuntos de reglas de permisos.",
   "set.regs.addTitle": "Nuevo registro",
   "set.regs.added": "Registro {name} añadido",
+  "set.regs.alreadyExisted": "Este registro ya existía: se añadieron sus tipos de contenido",
+  "set.regs.truncated": "Este repositorio es grande: el árbol se truncó, por lo que pueden faltar elementos.",
   "set.regs.allRegistries": "Todos los registros",
   "set.regs.browseEmpty": "Este registro no contiene {kind}.",
   "set.regs.browseFailed": "No se pudo leer {kind} de este registro: {error}",

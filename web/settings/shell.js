@@ -497,6 +497,11 @@
       if (L()) L().refreshEventSubs();
     },
   };
-  OS.shell = { registerSection, go, route: () => Object.assign({}, st.route), nextEscapeAction, isDetailRoute,
+  // refreshSearch re-runs the typed query, for a section whose search entries
+  // arrived after the keystroke.
+  function refreshSearch() {
+    if (st.open && searchEl && searchEl.value.trim()) updateSearch();
+  }
+  OS.shell = { registerSection, go, refreshSearch, route: () => Object.assign({}, st.route), nextEscapeAction, isDetailRoute,
     requireRestart: () => requireRestart(window.localStorage, window.SettingsLegacy) };
 })();

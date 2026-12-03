@@ -127,6 +127,29 @@ func TestRegistriesUnscopedPostNeedsKinds(t *testing.T) {
 	}
 }
 
+func TestRegistriesPostMergeAppliesTokenAndName(t *testing.T) {
+	r, file := unscopedFixture(t)
+	w := do(t, r, http.MethodPost, "/api/registries", map[string]any{
+		"url": "https://github.com/x/b", "kinds": []string{"skills"}, "name": " Renamed ", "token": " newtok ",
+	})
+	if w.Code != 201 {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	list, _ := registries.LoadRegistries(file)
+	if list[1].Name != "Renamed" || list[1].Token != "newtok" || len(list[1].EffectiveKinds()) != 2 {
+		t.Fatalf("%+v", list[1])
+	}
+	// An empty name and token clear nothing.
+	w = do(t, r, http.MethodPost, "/api/registries", map[string]any{"url": "https://github.com/x/b", "kinds": []string{"mcp"}})
+	if w.Code != 201 {
+		t.Fatalf("%d", w.Code)
+	}
+	list, _ = registries.LoadRegistries(file)
+	if list[1].Name != "Renamed" || list[1].Token != "newtok" {
+		t.Fatalf("%+v", list[1])
+	}
+}
+
 func TestScopedDeleteStillDemotes(t *testing.T) {
 	r, file := unscopedFixture(t)
 	if w := do(t, r, http.MethodDelete, "/api/skills/remotes/c", nil); w.Code != 204 {

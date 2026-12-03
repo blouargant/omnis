@@ -96,3 +96,19 @@ test("needsReload and search entries", () => {
   assert.deepEqual(e.route, { section: "registries", item: "registry:a" });
   assert.equal(e.label, "A");
 });
+
+test("browseItems drops the truncation sentinel and flags it", () => {
+  const r = M.browseItems("skills", { skills: [
+    { name: "a", dir_path: "a" },
+    { name: "__truncated__", dir_path: "__truncated__" },
+  ] });
+  assert.equal(r.truncated, true);
+  assert.equal(r.count, 1);
+  assert.equal(r.groups[0].items.length, 1);
+  assert.equal(M.browseItems("skills", { skills: [{ name: "a", dir_path: "a" }] }).truncated, false);
+});
+
+test("browseItems names a nameless item after its path", () => {
+  const r = M.browseItems("skills", { skills: [{ dir_path: "x/y/my-skill" }] });
+  assert.equal(r.groups[0].items[0].name, "my-skill");
+});

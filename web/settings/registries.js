@@ -173,6 +173,12 @@
     }
     const out = M.installResult(kind, res, { t: T });
     lastInstall.set(itemKey(reg.id, kind, it.dirPath), out);
+    // A skill install that merged commands / permission rule-sets changed the
+    // permissions document too.
+    if (kind === "skills" && out.deps && out.deps.length) {
+      const st = OS.store && OS.store.default;
+      if (st) await Promise.resolve().then(() => st.section("permissions").load({ force: true })).catch(() => {});
+    }
     const reloadErr = M.needsReload(kind) ? await reloadConfig() : null;
     const name = out.name || it.name;
     if (reloadErr) {
@@ -380,6 +386,7 @@
         return;
       }
       const res = M.browseItems(kind, body);
+      if (res.truncated) box.appendChild(el("p", "settings-hint", T("set.regs.truncated")));
       if (!res.count) {
         box.appendChild(el("p", "settings-hint", T("set.regs.browseEmpty", { kind: kindLabel(kind) })));
         return;
@@ -512,7 +519,9 @@
     }
     if (!r.ok) return saveError(r);
     const j = await r.json().catch(() => ({}));
-    OS.ui.toast(T("set.regs.added", { name: (j && j.name) || body.url }));
+    const existed = !!(j && j.id && src.remotes.some((x) => x && x.id === j.id));
+    OS.ui.toast(existed ? T("set.regs.alreadyExisted")
+      : T("set.regs.added", { name: (j && j.name) || body.url }));
     // Leave after the block took the saved values, or the leave guard asks.
     setTimeout(() => {
       go(j && j.id ? { section: "registries", item: "registry:" + j.id + (back ? ":" + back : "") }
@@ -722,7 +731,10 @@
   function search() {
     if (!searchLoad && !searchLoaded) {
       searchLoad = fetchRemotes().then(() => { searchLoaded = true; }, () => {})
-        .finally(() => { searchLoad = null; });
+        .finally(() => {
+          searchLoad = null;
+          if (OS.shell && OS.shell.refreshSearch) OS.shell.refreshSearch();
+        });
     }
     const kindEntries = M.KINDS.map((k) => ({
       label: T("set.regs.kindTitle", { kind: T(k.labelKey) }),

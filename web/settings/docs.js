@@ -85,7 +85,9 @@
       if (href.startsWith("#")) {
         a.addEventListener("click", (e) => {
           e.preventDefault();
-          scrollToAnchor(body, decodeURIComponent(href.slice(1)));
+          let id = href.slice(1);
+          try { id = decodeURIComponent(id); } catch (_) { /* keep the raw value */ }
+          scrollToAnchor(body, id);
         });
         return;
       }
