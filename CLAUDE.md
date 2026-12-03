@@ -6067,25 +6067,17 @@ so an existing Claude Code config is portable.
   So the server fires those two hooks **directly** via `Infrastructure.FireHook`
   (bypassing the bus) — SessionStart on `POST /api/sessions`, SessionEnd on
   `DELETE /api/sessions/:id` ([server/server.go](server/server.go)), both async.
-- **Web UI**: Settings → **Hooks** panel (`renderHooksForm` in
-  [web/settings.js](web/settings.js), styled by [web/css/settings/hooks.css](web/css/settings/hooks.css))
-  — an event-grouped editor (matcher cards + command/timeout rows) reusing the
-  generic config-editor routes (`GET/PUT /api/config/parsed/hooks`); `hooks` is
-  registered in the config name-map in [server/config.go](server/config.go). No
-  new server routes. The form renders `command`, `timeout` and a **`fail_closed`
-  checkbox** (i18n `set.hook.failClosed`). Every handler mutates the existing
-  command object's fields in place (`cmd.command = …`, `cmd.timeout = …`,
-  `cmd.fail_closed = …`) rather than rebuilding a fresh one, and the checkbox's
-  paint statement (`fcIn.checked = !!cmd.fail_closed`) never writes — so
-  rendering a hook cannot materialise a value the way the agents editor once
-  did. Unticking **deletes** the key rather than writing `false`, matching
-  `json:"fail_closed,omitempty"`, so an untouched config never churns.
+- **Web UI**: the **Settings → Hooks** section
+  ([web/settings/hooks.js](web/settings/hooks.js), see "Settings dialog")
+  replaces the old form (`renderHooksForm` in [web/settings.js](web/settings.js),
+  now unreachable). It writes through the section store and the generic
+  config routes (`GET/PUT /api/config/parsed/hooks`); a command's `fail_closed`
+  is deleted when unticked, never written `false`, and a command keeps the keys
+  the page does not show (`applyHookEdit`'s `from` index per row).
   `TestHooksConfigRoundTripPreservesFailClosed` ([server/config_hooks_test.go](server/config_hooks_test.go))
-  pins the GET→PUT survival: unlike `agent`, the `hooks` section has no
-  `cleanAgent`-style key allowlist, so it round-trips through the generic
-  `configedit.OverlayBytes` delta write.
+  pins the GET→PUT survival of `fail_closed`.
 
-  **Editing a SHIPPED hook through this form overrides it.** Hook layering is
+  **Editing a SHIPPED hook from Settings edits it in place.** Hook layering is
   additive (a user layer adds matcher entries beside the shipped ones), and a
   whole `{matcher, hooks:[…]}` block is one value compared by deep-equal. So the
   delta writer (`diffHooks`) writes, for an event still present, the edited entry
@@ -9089,6 +9081,8 @@ in later plans.
 | [automations.js](web/settings/automations.js) | The **Automations** section (old id `automation` aliased): see "Automations" below. |
 | [permissions-model.js](web/settings/permissions-model.js) | Pure, node-tested model of Permissions: `TIERS`, `MODES`, `canonical` (sorted-key JSON = a rule's identity and route key), `ruleText`, `ruleItems(doc, origins)` (rows; `shipped` = origin `system`), `findRule`, `applyRuleEdit` (keeps unshown keys; a string rule stays a string when it gains nothing), `setRules`/`removeRule`/`moveRule`/`addRule`, `permissionsSearchEntries`. |
 | [permissions.js](web/settings/permissions.js) | The **Permissions** section: see "Permissions" below. |
+| [hooks-model.js](web/settings/hooks-model.js) | Pure, node-tested model of Hooks: `EVENTS`, `matcherMeaning(event)` (tool / trigger / agent / null), `hookItems(doc, origins)` (rows per event; key = canonical JSON, `shipped` = origin `system`, `failClosed`), `findHook`, `applyHookEdit(entry, {matcher, commands})` (keeps unshown keys; each command's optional `from` = its index in the entry, so a removed or reordered row keeps its own unknown keys; `from:null` = a new row; `fail_closed` deleted when off), `replaceHook`/`removeHook`/`addHook`, `hooksSearchEntries`. |
+| [hooks.js](web/settings/hooks.js) | The **Hooks** section: see "Hooks" below. |
 | [assistant.js](web/settings/assistant.js) | The Helper chat (see "Settings Assistant"). |
 | [web/settings.js](web/settings.js) | The **legacy editors**, now an IIFE that only exposes **`window.SettingsLegacy`** `{mount(host, id), hasUnsaved(id?), invalidate(id), onDialogToggle(open), restart, refreshSchedules, refreshMcpAuth, refreshEventSubs}` — it no longer owns the dialog or `window.Settings`. |
 
@@ -9110,7 +9104,7 @@ in later plans.
   (its own Save/Discard, banner and Form/Raw toggle) inside the page. Merged
   sections show a **segmented switch** in the page head (none left today: Connectors
   and Skills & commands are rewritten and use their own tabs). A **seq guard** drops a stale async render when the user navigates
-  again mid-render. Registered (rewritten) sections today: Overview, Preferences, Connectors, Agents, Models, Skills & commands, Automations, Permissions.
+  again mid-render. Registered (rewritten) sections today: Overview, Preferences, Connectors, Agents, Models, Skills & commands, Automations, Permissions, Hooks.
   A route is `{section, item?, legacy?}`; `item` (a detail page) is kept only on
   a registered section (`isDetailRoute`) — a bridged one drops it, so a row of
   the Overview that names a server lands on the editor and one Escape closes
@@ -9368,8 +9362,26 @@ in later plans.
   `permissions` emitted the full array and the valueList pass only overwrote it
   when something was added); `diffCollection` now drops that copy for nested
   valueLists (`TestPermissionsRemovalWritesOnlyTombstone`).
-- **Not done yet (later plans)**: Hooks and Registries are still the old editors
-  behind the bridge; each gets rewritten (and contributes search entries) in turn.
+- **Hooks** ([hooks.js](web/settings/hooks.js)): an intro line, then
+  `renderListPage` `extraGroups`, one per event with entries, titled with the
+  event and its `hook.hint.<Event>` text. Rows: the matcher (or **All** when
+  empty or the event has none), meta = first command + "+N"; badges Blocks on
+  failure (`fail_closed`) / Shipped (origin `system`) / timeout; ⋯ Edit / Delete.
+  Section menu Add hook / Edit as JSON; empty state "No hooks" + Add hook. Pages
+  `hook:<event>:<canonical JSON>` (edit block: Matcher, hidden for an event with
+  no matcher, hint by `matcherMeaning`; Commands = an `editBlock` `kind:"custom"`
+  control, one row per command with Command / Timeout / Blocks on failure /
+  remove, Add command; `get()` returns a fresh copy), `new:hook` (Event select +
+  the same fields; the matcher hides for Stop & co.), `json:hooks`. **Every write
+  asks first**; on the shipped `fail_closed` hook the confirm names it a safety
+  guard when unticking Blocks on failure or deleting it, and any edit of a shipped
+  hook says it replaces the shipped hook for this user (the delta writer's
+  `hook_matchers_removed` tombstone, honoured by the runtime: one entry, not two).
+  A server 422 (matcher that does not compile, command with no command line)
+  shows inline. Empty command lines and non-integer timeouts are refused in the
+  block. Old id `hooks` is the section's own (`legacy: []`).
+- **Not done yet (later plans)**: Registries is still the old editor behind the
+  bridge; it gets rewritten (and contributes search entries) in turn.
 
 ### Account menu (sidebar footer)
 

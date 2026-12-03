@@ -415,3 +415,20 @@ textarea.sx-input.sx-skill-md-input {
 .sx-perm-row--allow .sx-tile { color: var(--accent); }
 .sx-perm-skill { cursor: default; }
 .sx-detail-title.sx-perm-mono { font-size: 17px; }
+
+/* Hooks page: an event's hint under its group title, commands in monospace,
+   the commands editor (command, timeout, "Blocks on failure", remove). */
+.sx-hook-event { font-family: var(--font-mono, ui-monospace, monospace); }
+.sx-hook-hint { margin: -4px 0 8px; font-size: 12px; color: var(--text-muted); overflow-wrap: anywhere; }
+.sx-hook-intro { margin: 0 0 12px; }
+.sx-hook-row .sx-name, .sx-hook-row .sx-meta, .sx-hook-matcher, .sx-hook-cmd-line {
+  font-family: var(--font-mono, ui-monospace, monospace); overflow-wrap: anywhere; word-break: break-word;
+}
+.sx-hook-row .sx-main { min-width: 0; }
+.sx-hook-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.sx-hook-cmds { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; width: 100%; }
+.sx-hook-cmd-list { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.sx-hook-cmd { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; width: 100%; }
+.sx-hook-cmd .sx-hook-cmd-line { flex: 1 1 260px; min-width: 0; font-size: 12px; }
+.sx-hook-cmd .sx-hook-cmd-timeout { flex: 0 0 90px; width: 90px; }
+.sx-hook-cmd-fc { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--text); cursor: pointer; }

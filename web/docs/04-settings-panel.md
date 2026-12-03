@@ -176,10 +176,25 @@ bottom installs rule sets from a registry.
 ## Editing Hooks
 
 **Settings → Hooks** edits `hooks.json` — shell commands that fire at lifecycle
-moments. The panel lists every event (PreToolUse, PostToolUse, UserPromptSubmit,
-Stop, SubagentStop, SessionStart, SessionEnd, PreCompact, Notification); under
-each you add **matcher cards** with a tool-name regexp (or blank for "all") and a
-list of `command` + `timeout` rows. Edits hot-reload within a few seconds.
+moments. The list groups hooks by event (PreToolUse, PostToolUse,
+UserPromptSubmit, Stop, SubagentStop, SessionStart, SessionEnd, PreCompact,
+Notification), each with a one-line explanation. A row shows the hook's
+**matcher** (or **All**), its first command, and badges: **Blocks on failure**
+(the hook refuses the action when it cannot run), **Shipped** (it comes with
+omnis) and its timeout. The **⋯** menu above the list has **Add hook** and
+**Edit as JSON**.
+
+Opening a hook shows its matcher (a tool-name regexp for PreToolUse/PostToolUse,
+the trigger for PreCompact, the sub-agent name for SubagentStop; the other
+events have none) and its commands, each with a timeout and a **Blocks on
+failure** box. Every save and delete asks first; the **Undo** in the "Saved"
+message takes it back. A matcher that is not a valid regexp is refused and the
+reason shows under the form.
+
+Editing a shipped hook stores your version in your own configuration and it
+**replaces** the shipped one for you (it does not run twice). The shipped
+Kubernetes hook is a safety guard: turning off **Blocks on failure** or deleting
+it asks you to confirm that first.
 
 Hooks run **outside the permission layer** (you authored them) but still hit the
 hard safety floor, and they receive the event as JSON on stdin — a `PreToolUse`

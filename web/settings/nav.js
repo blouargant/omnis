@@ -25,7 +25,7 @@
     { key: "admin", items: [
       { id: "models", icon: "models", legacy: [] }, // rewritten: the old id "models" is its own
       { id: "permissions", icon: "permissions", legacy: [] }, // rewritten: the old id "permissions" is its own
-      { id: "hooks", icon: "hooks", legacy: ["hooks"] },
+      { id: "hooks", icon: "hooks", legacy: [] }, // rewritten: the old id "hooks" is its own
       { id: "registries", icon: "registries", legacy: ["registries"] },
     ] },
     { key: "help", items: [
