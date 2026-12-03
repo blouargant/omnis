@@ -86,3 +86,21 @@ test("search entries", () => {
   const e = M.connectorSearchEntries(M.connectorItems({ mcp, a2a, agents }));
   assert.deepEqual(e[0].route, { section: "connectors", item: "mcp:github" });
 });
+test("applyMcpEdit deletes emptied keys, never adds or touches others", () => {
+  assert.deepEqual(M.applyMcpEdit({ command: "x" }, { args: [] }), { command: "x" });
+  assert.deepEqual(M.applyMcpEdit({ command: "x", args: ["a"] }, { args: undefined }), { command: "x" });
+  assert.deepEqual(
+    M.applyMcpEdit({ command: "x", deferred: false, x_unknown: 1 }, { command: "y" }),
+    { command: "y", deferred: false, x_unknown: 1 },
+  );
+  assert.deepEqual(M.applyMcpEdit({ command: "x", env: { A: "1" } }, { env: {} }), { command: "x" });
+  assert.deepEqual(M.applyMcpEdit({ command: "x" }, { url: "" }), { command: "x" });
+  const src = { command: "x", args: ["a"] };
+  M.applyMcpEdit(src, { args: ["b"] });
+  assert.deepEqual(src, { command: "x", args: ["a"] }, "input not mutated");
+  assert.deepEqual(M.applyMcpEdit({ command: "x" }, { deferred: false }), { command: "x", deferred: false });
+});
+test("applyA2AEdit", () => {
+  assert.deepEqual(M.applyA2AEdit({ url: "u", create: true }, { description: "" }), { url: "u", create: true });
+  assert.deepEqual(M.applyA2AEdit({ url: "u" }, { squad: "k", headers: { A: "b" } }), { url: "u", squad: "k", headers: { A: "b" } });
+});

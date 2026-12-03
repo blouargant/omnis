@@ -1,8 +1,9 @@
 // The Connectors page of the Settings dialog: MCP servers and A2A peers in one
 // list (All / MCP / A2A tabs), with the section actions (add, import, inputs,
-// edit as JSON). Writes go through the section store (OS.store.default), which
-// shows the Saved/Undo toast. renderDetail is a placeholder until the detail,
-// inputs and JSON pages are written.
+// edit as JSON), and the detail pages: one MCP server or A2A peer, the inputs
+// of each kind, and the JSON editors. Writes go through the section store
+// (OS.store.default), which shows the Saved/Undo toast: selects and toggles
+// with change() (one write per burst), edit blocks and menus with save().
 // Loaded after settings/shell.js and settings/connectors-model.js, before settings.js.
 (function () {
   "use strict";
@@ -96,12 +97,12 @@
   function subscribe() {
     if (subscribed) return;
     subscribed = true;
-    mcpH().onChange(() => { src.mcpOk = true; repaint(); });
-    a2aH().onChange(() => { src.a2aOk = true; repaint(); });
+    mcpH().onChange(() => { src.mcpOk = true; repaint(); detailChanged(); });
+    a2aH().onChange(() => { src.a2aOk = true; repaint(); detailChanged(); });
   }
 
   // A refused write fires no onChange (a declined confirm): repaint from the doc.
-  const afterWrite = (res) => { if (!res || !res.ok) repaint(); return res; };
+  const afterWrite = (res) => { if (!res || !res.ok) { repaint(); detailChanged(); } return res; };
 
   // ---- rows ----
   function badgesFor(it) {
@@ -447,6 +448,8 @@
   async function renderList(host) {
     const seq = ++renderSeq;
     current = { host };
+    detail = null;
+    detailSeq++;
     filterText = ""; // a new visit starts unfiltered
     subscribe();
     host.innerHTML = "";
@@ -467,24 +470,671 @@
     paint(host);
   }
 
-  // ---- detail (placeholder until the detail, inputs and JSON pages land) ----
-  function itemLabel(item) {
-    const [kind, ...rest] = String(item).split(":");
-    const name = rest.join(":");
-    if (kind === "inputs") return name === "a2a" ? T("set.conn.a2aInputs") : T("set.conn.mcpInputs");
-    if (kind === "json") return name === "a2a" ? T("set.conn.jsonA2a") : T("set.conn.jsonMcp");
-    return name || item;
+  // ---- detail pages ----
+  // Routes: mcp:<name>, a2a:<name>, inputs:mcp|a2a, json:mcp|a2a,
+  // json:mcp:<name>, json:a2a:<name>.
+  function parseItem(item) {
+    const s = String(item || "");
+    const i = s.indexOf(":");
+    const kind = i < 0 ? s : s.slice(0, i);
+    const rest = i < 0 ? "" : s.slice(i + 1);
+    if (kind === "inputs") return { page: "inputs", kind: rest === "a2a" ? "a2a" : "mcp" };
+    if (kind === "json") {
+      const j = rest.indexOf(":");
+      if (j < 0) return { page: "json", kind: rest === "a2a" ? "a2a" : "mcp", name: null };
+      return { page: "json", kind: rest.slice(0, j) === "a2a" ? "a2a" : "mcp", name: rest.slice(j + 1) };
+    }
+    return { page: kind === "a2a" ? "a2a" : "mcp", kind: kind === "a2a" ? "a2a" : "mcp", name: rest };
   }
 
-  function renderDetail(host, route) {
+  const hasOwn = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k);
+  const entryOf = (kind, name) => {
+    const d = handleOf(kind).doc() || {};
+    const map = d[keyOf(kind)];
+    return hasOwn(map, name) ? map[name] : undefined;
+  };
+  const loadedOk = (kind) => (kind === "mcp" ? src.mcpOk : src.a2aOk);
+
+  // An entry page whose entry no longer exists (deleted elsewhere, an Undo)
+  // goes back to the list; a page with no entry (inputs, whole JSON) stays.
+  function entryGone(p) {
+    if (!p.name || !loadedOk(p.kind)) return false;
+    return entryOf(p.kind, p.name) === undefined;
+  }
+
+  let detail = null; // {host, route}: the detail page on screen
+  let detailSeq = 0;
+  let renaming = null; // the old item id of a rename in progress
+  const onDetail = () => detail && detail.host.isConnected;
+
+  // detailChanged runs after a write (or a refused one): once the edit block
+  // that saved has taken its new values (a turn later), the page is repainted,
+  // or left for the list when its entry is gone.
+  function detailChanged() {
+    if (!onDetail()) return;
+    const d = detail;
+    setTimeout(() => {
+      if (detail !== d || !onDetail()) return;
+      const p = parseItem(d.route.item);
+      if (renaming && renaming === d.route.item) return;
+      if (entryGone(p)) { go({ section: "connectors" }); return; }
+      paintDetail(d.host, d.route);
+    }, 0);
+  }
+
+  const isDirtyBlock = (b) => {
+    const a = b.querySelector(":scope > .sx-edit-actions");
+    return !!a && !a.hidden;
+  };
+
+  // keyed tags an edit block so a repaint keeps it when it holds unsaved edits.
+  const keyed = (key, blk) => { blk.dataset.blockKey = key; return blk; };
+
+  function crumbs(extra) {
+    const out = [{ label: T("settings.nav.connectors"), onClick: () => go({ section: "connectors" }) }];
+    return out.concat(extra);
+  }
+
+  // paintDetail rebuilds the page from the docs, keeping the edit blocks with
+  // unsaved edits and the scroll position.
+  function paintDetail(host, route) {
+    const keep = {};
+    for (const b of host.querySelectorAll(".sx-edit-block[data-block-key]")) {
+      if (isDirtyBlock(b)) keep[b.dataset.blockKey] = b;
+    }
+    const scroller = host.closest(".settings-page-body");
+    const top = scroller ? scroller.scrollTop : 0;
+    const p = parseItem(route.item);
+    if (!loadedOk(p.kind)) {
+      OS.ui.detailPage(host, {
+        crumbs: crumbs([{ label: p.name || (p.kind === "a2a" ? "A2A" : "MCP") }]),
+        title: p.name || (p.kind === "a2a" ? "A2A" : "MCP"),
+        description: T("set.conn.loadFailed", { what: p.kind === "a2a" ? "A2A" : "MCP" }),
+      });
+    } else if (p.page === "inputs") paintInputs(host, p.kind);
+    else if (p.page === "json") paintJson(host, p.kind, p.name);
+    else if (p.page === "a2a") paintA2a(host, p.name);
+    else paintMcp(host, p.name);
+    for (const b of host.querySelectorAll(".sx-edit-block[data-block-key]")) {
+      const old = keep[b.dataset.blockKey];
+      if (old && old !== b) b.replaceWith(old);
+    }
+    if (scroller) scroller.scrollTop = top;
+  }
+
+  async function renderDetail(host, route) {
     current = null;
-    const label = itemLabel(route.item);
-    OS.ui.detailPage(host, {
-      crumbs: [
-        { label: T("settings.nav.connectors"), onClick: () => go({ section: "connectors" }) },
-        { label },
+    const seq = ++detailSeq;
+    detail = { host, route };
+    openInput = null;
+    subscribe();
+    host.innerHTML = "";
+    host.appendChild(el("div", "sx-meta", T("set.overview.loading")));
+    await fetchAll(false);
+    if (seq !== detailSeq || !host.isConnected) return;
+    if (entryGone(parseItem(route.item))) { go({ section: "connectors" }); return; }
+    paintDetail(host, route);
+  }
+
+  // refreshDetail refetches the read-only sources (sign-in state) and repaints.
+  async function refreshDetail() {
+    if (!onDetail()) return;
+    const d = detail;
+    await fetchAll(false);
+    if (detail !== d || !onDetail()) return;
+    paintDetail(d.host, d.route);
+  }
+
+  function itemFor(id) {
+    return items().find((it) => it.id === id);
+  }
+
+  // changedValues keeps the fields whose value differs from the one shown, so
+  // a block never writes a key the user did not touch.
+  function changedValues(init, v) {
+    const out = {};
+    for (const k of Object.keys(v)) if (OS.store.diffDoc(init[k], v[k])) out[k] = v[k];
+    return out;
+  }
+
+  const gone = (name) => new Error(T("set.conn.err.gone", { name }));
+  const invalid = (message) => ({ ok: false, reason: "invalid", message });
+
+  const entries = (m) => (m && typeof m === "object" && !Array.isArray(m)
+    ? Object.keys(m).map((k) => [k, m[k] == null ? "" : String(m[k])]) : []);
+  const strList = (a) => (Array.isArray(a) ? a.map((x) => String(x)) : []);
+  const str = (v) => (v == null ? "" : String(v));
+
+  // saveEntry writes the changed fields (and a rename) of one entry.
+  // fieldsOut(changed) maps the block's changed values to entry keys.
+  async function saveEntry(kind, name, init, v, fieldsOut) {
+    const h = handleOf(kind);
+    const key = keyOf(kind);
+    const newName = str(v.name).trim();
+    const map = (h.doc() || {})[key] || {};
+    if (newName !== name) {
+      const e = nameError(newName, map);
+      if (e) return invalid(e);
+    }
+    const ch = changedValues(init, v);
+    delete ch.name;
+    const edit = fieldsOut(ch);
+    const apply = kind === "mcp" ? M.applyMcpEdit : M.applyA2AEdit;
+    let message;
+    if (newName !== name) {
+      const it = itemFor(kind + ":" + name);
+      if (it && it.usedBy.length) {
+        message = T("set.conn.renamedUsedBy", { from: name, to: newName, agents: it.usedBy.join(", ") });
+      }
+      renaming = kind + ":" + name;
+    }
+    let res;
+    try {
+      res = await h.save((d) => {
+        const m = d[key];
+        if (!hasOwn(m, name)) throw gone(name);
+        m[name] = apply(m[name], edit);
+        if (newName !== name) d[key] = M.renameKey(m, name, newName);
+      }, message ? { message } : undefined);
+    } finally {
+      if (renaming === kind + ":" + name) {
+        // Route once the block has taken its saved values (no leave prompt).
+        const ok = res && res.ok;
+        setTimeout(() => {
+          renaming = null;
+          if (ok) go({ section: "connectors", item: kind + ":" + newName });
+          else detailChanged();
+        }, 0);
+      }
+    }
+    return afterWrite(res);
+  }
+
+  // A select or toggle writes one entry through the burst (change).
+  function changeEntry(kind, name, mutate) {
+    const key = keyOf(kind);
+    handleOf(kind).change((d) => {
+      const m = d[key];
+      if (!hasOwn(m, name)) throw gone(name);
+      mutate(m[name]);
+    }).then(afterWrite);
+  }
+
+  function noteLine(text) {
+    return el("p", "settings-hint sx-conn-line", text);
+  }
+
+  function mcpTransport(s) {
+    return M.isHttp(s) ? "http" : "stdio";
+  }
+
+  // ---- MCP server page ----
+  function paintMcp(host, name) {
+    const s = entryOf("mcp", name) || {};
+    const id = "mcp:" + name;
+    const it = itemFor(id);
+    const http = mcpTransport(s) === "http";
+    const blocks = [];
+
+    // General: immediate selects.
+    const gen = el("div", "sx-conn-general");
+    gen.appendChild(OS.ui.selectField({
+      label: T("set.mcp.type"),
+      value: http ? "http" : "stdio",
+      options: [
+        { value: "stdio", label: T("set.mcp.typeStdio") },
+        { value: "http", label: T("set.mcp.typeHttp") },
       ],
-      title: label,
+      onChange: (v) => changeEntry("mcp", name, (srv) => {
+        if (v === "http") srv.type = "http";
+        else {
+          delete srv.type;
+          // A server with a URL and no command still reads as http: say stdio.
+          if (!srv.command && srv.url) srv.type = "stdio";
+        }
+      }),
+    }));
+    gen.appendChild(OS.ui.selectField({
+      label: T("set.mcp.deferred"),
+      hint: T("set.mcp.deferredHint"),
+      value: s.deferred === true ? "on" : s.deferred === false ? "off" : "auto",
+      options: [
+        { value: "auto", label: T("set.mcp.deferredAuto") },
+        { value: "on", label: T("set.mcp.deferredOn") },
+        { value: "off", label: T("set.mcp.deferredOff") },
+      ],
+      onChange: (v) => changeEntry("mcp", name, (srv) => {
+        if (v === "auto") delete srv.deferred;
+        else srv.deferred = v === "on";
+      }),
+    }));
+    gen.appendChild(OS.ui.selectField({
+      label: T("set.mcp.apps"),
+      hint: T("set.mcp.appsHint"),
+      value: s.apps === false ? "off" : "auto",
+      options: [
+        { value: "auto", label: T("set.mcp.appsAuto") },
+        { value: "off", label: T("set.mcp.appsOff") },
+      ],
+      onChange: (v) => changeEntry("mcp", name, (srv) => {
+        if (v === "off") srv.apps = false;
+        else delete srv.apps;
+      }),
+    }));
+    if (s.read_only === true) gen.appendChild(noteLine(T("set.conn.readOnly")));
+    if (Array.isArray(s.requires) && s.requires.length) {
+      const what = s.requires.map((r) => (r && (r.label || r.command)) || "").filter(Boolean).join(", ");
+      gen.appendChild(noteLine(T("set.conn.requires", { what })));
+    }
+    blocks.push({ title: T("set.conn.general"), el: gen });
+
+    // Connection (and name): one edit block.
+    const init = http
+      ? { name, url: str(s.url), headers: entries(s.headers) }
+      : { name, command: str(s.command), args: strList(s.args), env: entries(s.env) };
+    const fields = [{ key: "name", label: T("set.conn.field.name"), value: init.name }];
+    if (http) {
+      fields.push({ key: "url", label: T("set.conn.field.url"), value: init.url, placeholder: "https://example.com/mcp", hint: T("set.mcp.inputEmbedHint") });
+      fields.push({ key: "headers", label: T("set.mcp.headers"), kind: "map", value: init.headers });
+    } else {
+      fields.push({ key: "command", label: T("set.conn.field.command"), value: init.command, placeholder: "npx" });
+      fields.push({ key: "args", label: T("set.mcp.arguments"), kind: "list", value: init.args });
+      fields.push({ key: "env", label: T("set.mcp.envVars"), kind: "map", value: init.env, hint: T("set.mcp.inputEmbedHint") });
+    }
+    blocks.push({
+      title: T("set.mcp.connection"),
+      el: keyed("connection", OS.ui.editBlock({
+        fields,
+        onSave: (v) => (http && !str(v.url).trim()) ? Promise.resolve(invalid(T("set.conn.err.url")))
+          : (!http && !str(v.command).trim()) ? Promise.resolve(invalid(T("set.conn.err.command")))
+          : saveEntry("mcp", name, init, v, (ch) => {
+          const e = {};
+          if ("url" in ch) e.url = str(ch.url).trim();
+          if ("headers" in ch) e.headers = OS.ui.cleanMap(ch.headers);
+          if ("command" in ch) e.command = str(ch.command).trim();
+          if ("args" in ch) e.args = OS.ui.cleanList(ch.args);
+          if ("env" in ch) e.env = OS.ui.cleanMap(ch.env);
+          return e;
+        }),
+      })),
+    });
+
+    if (http) {
+      blocks.push({ title: T("set.mcp.auth"), el: authBlock(name, s) });
+      blocks.push({ title: T("set.mcp.skills"), el: skillsBlock(name, s) });
+    }
+
+    OS.ui.detailPage(host, {
+      crumbs: crumbs([{ label: name }]),
+      title: name,
+      badges: it ? badgesFor(it) : [{ text: "MCP", tone: "neutral" }],
+      description: it ? metaFor(it) : "",
+      blocks,
+      menu: entryMenu(it, "mcp", name),
+    });
+  }
+
+  function entryMenu(it, kind, name) {
+    const menu = [];
+    if (it) {
+      menu.push({ label: T("set.conn.duplicate"), onClick: () => duplicate(it) });
+    }
+    menu.push({ label: T("set.conn.editJson"), onClick: () => go({ section: "connectors", item: "json:" + kind + ":" + name }) });
+    if (it) menu.push({ label: T("set.conn.delete"), danger: true, onClick: () => remove(it) });
+    return menu;
+  }
+
+  function authBlock(name, s) {
+    const box = el("div", "sx-conn-auth");
+    const oauth = s.auth === "oauth";
+    box.appendChild(OS.ui.selectField({
+      label: T("set.conn.authMode"),
+      value: oauth ? "oauth" : "none",
+      options: [
+        { value: "none", label: T("set.conn.authStatic") },
+        { value: "oauth", label: T("set.mcp.authOAuth") },
+      ],
+      onChange: (v) => changeEntry("mcp", name, (srv) => {
+        if (v === "oauth") srv.auth = "oauth";
+        else delete srv.auth;
+      }),
+    }));
+    if (!oauth) return box;
+    const o = s.oauth && typeof s.oauth === "object" ? s.oauth : {};
+    const init = { client_id: str(o.client_id), scopes: strList(o.scopes) };
+    box.appendChild(keyed("oauth", OS.ui.editBlock({
+      fields: [
+        { key: "client_id", label: T("set.mcp.clientId"), value: init.client_id },
+        { key: "scopes", label: T("set.conn.scopes"), kind: "list", value: init.scopes, hint: T("set.conn.scopesHint") },
+      ],
+      onSave: async (v) => {
+        const ch = changedValues(init, v);
+        const edit = {};
+        if ("client_id" in ch) edit.client_id = str(ch.client_id).trim();
+        if ("scopes" in ch) edit.scopes = OS.ui.cleanList(ch.scopes);
+        return afterWrite(await mcpH().save((d) => {
+          const m = d.servers;
+          if (!hasOwn(m, name)) throw gone(name);
+          const srv = m[name];
+          const next = M.applyMcpEdit(srv.oauth && typeof srv.oauth === "object" ? srv.oauth : {}, edit);
+          if (Object.keys(next).length) srv.oauth = next;
+          else delete srv.oauth;
+        }));
+      },
+    })));
+    // The caller's sign-in state (only once the server knows the server).
+    const row = (src.oauth || []).find((x) => x.name === name);
+    if (row) {
+      const line = el("div", "sx-conn-oauth");
+      const signedIn = row.state === "connected";
+      line.appendChild(el("span", "sx-conn-oauth-state" + (signedIn ? " is-ok" : ""), signedIn ? T("mcp.oauth.connected") : T("mcp.oauth.needsSignIn")));
+      const b = el("button", "btn-small", signedIn ? T("mcp.oauth.signOut") : T("mcp.oauth.connectShort"));
+      b.type = "button";
+      b.addEventListener("click", async () => {
+        b.disabled = true;
+        try {
+          if (signedIn) { if (typeof window.mcpOAuthSignOut === "function") await window.mcpOAuthSignOut(name); }
+          else if (typeof window.mcpOAuthConnect === "function") await window.mcpOAuthConnect(name);
+        } finally { b.disabled = false; }
+        refreshDetail();
+      });
+      line.appendChild(b);
+      box.appendChild(line);
+    }
+    return box;
+  }
+
+  function skillsBlock(name, s) {
+    const box = el("div", "sx-conn-skills");
+    box.appendChild(OS.ui.selectField({
+      label: T("set.mcp.skillsMode"),
+      hint: T("set.mcp.skillsHint"),
+      value: s.skills === false ? "off" : "auto",
+      options: [
+        { value: "auto", label: T("set.mcp.skillsAuto") },
+        { value: "off", label: T("set.mcp.skillsOff") },
+      ],
+      onChange: (v) => changeEntry("mcp", name, (srv) => {
+        if (v === "off") srv.skills = false;
+        else delete srv.skills;
+      }),
+    }));
+    const status = el("div", "sx-conn-skills-status");
+    box.appendChild(status);
+    const locale = () => (window.I18N && window.I18N.locale) || "en";
+    const paint = async (syncError) => {
+      const data = await getJSON("/api/mcp/skills");
+      if (!status.isConnected) return;
+      status.innerHTML = "";
+      const row = data && Array.isArray(data.servers) ? data.servers.find((x) => x.server === name) : null;
+      if (!row) return; // not known to the server yet
+      const head = el("div", "sx-conn-skills-head");
+      const line = el("span", "sx-meta" + (row.last_error && !row.unsupported ? " is-error" : ""));
+      line.textContent = typeof window.skillsStatusLine === "function"
+        ? window.skillsStatusLine(row, { tr: T, locale: locale() })
+        : String((row.skills || []).length);
+      const at = window.skillsSyncTime ? window.skillsSyncTime(row.last_sync) : Date.parse(row.last_sync || "");
+      if (at) line.setAttribute("data-tip", T("set.mcp.skillsLastSync", { when: new Date(at).toLocaleString(locale()) }));
+      head.appendChild(line);
+      const b = el("button", "btn-small", T("set.mcp.skillsSync"));
+      b.type = "button";
+      b.setAttribute("data-tip", T("set.mcp.skillsSyncHint"));
+      b.disabled = !!row.unsupported;
+      b.addEventListener("click", async () => {
+        b.disabled = true;
+        b.textContent = T("set.mcp.skillsSyncing");
+        let err = "";
+        try {
+          const res = await apiFetch("/api/mcp/" + encodeURIComponent(name) + "/skills/sync", { method: "POST" });
+          if (!res.ok) {
+            let body = null;
+            try { body = await res.json(); } catch (_) { /* no body */ }
+            err = (body && body.error) || "HTTP " + res.status;
+          }
+        } catch (e) { err = String((e && e.message) || e); }
+        paint(err);
+      });
+      head.appendChild(b);
+      status.appendChild(head);
+      if (syncError) {
+        const e = el("div", "sx-edit-error", T("set.mcp.skillsSyncFailed", { msg: syncError }));
+        e.setAttribute("role", "alert");
+        status.appendChild(e);
+      }
+      const names = Array.isArray(row.skills) ? row.skills : [];
+      if (names.length) status.appendChild(el("div", "sx-meta", names.join(", ")));
+    };
+    paint("");
+    return box;
+  }
+
+  // ---- A2A peer page ----
+  function paintA2a(host, name) {
+    const p = entryOf("a2a", name) || {};
+    const it = itemFor("a2a:" + name);
+    const init = {
+      name,
+      url: str(p.url),
+      description: str(p.description),
+      squad: str(p.squad),
+      session_name: str(p.session_name),
+      headers: entries(p.headers),
+    };
+    const blk = keyed("peer", OS.ui.editBlock({
+      fields: [
+        { key: "name", label: T("set.conn.field.name"), value: init.name },
+        { key: "url", label: T("set.conn.field.url"), value: init.url, placeholder: "http://peer-host:8091/" },
+        { key: "description", label: T("common.description"), value: init.description, placeholder: T("set.a2a.optionalDescription") },
+        { key: "squad", label: T("set.conn.field.squad"), value: init.squad, placeholder: T("set.a2a.squadPlaceholder") },
+        { key: "session_name", label: T("set.a2a.sessionName"), value: init.session_name, placeholder: T("set.a2a.sessionPlaceholder") },
+        { key: "headers", label: T("set.mcp.headers"), kind: "map", value: init.headers, hint: T("set.mcp.inputEmbedHint") },
+      ],
+      onSave: (v) => {
+        if (!str(v.url).trim()) return Promise.resolve(invalid(T("set.conn.err.url")));
+        return saveEntry("a2a", name, init, v, (ch) => {
+          const e = {};
+          for (const k of ["url", "description", "squad", "session_name"]) if (k in ch) e[k] = str(ch[k]).trim();
+          if ("headers" in ch) e.headers = OS.ui.cleanMap(ch.headers);
+          return e;
+        });
+      },
+    }));
+    const routing = el("div", "sx-conn-routing");
+    routing.appendChild(OS.ui.toggleField({
+      label: T("set.conn.createSession"),
+      hint: T("set.conn.createSessionHint"),
+      checked: p.create === true,
+      onChange: (on) => changeEntry("a2a", name, (peer) => {
+        if (on) peer.create = true;
+        else delete peer.create;
+      }),
+    }));
+    OS.ui.detailPage(host, {
+      crumbs: crumbs([{ label: name }]),
+      title: name,
+      badges: it ? badgesFor(it) : [{ text: "A2A", tone: "neutral" }],
+      description: it ? metaFor(it) : "",
+      blocks: [{ title: T("set.conn.general"), el: blk }, { title: T("set.a2a.routing"), el: routing }],
+      menu: entryMenu(it, "a2a", name),
+    });
+  }
+
+  // ---- inputs pages ----
+  let openInput = null; // {kind, index}: the input whose editor is open (-1: a new one)
+
+  function inputEditor(kind, inputs, index) {
+    const inp = index >= 0 ? inputs[index] || {} : {};
+    const init = {
+      id: str(inp.id),
+      type: inp.type === "pickString" ? "pickString" : "promptString",
+      description: str(inp.description),
+      password: inp.password === true,
+      options: strList(inp.options),
+      default: str(inp.default),
+    };
+    const blk = OS.ui.editBlock({
+      fields: [
+        { key: "id", label: T("set.mcp.id"), value: init.id, placeholder: "api_token" },
+        { key: "type", label: T("set.mcp.type"), kind: "select", value: init.type, options: [
+          { value: "promptString", label: T("set.conn.inputType.prompt") },
+          { value: "pickString", label: T("set.conn.inputType.pick") },
+        ] },
+        { key: "description", label: T("common.description"), value: init.description, placeholder: T("set.mcp.descPlaceholder") },
+        { key: "password", label: T("set.mcp.treatAsPassword"), kind: "toggle", value: init.password,
+          showIf: (x) => x.type !== "pickString" },
+        { key: "options", label: T("set.conn.field.options"), kind: "list", value: init.options,
+          showIf: (x) => x.type === "pickString" },
+        { key: "default", label: T("set.mcp.defaultOptional"), value: init.default },
+      ],
+      onSave: async (v) => {
+        const id = str(v.id).trim();
+        if (!id) return invalid(T("set.mcp.idRequired"));
+        // ${input:id} references match [A-Za-z0-9_.-] (internal/mcp/inputs.go).
+        if (id !== init.id && /[^A-Za-z0-9_.-]/.test(id)) return invalid(T("set.conn.err.inputId"));
+        if (inputs.some((x, i) => i !== index && x && x.id === id)) return invalid(T("set.mcp.idInUse", { id }));
+        const ch = changedValues(init, v);
+        const edit = {};
+        if (index < 0 || "id" in ch) edit.id = id;
+        if (index < 0 || "type" in ch) edit.type = v.type;
+        if ("description" in ch) edit.description = str(v.description).trim();
+        if ("password" in ch) edit.password = v.password ? true : undefined;
+        if ("options" in ch) edit.options = OS.ui.cleanList(v.options);
+        if ("default" in ch) edit.default = str(v.default);
+        // On a type change, the other type's own field goes with it.
+        if (index < 0 || "type" in ch) {
+          if (v.type === "pickString") edit.password = undefined;
+          else edit.options = undefined;
+        }
+        const oldId = init.id;
+        const h = handleOf(kind);
+        const res = afterWrite(await h.save((d) => {
+          const list = Array.isArray(d.inputs) ? d.inputs : [];
+          if (list.some((x, i) => x && x.id === id && (index < 0 || x.id !== oldId))) {
+            throw new Error(T("set.mcp.idInUse", { id }));
+          }
+          if (index < 0) list.push(M.applyMcpEdit({}, edit));
+          else {
+            const at = list.findIndex((x) => x && x.id === oldId);
+            if (at < 0) throw gone(oldId);
+            list[at] = M.applyMcpEdit(list[at], edit);
+          }
+          d.inputs = list;
+        }));
+        if (res && res.ok && index < 0) setTimeout(() => { openInput = null; detailChanged(); }, 0);
+        return res;
+      },
+    });
+    return keyed("input:" + (index < 0 ? "new" : init.id), blk);
+  }
+
+  async function removeInput(kind, id) {
+    afterWrite(await handleOf(kind).save((d) => {
+      const list = Array.isArray(d.inputs) ? d.inputs.filter((x) => !(x && x.id === id)) : [];
+      if (list.length) d.inputs = list;
+      else delete d.inputs;
+    }, { confirm: {
+      title: T("set.conn.deleteInputTitle"),
+      message: T("set.conn.deleteInputMsg", { id }),
+      confirmText: T("set.conn.delete"),
+      danger: true,
+    } }));
+  }
+
+  function paintInputs(host, kind) {
+    const d = handleOf(kind).doc() || {};
+    const inputs = Array.isArray(d.inputs) ? d.inputs : [];
+    if (!openInput || openInput.kind !== kind) openInput = null;
+    const list = el("div", "sx-conn-inputs");
+    inputs.forEach((inp, i) => {
+      const id = str(inp && inp.id);
+      const typeLabel = inp && inp.type === "pickString" ? T("set.conn.inputType.pick") : T("set.conn.inputType.prompt");
+      const toggle = async () => {
+        // Switching editors drops the open one: ask first when it has edits.
+        if (!(await OS.ui.confirmLeave())) return;
+        openInput = openInput && openInput.index === i ? null : { kind, index: i };
+        detailChanged();
+      };
+      list.appendChild(OS.ui.rowEl({
+        name: id || "(no id)",
+        badges: inp && inp.password ? [{ text: T("set.conn.secret"), tone: "neutral" }] : [],
+        meta: [typeLabel, str(inp && inp.description)].filter(Boolean).join(" · "),
+        menu: [
+          { label: T("common.edit"), onClick: toggle },
+          { label: T("set.conn.delete"), danger: true, onClick: () => removeInput(kind, id) },
+        ],
+        onOpen: toggle,
+      }));
+      if (openInput && openInput.index === i) list.appendChild(inputEditor(kind, inputs, i));
+    });
+    if (!inputs.length && !(openInput && openInput.index < 0)) {
+      list.appendChild(el("p", "settings-hint", kind === "a2a" ? T("set.a2a.noInputs") : T("set.mcp.noInputs")));
+    }
+    if (openInput && openInput.index < 0) {
+      list.appendChild(inputEditor(kind, inputs, -1));
+      const close = el("button", "btn-small", T("set.conn.closeNewInput"));
+      close.type = "button";
+      close.addEventListener("click", async () => {
+        if (!(await OS.ui.confirmLeave())) return;
+        openInput = null;
+        detailChanged();
+      });
+      list.appendChild(close);
+    }
+    const add = el("button", "btn-small sx-conn-add", T("set.conn.addInput"));
+    add.type = "button";
+    add.addEventListener("click", async () => {
+      if (!(await OS.ui.confirmLeave())) return;
+      openInput = { kind, index: -1 };
+      detailChanged();
+    });
+    if (!(openInput && openInput.index < 0)) list.appendChild(add);
+    const title = kind === "a2a" ? T("set.conn.a2aInputs") : T("set.conn.mcpInputs");
+    OS.ui.detailPage(host, {
+      crumbs: crumbs([{ label: title }]),
+      title,
+      description: T("set.conn.inputsHint"),
+      blocks: [{ el: list }],
+    });
+  }
+
+  // ---- JSON pages ----
+  function paintJson(host, kind, name) {
+    const what = kind === "a2a" ? "A2A" : "MCP";
+    const d = handleOf(kind).doc();
+    const value = name ? entryOf(kind, name) : (d == null ? {} : d);
+    const text = JSON.stringify(value === undefined ? {} : value, null, 2);
+    const blk = OS.ui.editBlock({
+      fields: [{ key: "json", label: T("set.conn.field.json"), kind: "textarea", value: text, rows: 20, inputClass: "sx-json-input" }],
+      onSave: async (v) => {
+        let parsed;
+        try { parsed = JSON.parse(v.json); } catch (e) {
+          return invalid(T("set.conn.err.json", { error: (e && e.message) || String(e) }));
+        }
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return invalid(T("set.conn.err.jsonObject"));
+        const key = keyOf(kind);
+        return afterWrite(await handleOf(kind).save((doc) => {
+          if (name) {
+            if (!hasOwn(doc[key], name)) throw gone(name);
+            doc[key][name] = parsed;
+          } else {
+            for (const k of Object.keys(doc)) delete doc[k];
+            Object.assign(doc, parsed);
+          }
+        }));
+      },
+    });
+    const ta = blk.querySelector("textarea");
+    if (ta) ta.spellcheck = false;
+    const title = name ? name : (kind === "a2a" ? T("set.conn.jsonA2a") : T("set.conn.jsonMcp"));
+    const trail = name
+      ? [{ label: name, onClick: () => go({ section: "connectors", item: kind + ":" + name }) }, { label: "JSON" }]
+      : [{ label: title }];
+    OS.ui.detailPage(host, {
+      crumbs: crumbs(trail),
+      title: name ? name + " · JSON" : title,
+      badges: [{ text: what, tone: "neutral" }],
+      description: T("set.conn.jsonHint"),
+      blocks: [{ el: keyed("json", blk) }],
     });
   }
 

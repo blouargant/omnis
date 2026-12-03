@@ -368,6 +368,34 @@
     };
   }
 
+  function selectControl(f) {
+    const s = el("select", "sx-input");
+    for (const opt of f.options || []) {
+      const e = el("option", null, opt.label);
+      e.value = opt.value;
+      s.appendChild(e);
+    }
+    s.value = f.value == null ? "" : f.value;
+    return {
+      node: s,
+      get: () => s.value,
+      set: (v) => { s.value = v == null ? "" : v; },
+      onInput: (fn) => s.addEventListener("change", fn),
+    };
+  }
+
+  function toggleControl(f) {
+    const c = el("input");
+    c.type = "checkbox";
+    c.checked = !!f.value;
+    return {
+      node: c,
+      get: () => c.checked,
+      set: (v) => { c.checked = !!v; },
+      onInput: (fn) => c.addEventListener("change", fn),
+    };
+  }
+
   function listControl(f) {
     return rowsControl(f, (v, fire) => {
       const node = el("div", "sx-list-row");
@@ -433,17 +461,38 @@
     if (o.title) blk.appendChild(el("h3", "sx-edit-title", o.title));
     const controls = {};
     let initial = {};
+    const wraps = {};
     for (const f of o.fields) {
       const ctl = f.kind === "list" ? listControl(f)
         : f.kind === "map" ? mapControl(f)
+        : f.kind === "select" ? selectControl(f)
+        : f.kind === "toggle" ? toggleControl(f)
         : textControl(f, f.kind === "textarea");
+      if (f.rows && ctl.node.tagName === "TEXTAREA") ctl.node.rows = f.rows;
+      if (f.inputClass) ctl.node.classList.add(f.inputClass);
       controls[f.key] = ctl;
       initial[f.key] = ctl.get();
-      const w = fieldWrap(f.label, f.hint);
-      w.appendChild(ctl.node);
+      let w;
+      if (f.kind === "toggle") {
+        w = el("label", "sx-field sx-field-toggle");
+        const body = el("div", "sx-field-toggle-body");
+        body.appendChild(el("div", "sx-field-label", f.label));
+        if (f.hint) body.appendChild(el("div", "sx-field-hint", f.hint));
+        w.appendChild(ctl.node);
+        w.appendChild(body);
+      } else {
+        w = fieldWrap(f.label, f.hint);
+        w.appendChild(ctl.node);
+      }
+      wraps[f.key] = w;
       blk.appendChild(w);
       ctl.onInput(refresh);
     }
+    // showIf(values) hides a field (its value is still passed to onSave).
+    const syncShown = () => {
+      const v = values();
+      for (const f of o.fields) if (f.showIf) wraps[f.key].hidden = !f.showIf(v);
+    };
     const actions = el("div", "sx-edit-actions");
     actions.hidden = true;
     const save = el("button", "btn-small sx-save", T("common.save", "Save"));
@@ -451,6 +500,12 @@
     save.type = cancel.type = "button";
     actions.appendChild(save);
     actions.appendChild(cancel);
+    // A check of the block's own (onSave resolving {ok:false, reason:"invalid",
+    // message}) is shown here; store errors have their own toast.
+    const errEl = el("div", "sx-edit-error");
+    errEl.setAttribute("role", "alert");
+    errEl.hidden = true;
+    blk.appendChild(errEl);
     blk.appendChild(actions);
 
     const values = () => {
@@ -460,6 +515,8 @@
     };
     const differs = () => (diffDoc ? diffDoc(initial, values()) : JSON.stringify(initial) !== JSON.stringify(values()));
     function refresh() {
+      errEl.hidden = true;
+      syncShown();
       const d = differs();
       actions.hidden = !d;
       if (d) dirtySet.set(blk, restore); else dirtySet.delete(blk);
@@ -474,8 +531,13 @@
       try {
         const res = await o.onSave(values());
         if (res && res.ok) { initial = values(); refresh(); }
+        else if (res && res.reason === "invalid") {
+          errEl.textContent = res.message || "";
+          errEl.hidden = false;
+        }
       } finally { save.disabled = false; }
     });
+    syncShown();
     return blk;
   }
 

@@ -134,7 +134,28 @@
     }));
   }
 
-  const api = { connectorItems, newMcpServer, renameKey, mergeImport, connectorSearchEntries };
+  // applyEdit returns a copy of entry with each key of values set; a value
+  // that is "", undefined, null, [] or {} deletes its key. Keys absent from
+  // values (unknown ones included) are kept as they are.
+  function isEmptyValue(v) {
+    if (v === undefined || v === null || v === "") return true;
+    if (Array.isArray(v)) return v.length === 0;
+    if (isObj(v)) return Object.keys(v).length === 0;
+    return false;
+  }
+  function applyEdit(entry, values) {
+    const out = JSON.parse(JSON.stringify(isObj(entry) ? entry : {}));
+    for (const k of Object.keys(values || {})) {
+      const v = values[k];
+      if (isEmptyValue(v)) delete out[k];
+      else out[k] = JSON.parse(JSON.stringify(v));
+    }
+    return out;
+  }
+  const applyMcpEdit = (server, values) => applyEdit(server, values);
+  const applyA2AEdit = (peer, values) => applyEdit(peer, values);
+
+  const api = { connectorItems, newMcpServer, renameKey, mergeImport, connectorSearchEntries, applyMcpEdit, applyA2AEdit, isHttp };
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;
     return;
