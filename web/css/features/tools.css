@@ -22,7 +22,7 @@
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
   background: var(--bg-panel);
   overflow: hidden;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 
 .tool-header {
@@ -58,7 +58,7 @@
 }
 
 .tool-badge {
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   padding: 1px 7px;
   border-radius: 10px;
@@ -73,13 +73,13 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
 }
 
 .tool-chevron {
   color: #555558;
-  font-size: 10px;
+  font-size: 10px; /* fs-exempt: chevron glyph */
   flex-shrink: 0;
   transition: transform 0.15s;
   margin-left: auto;
@@ -89,7 +89,7 @@
 /* Per-tool timing chip (how long the call took — incl. sub-agent invocations). */
 .tool-time {
   flex-shrink: 0;
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   color: var(--text-muted);
   opacity: 0.7;
   font-variant-numeric: tabular-nums;
@@ -123,7 +123,7 @@
 }
 
 .tool-nested-item .tool-badge {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   padding: 0 5px;
 }
 
@@ -133,7 +133,7 @@
 
 .tool-section { margin-top: 8px; }
 .tool-section-label {
-  font-size: 11px;
+  font-size: var(--fs-sm);
   font-weight: 700;
   letter-spacing: .08em;
   text-transform: uppercase;
@@ -188,7 +188,7 @@
 .tool-md strong { color: var(--text-strong); font-weight: 600; }
 .tool-md code {
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   background: var(--bg-active);
   border: 1px solid var(--border-strong);
   padding: 1px 5px;
@@ -203,21 +203,21 @@
   overflow-x: auto;
   margin: 6px 0;
 }
-.tool-md pre code { background: none; border: none; padding: 0; color: var(--text); font-size: 12.5px; }
+.tool-md pre code { background: none; border: none; padding: 0; color: var(--text); font-size: var(--fs-sm); }
 .tool-md blockquote {
   border-left: 3px solid var(--border);
   margin: 6px 0;
   padding-left: 10px;
   color: var(--text-muted);
 }
-.tool-md table { border-collapse: collapse; margin: 6px 0; font-size: 12.5px; }
+.tool-md table { border-collapse: collapse; margin: 6px 0; font-size: var(--fs-sm); }
 .tool-md th, .tool-md td { border: 1px solid var(--border); padding: 4px 8px; }
 .tool-md th { background: var(--bg-panel); color: var(--text); }
 .tool-md hr { border: none; border-top: 1px solid var(--border); margin: 10px 0; }
 
 /* Dependency-gate notice shown above a skill body when the gate attaches one. */
 .tool-skill-note {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: #ffab40;
   background: #3d2000;
   border: 1px solid #ffab40;
@@ -269,7 +269,7 @@
 .bash-block-cwd {
   margin-top: 6px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .todo-header {
@@ -292,13 +292,13 @@
 }
 .todo-progress {
   margin-left: auto;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--text-muted);
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
 }
 .todo-chevron {
   color: #555558;
-  font-size: 11px;
+  font-size: var(--fs-sm);
   flex-shrink: 0;
   transition: transform 0.15s;
   transform: rotate(90deg); /* expanded by default */
@@ -334,7 +334,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 10px;
+  font-size: 10px; /* fs-exempt: check glyph */
   line-height: 1;
   color: var(--text-muted);
 }
@@ -428,7 +428,7 @@
   max-width: 100%;
 }
 .tool-media-item.is-unavailable {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--text-muted, #888);
 }
 
@@ -445,7 +445,7 @@
 .local-media-error-msg {
   display: inline-block;
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: #f48771;
   background: #2a1414;
   padding: 4px 8px;
@@ -497,7 +497,7 @@
   border: 1px solid #c586c0;
   border-radius: 12px;
   padding: 2px 10px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   line-height: 1.6;
   cursor: pointer;
@@ -505,13 +505,13 @@
 }
 .spawn-chip:hover { filter: brightness(1.18); }
 .spawn-chip-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.spawn-chip-chev { font-size: 9px; flex-shrink: 0; transition: transform 0.15s; }
+.spawn-chip-chev { font-size: 9px; /* fs-exempt: chevron glyph */ flex-shrink: 0; transition: transform 0.15s; }
 .spawn-result.expanded .spawn-chip-chev { transform: rotate(90deg); }
 .spawn-result-body { display: none; margin-top: 6px; padding-left: 4px; }
 .spawn-result.expanded .spawn-result-body { display: block; }
 .spawn-result-task {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   margin-bottom: 6px;
   word-break: break-word;
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
@@ -582,7 +582,7 @@
 .tool-group .tool-dot { border: none; }
 .tool-group .tool-dot.pending { background: var(--text-faint); }
 .tool-group .tool-body { padding: 0 14px 12px; }
-.tool-args { margin: 2px 0 8px; font-size: 12.5px; line-height: 1.6; }
+.tool-args { margin: 2px 0 8px; font-size: var(--fs-sm); line-height: 1.6; }
 .tool-arg { color: var(--text); word-break: break-word; }
 .tool-arg-key { color: var(--text-faint); font-family: ui-monospace, "SF Mono", Menlo, monospace; }
 .tool-group .tool-nested { border-left-color: var(--border); }
@@ -616,7 +616,7 @@
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 2px 10px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   line-height: 1.6;
   cursor: pointer;
 }

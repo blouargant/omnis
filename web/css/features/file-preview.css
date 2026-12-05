@@ -78,7 +78,7 @@ body.file-shown .chat-pane.env-host > :not(.pane-tabbar):not(#env-panel):not(#te
   align-items: center;
   justify-content: center;
   width: 28px;
-  height: 28px;
+  height: var(--control-h-sm);
   padding: 0;
   border: none;
   border-radius: var(--radius-sm);
@@ -103,7 +103,8 @@ body.file-shown .chat-pane.env-host > :not(.pane-tabbar):not(#env-panel):not(#te
 }
 .file-dock-note p { margin: 0 0 12px; }
 .file-dock-note-btn {
-  padding: 5px 12px;
+  height: var(--control-h);
+  padding: 0 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--bg-input);
@@ -140,7 +141,7 @@ body.file-shown .chat-pane.env-host > :not(.pane-tabbar):not(#env-panel):not(#te
   margin: 0;
   padding: 12px 0;
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   line-height: 1.55;
   color: var(--text);
   white-space: pre;

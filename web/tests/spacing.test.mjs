@@ -21,8 +21,16 @@ export const MIGRATED = [
   { file: "css/features/collections.css" },
   { file: "css/features/folders.css" },
   { file: "css/features/composer.css", only: /#slash-menu|slash-menu|attach-menu|subtle-ask-pop/ },
-  { file: "css/features/messages.css", only: /turn-menu/ },
-  { file: "css/features/panes.css", only: /pane-picker|squad-menu|newchat-menu/ },
+  { file: "css/features/messages.css" },
+  { file: "css/features/panes.css" },
+  { file: "css/features/tools.css" },
+  { file: "css/features/env-panel.css" },
+  { file: "css/features/context.css" },
+  { file: "css/features/notifications.css" },
+  { file: "css/features/file-preview.css" },
+  { file: "css/features/terminal.css" },
+  { file: "css/features/mcp-apps.css" },
+  { file: "css/features/editor.css" },
 ];
 
 // rules(css) -> [{selector, body}] for every leaf rule, @media blocks flattened.
