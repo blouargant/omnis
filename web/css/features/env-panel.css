@@ -172,7 +172,7 @@ body.term-shown .chat-pane.env-host > :not(.pane-tabbar):not(#env-panel):not(#te
 .env-question:focus-within .turn-action-btn { opacity: 1; }
 
 /* Environnement / Contexte / Skills card details. */
-.env-col-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--text-faint); display: inline-block; }
+.env-col-glyph { display: inline-flex; color: var(--text-faint); }
 .env-folder { cursor: pointer; }
 .env-folder:hover .env-row-text { text-decoration: underline; }
 .env-bar { width: 34px; height: 6px; border-radius: 3px; background: var(--bg-active); position: relative; overflow: hidden; display: inline-block; }

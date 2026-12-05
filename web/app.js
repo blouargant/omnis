@@ -1064,8 +1064,21 @@ function draftDefaultCollection() {
   return hit ? hit.name : GENERAL_COLLECTION;
 }
 
+// collectionGlyph is a collection's glyph: its Lucide icon when it has one,
+// else the folder (General: the star). The icon inherits currentColor, so the
+// collection tint applies to both.
 function collectionGlyph(c) {
-  return c && c.general ? ICON_STAR : ICON_FOLDER;
+  if (c && c.general) return ICON_STAR;
+  if (c && c.icon && window.IconSearch) {
+    return IconSearch.iconSvg(IconSearch.spriteHref(new URL(document.baseURI).pathname, c.icon));
+  }
+  return ICON_FOLDER;
+}
+
+// collectionGlyphByName looks a collection up by name (General when unknown).
+function collectionGlyphByName(name) {
+  const c = collectionsData.find((x) => x.name.toLowerCase() === String(name || "").toLowerCase());
+  return collectionGlyph(c || { general: true });
 }
 
 // applyCollectionSquad shows the collection's default squad in the draft's Squad
@@ -7851,7 +7864,7 @@ function openSessionCtxMenu(ev, s, archived, li) {
   if (targets.length > 1) {
     items.push(SEP);
     const sub = targets.map((name) => [name, () => moveSessionToCollection(s.id, name),
-      { icon: ICON_FOLDER, disabled: name.toLowerCase() === cur.toLowerCase() }]);
+      { icon: collectionGlyphByName(name), disabled: name.toLowerCase() === cur.toLowerCase() }]);
     items.push([tr("collections.moveTo"), null, { icon: ICON_FOLDER, submenu: sub }]);
   }
   items.push(SEP);
@@ -8689,7 +8702,7 @@ function buildGroup(c) {
   li.dataset.key = c.name.toLowerCase();
   const icon = c.general
     ? `<span class="collection-star">${ICON_STAR}</span>`
-    : `<span class="collection-icon">${ICON_FOLDER}</span><span class="collection-badge" aria-hidden="true"></span>`;
+    : `<span class="collection-icon">${collectionGlyph(c)}</span><span class="collection-badge" aria-hidden="true"></span>`;
   li.innerHTML = `
     <div class="collection-row" role="button" tabindex="0">
       <span class="group-chevron" aria-hidden="true">${ICON_CHEVRON_RIGHT}</span>
@@ -8774,6 +8787,11 @@ function updateGroupHeader(li, c) {
   li.querySelector(".collection-count").textContent = active > 0 ? String(active) : "";
   const badge = li.querySelector(".collection-badge");
   if (badge) badge.textContent = collectionInitials(c.name);
+  const glyph = li.querySelector(".collection-icon");
+  if (glyph && glyph.dataset.icon !== (c.icon || "")) {
+    glyph.innerHTML = collectionGlyph(c);
+    glyph.dataset.icon = c.icon || "";
+  }
   const add = li.querySelector(".group-new");
   add.setAttribute("data-tip", tr("collections.newChatIn", { name: c.name }));
   add.setAttribute("aria-label", tr("collections.newChatIn", { name: c.name }));
@@ -10042,7 +10060,7 @@ function openManageCollections() {
       li.className = "collections-manage-row";
       const accent = c.general ? "" : collectionAccentVar(c.color);
       if (accent) li.style.setProperty("--col-accent", accent);
-      li.innerHTML = `<span class="collections-manage-glyph${c.color ? " tinted" : ""}" aria-hidden="true">${c.general ? ICON_STAR : ICON_FOLDER}</span>` +
+      li.innerHTML = `<span class="collections-manage-glyph${c.color ? " tinted" : ""}" aria-hidden="true">${collectionGlyph(c)}</span>` +
         `<span class="collections-manage-name"></span><span class="collections-manage-count"></span><span class="collections-manage-actions"></span>`;
       li.querySelector(".collections-manage-name").textContent = c.name;
       li.querySelector(".collections-manage-count").textContent = trN("collections.chatCount", c.active ?? c.count ?? 0);
@@ -10160,7 +10178,7 @@ function toggleSelectAll() {
 function openBatchMenu(ev) {
   if (selectedSessions.size === 0) { showToast(tr("sessionbar.noneSelected"), "err"); return; }
   const targets = [GENERAL_COLLECTION, ...collectionsData.filter((c) => !c.general).map((c) => c.name)];
-  const sub = targets.map((name) => [name, () => batchMove(name), { icon: ICON_FOLDER }]);
+  const sub = targets.map((name) => [name, () => batchMove(name), { icon: collectionGlyphByName(name) }]);
   const items = [[tr("collections.moveTo"), null, { icon: ICON_FOLDER, submenu: sub }]];
   items.push(SEP);
   items.push([tr("menu.archive"), () => batchArchive(), { icon: ICON_ARCHIVE }]);
@@ -14980,7 +14998,7 @@ function registerEnvCards() {
       if (meta) {
         const col = effectiveCollection(meta) || "General";
         const accent = collectionAccentVar(sessionCollectionColor(ctx.sessionId));
-        rows.push(envRow(`<span class="env-col-dot" style="${accent ? `background:${accent}` : ""}"></span>`, escHtml(col), tr("env.collection")));
+        rows.push(envRow(`<span class="env-col-glyph" style="${accent ? `color:${accent}` : ""}">${collectionGlyphByName(col)}</span>`, escHtml(col), tr("env.collection")));
       }
       body.innerHTML = rows.join("");
       const f = body.querySelector(".env-folder");
