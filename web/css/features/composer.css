@@ -628,7 +628,7 @@ body.resizing-composer #composer-resize { transition: none; }
    skipped by keyboard nav and is never selectable. */
 .slash-menu-section {
   padding: 7px 14px 4px;
-  font-size: 10.5px;
+  font-size: var(--fs-xs); /* fs-exempt: uppercase section label */
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -645,7 +645,7 @@ body.resizing-composer #composer-resize { transition: none; }
 }
 .slash-menu-args {
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: #ce9178;
   flex-shrink: 0;
 }

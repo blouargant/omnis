@@ -19,6 +19,10 @@ export const MIGRATED = [
   { file: "css/features/dialogs.css" },
   { file: "css/features/sidebar.css" },
   { file: "css/features/collections.css" },
+  { file: "css/features/folders.css" },
+  { file: "css/features/composer.css", only: /#slash-menu|slash-menu|attach-menu|subtle-ask-pop/ },
+  { file: "css/features/messages.css", only: /turn-menu/ },
+  { file: "css/features/panes.css", only: /pane-picker|squad-menu|newchat-menu/ },
 ];
 
 // rules(css) -> [{selector, body}] for every leaf rule, @media blocks flattened.

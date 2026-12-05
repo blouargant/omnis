@@ -341,7 +341,7 @@
   align-items: center;
   gap: 8px;
   padding: 4px 6px 4px 14px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--text-dim, #888);
 }
 .pane-picker-squad[hidden] { display: none; }
@@ -415,7 +415,7 @@
 /* Folder pinned by Files → "Open Chat here". */
 .pane-picker-dir {
   padding: 10px 14px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -426,7 +426,7 @@
   padding: 12px;
   text-align: center;
   color: var(--text-dim, #888);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 
