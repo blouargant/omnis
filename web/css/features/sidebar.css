@@ -421,6 +421,13 @@ body.resizing #sidebar { transition: none; }
   animation: pulse-dot 1.2s ease-in-out infinite;
 }
 .collection-sessions li.session-busy .session-busy-dot { display: block; }
+/* Pinned rows: the collection the session is filed in, as its glyph in the
+   collection's colour (--col-accent, set on the row), muted when uncoloured. */
+.session-col-glyph {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--col-accent, var(--text-muted));
+}
 /* Per-row actions (⋮ menu, delete), side by side and pinned to the row's right
    edge over the end of the title; hidden (opacity:0) until the row is hovered.
    The fade-in background keeps the title from showing through. */

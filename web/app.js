@@ -7776,7 +7776,10 @@ const ICON_CHECK = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" 
 // menu grouping the row's actions: Copy name + Rename (active rows only), a
 // thin separator, then Archive/Unarchive + Delete. Archived rows route a click
 // to a read-only view.
-function buildSessionRow(s, { archived }) {
+// showCollection (the Pinned section) puts the session's collection glyph, in
+// the collection's colour, before the title: a pinned row is listed outside its
+// collection's group, so the glyph is what still says where it is filed.
+function buildSessionRow(s, { archived, showCollection = false }) {
   const li = document.createElement("li");
   li.dataset.id = s.id;
   if (s.parent_id) li.dataset.parent = s.parent_id;
@@ -7801,12 +7804,17 @@ function buildSessionRow(s, { archived }) {
   if (s.squad && s.squad !== defaultSquadName) tipParts.push(`Squad: ${s.squad}`);
   const tip = tipParts.join(" · ");
   if (selectMode && selectedSessions.has(s.id)) li.classList.add("row-selected");
+  const colName = effectiveCollection(s);
+  const colGlyph = showCollection
+    ? `<span class="session-col-glyph" data-tip="${escHtml(collectionLabel(colName))}" aria-hidden="true">${collectionGlyphByName(colName)}</span>`
+    : "";
   li.innerHTML = `
     <span class="session-check" aria-hidden="true">${ICON_CHECK}</span>
     <span class="session-abbr" data-tip="${escHtml(displayName)}" aria-hidden="true">${escHtml(abbr)}</span>
     <div class="session-name-row">
       <span class="session-fork-line" aria-hidden="true"></span>
       <span class="session-busy-dot"></span>
+      ${colGlyph}
       <div class="session-name" data-tip="${escHtml(tip)}">${escHtml(displayName)}</div>
       <div class="session-actions">
         <button class="session-action-btn session-menu-btn" data-tip="Actions" tabindex="-1" aria-label="Session actions">${ICON_DOTS}</button>
@@ -8330,7 +8338,7 @@ async function loadPinned() {
     els.pinnedList.innerHTML = "";
     for (const s of rows) {
       rememberSessionMeta(s);
-      els.pinnedList.appendChild(buildSessionRow(s, { archived: false }));
+      els.pinnedList.appendChild(buildSessionRow(s, { archived: false, showCollection: true }));
     }
     nestForkRows(els.pinnedList);
     els.pinnedList.scrollTop = scrollTop;
