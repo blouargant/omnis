@@ -170,8 +170,6 @@ const TOUCH_SNAPSHOT = [
   ".session-action-btn | height: 34px",
   ".group-actions button | width: 34px",
   ".group-actions button | height: 34px",
-  "#collections-sort, #collections-new | width: 34px",
-  "#collections-sort, #collections-new | height: 34px",
   "#sidebar-search-close | width: 34px",
   "#sidebar-search-close | height: 34px",
   ".pane-menu-btn | width: 36px",
@@ -239,8 +237,7 @@ test("session rows stay flex in every mode", () => {
 });
 
 test("icon-button groups leave room for their hit areas", () => {
-  for (const [file, sel] of [["css/features/collections.css", "#collections-header"],
-    ["css/features/collections.css", ".group-actions"], ["css/features/sidebar.css", ".session-actions"],
+  for (const [file, sel] of [["css/features/collections.css", ".group-actions"], ["css/features/sidebar.css", ".session-actions"],
     ["css/features/panes.css", ".pane-toolbar"]]) {
     assert.equal(lastDecl(file, sel, "gap"), "var(--space-2)", `${sel} gap`);
   }

@@ -32,8 +32,11 @@ The **sidebar** holds, top to bottom:
   opens your **Archived sessions**, **Settings** (`Ctrl+,`), **Preferences**,
   **Language** and **Documentation**.
 
-The **Collections** header carries **Sort** (recent activity / date created /
-A–Z, applied inside every collection) and **+** (new collection). Hovering a
+The **Collections** entry under **Search** and **Import** opens a menu with
+**New collection**, **Manage collections…** (a dialog listing every collection
+with its chat count, where you edit its context, rename, recolour or delete it)
+and **Sort by** (recent activity / date created / A–Z, applied inside every
+collection). Hovering a
 collection's header replaces its chat count with **+** (start a chat in that
 collection) and **⋯** (its menu). **Search** turns into a field that shows the
 matching chats of every collection under their group; press Escape to close
@@ -49,10 +52,11 @@ or deleted.
   **New Chat** button (and a pane's **+** tab, and Files → **Open Chat here**)
   opens a draft instead, where you choose the **Collection** — and the squad —
   before sending; the draft starts on the collection you chose last time.
-- **Create** a collection with the **+** in the Collections header.
+- **Create** a collection from the sidebar's **Collections** menu → **New collection**.
 - **Move** a session by dragging its row onto a collection, or via the session's
   **⋯ → Move to** menu.
-- **Rename / Delete** a collection from its **⋯** (or right-click) menu.
+- **Rename / Delete** a collection from its **⋯** (or right-click) menu, or from
+  **Collections → Manage collections…**.
   Deleting a collection moves its sessions back to **General** (nothing is lost).
 - Opening a chat unfolds its collection and highlights its row, so the sidebar
   always shows where you are. Hover a row to see its turn count, last activity
@@ -65,8 +69,8 @@ open browsers.
 ### Pinned sessions
 
 Right-click a chat (or open its **⋮** menu) and choose **Pin** to keep it at
-hand: a **Pinned** section appears at the top of the sidebar, above
-**Collections**, and lists every pinned chat. A pinned chat leaves its
+hand: a **Pinned** section appears at the top of the sidebar, above the
+collections, and lists every pinned chat. A pinned chat leaves its
 collection's group (and its count) while it is pinned, but stays filed in that
 collection — its context and memory still apply. **Unpin** from the same menu
 puts it back in its group; the section disappears when nothing is pinned. You

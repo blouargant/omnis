@@ -1447,3 +1447,53 @@
 /* Fixed-height text buttons never wrap (a second line would overflow them). */
 .provider-health-actions .ph-test, .cc-mem-add, .cc-mem-review, .cc-mem-sort-btn, .cc-asst-apply-btn,
 .agent-instr-asst-btn, .ask-user-submit, .ask-user-cancel-btn, .archived-restore { white-space: nowrap; }
+
+/* ─── Manage collections dialog (sidebar → Collections) ────── */
+.collections-manage-modal { width: min(560px, 94vw); }
+.collections-manage-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: min(60vh, 520px);
+  overflow-y: auto;
+}
+.collections-manage-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--row-h);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+}
+.collections-manage-row:hover { background: var(--bg-raised); }
+.collections-manage-glyph { display: inline-flex; color: var(--text-muted); flex-shrink: 0; }
+.collections-manage-glyph.tinted { color: var(--col-accent, var(--text-muted)); }
+.collections-manage-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-md);
+  color: var(--text);
+}
+.collections-manage-count { font-size: var(--fs-xs); color: var(--text-faint); white-space: nowrap; }
+.collections-manage-actions { display: flex; gap: var(--space-2); flex-shrink: 0; }
+.collections-manage-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px; /* h-exempt: icon button, 32 px hit area via ::before */
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.collections-manage-btn::before { content: ""; position: absolute; inset: -2px; }
+.collections-manage-btn:hover { background: var(--bg-raised-hover); color: var(--text); }
+.collections-manage-btn.danger:hover { color: var(--danger-fg); }
+/* The footer's left button is "New collection", not Cancel: push it left. */
+.collections-manage-modal .collections-manage-new { margin-right: auto; }

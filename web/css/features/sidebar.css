@@ -91,7 +91,6 @@ body.resizing #sidebar { transition: none; }
 #sidebar.collapsed #squad-toggle,
 #sidebar.collapsed #squad-menu,
 #sidebar.collapsed .sidebar-section-label,
-#sidebar.collapsed #collections-header,
 #sidebar.collapsed #pinned-section,
 #sidebar.collapsed #folders-panel,
 #sidebar.collapsed .account-name,
@@ -127,7 +126,8 @@ body.resizing #sidebar { transition: none; }
 #sidebar.collapsed .collection-badge { display: inline-flex; }
 #sidebar.collapsed #sidebar-actions { padding: 4px; }
 #sidebar.collapsed .sidebar-action { justify-content: center; padding: 8px 0; }
-#sidebar.collapsed #sidebar-import-btn { display: none; }
+#sidebar.collapsed #sidebar-import-btn,
+#sidebar.collapsed #sidebar-collections-btn { display: none; }
 /* Searching or selecting when the sidebar collapses: the field, the bar and the
    no-match note don't fit the rail; the search icon stays (it expands back). */
 #sidebar.collapsed #sidebar-search-row,

@@ -150,8 +150,7 @@ const els = {
   tree:          document.getElementById("collection-tree"),
   pinnedSection: document.getElementById("pinned-section"),
   pinnedList:    document.getElementById("pinned-list"),
-  collectionsNew:  document.getElementById("collections-new"),
-  collectionsSort: document.getElementById("collections-sort"),
+  collectionsBtn:  document.getElementById("sidebar-collections-btn"),
   sidebarSearchBtn: document.getElementById("sidebar-search-btn"),
   sidebarImportBtn: document.getElementById("sidebar-import-btn"),
   sidebarSearchRow: document.getElementById("sidebar-search-row"),
@@ -8628,6 +8627,7 @@ function renderCollections(list) {
   collectionsData = Array.isArray(list) ? list : [];
   // Open drafts list the collections too.
   for (const p of panels) if (p.els.picker && !p.els.picker.hidden) renderPickerCollection(p);
+  if (manageCollectionsRefresh) manageCollectionsRefresh();
   return renderCollectionTree();
 }
 
@@ -9963,19 +9963,108 @@ function closeTreeSearch() {
   setTreeSearch("");
 }
 
-// ── Sort ──
-// openSortMenu offers the three orderings; the active one carries a ✓.
-function openSortMenu(ev) {
-  const opt = (key, label) => [
-    (sessionSort === key ? "✓ " : "    ") + label,
-    () => setSessionSort(key),
-  ];
-  showFolderCtxMenu(ev, [
-    [tr("sessionbar.sortBy"), null, { disabled: true }],
-    opt("recent", tr("sessionbar.sortRecent")),
-    opt("created", tr("sessionbar.sortCreated")),
-    opt("az", tr("sessionbar.sortAz")),
+// ── Collections menu (sidebar action) ──
+// openCollectionsMenu is the sidebar's "Collections" entry: New collection,
+// Manage collections (dialog), and the session sort as a submenu whose active
+// ordering carries a ✓.
+function openCollectionsMenu(ev) {
+  const opt = (key, label) => [label, () => setSessionSort(key), { checked: sessionSort === key }];
+  // Anchor the menu under the button (not at the pointer), like a dropdown.
+  const r = ev.currentTarget.getBoundingClientRect();
+  const at = { clientX: r.left + 8, clientY: r.bottom + 2, preventDefault() { ev.preventDefault(); }, stopPropagation() { ev.stopPropagation(); } };
+  showFolderCtxMenu(at, [
+    [tr("collections.new"), () => createCollection(), { icon: ICON_PLUS_SMALL }],
+    [tr("collections.manage"), () => openManageCollections(), { icon: ICON_FOLDER }],
+    SEP,
+    [tr("sessionbar.sortBy"), null, { icon: ICON_SORT, submenu: [
+      opt("recent", tr("sessionbar.sortRecent")),
+      opt("created", tr("sessionbar.sortCreated")),
+      opt("az", tr("sessionbar.sortAz")),
+    ] }],
   ]);
+}
+
+const ICON_SORT = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h12M3 12h9M3 18h6"/><path d="M17 8l3-3 3 3M20 5v14"/></svg>`;
+
+// manageCollectionsRefresh repaints the Manage collections dialog while it is
+// open (renderCollections calls it after every collection-list reload).
+let manageCollectionsRefresh = null;
+
+// openManageCollections lists every collection (General first) with its colour,
+// chat count and actions: edit context (General: memory), rename, colour,
+// delete; plus New collection. Each action reuses the tree's own dialogs, which
+// reload the list, so the dialog repaints through manageCollectionsRefresh.
+function openManageCollections() {
+  if (manageCollectionsRefresh) return;
+  const overlay = uiModalShell(tr("collections.manageTitle"));
+  overlay.querySelector(".ui-modal").classList.add("collections-manage-modal");
+  const body = overlay.querySelector(".user-cmd-modal-body");
+  body.innerHTML = `<ul class="collections-manage-list"></ul>`;
+  const list = body.querySelector(".collections-manage-list");
+  const cancel = overlay.querySelector(".ui-modal-cancel");
+  cancel.textContent = tr("collections.new");
+  cancel.classList.add("collections-manage-new");
+  const ok = overlay.querySelector(".ui-modal-ok");
+  ok.textContent = tr("common.close");
+
+  const iconBtn = (icon, tip, fn) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "collections-manage-btn";
+    b.innerHTML = icon;
+    b.setAttribute("data-tip", tip);
+    b.setAttribute("aria-label", tip);
+    b.addEventListener("click", fn);
+    return b;
+  };
+  const paint = () => {
+    list.innerHTML = "";
+    for (const c of collectionsData) {
+      const li = document.createElement("li");
+      li.className = "collections-manage-row";
+      const accent = c.general ? "" : collectionAccentVar(c.color);
+      if (accent) li.style.setProperty("--col-accent", accent);
+      li.innerHTML = `<span class="collections-manage-glyph${c.color ? " tinted" : ""}" aria-hidden="true">${c.general ? ICON_STAR : ICON_FOLDER}</span>` +
+        `<span class="collections-manage-name"></span><span class="collections-manage-count"></span><span class="collections-manage-actions"></span>`;
+      li.querySelector(".collections-manage-name").textContent = c.name;
+      li.querySelector(".collections-manage-count").textContent = trN("collections.chatCount", c.active ?? c.count ?? 0);
+      const acts = li.querySelector(".collections-manage-actions");
+      if (c.general) {
+        acts.append(iconBtn(ICON_FOLDER, tr("collections.memoryMenu"), () => openCollectionMemory(GENERAL_COLLECTION)));
+      } else {
+        acts.append(
+          iconBtn(ICON_FOLDER, tr("collections.editContext"), () => editCollectionContext(c)),
+          iconBtn(ICON_RENAME, tr("common.rename"), () => renameCollection(c.name)),
+          iconBtn(ICON_SWATCH, tr("collections.changeColor"), () => changeCollectionColor(c)),
+          iconBtn(ICON_DELETE, tr("common.delete"), () => deleteCollection(c.name)),
+        );
+        acts.lastChild.classList.add("danger");
+      }
+      list.appendChild(li);
+    }
+  };
+  const close = () => {
+    if (manageCollectionsRefresh !== paint) return;
+    manageCollectionsRefresh = null;
+    overlay.remove();
+    document.removeEventListener("keydown", onKey, true);
+  };
+  // Escape closes the dialog unless another dialog opened over it.
+  const onKey = (e) => {
+    if (e.key !== "Escape") return;
+    const overlays = document.querySelectorAll(".ui-modal-overlay");
+    if (overlays[overlays.length - 1] !== overlay) return;
+    e.preventDefault();
+    close();
+  };
+  manageCollectionsRefresh = paint;
+  cancel.addEventListener("click", () => createCollection());
+  ok.addEventListener("click", close);
+  overlay.querySelector(".ui-modal-close").addEventListener("click", close);
+  overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
+  document.addEventListener("keydown", onKey, true);
+  paint();
+  loadCollections(); // fresh counts
 }
 // setSessionSort applies the order inside every group (sorting is server-side,
 // so each open group refetches its first page; the Archived panel stays in
@@ -10117,7 +10206,7 @@ function wireTreeControls() {
     });
     els.sidebarSearchInput.addEventListener("keydown", (e) => { if (e.key === "Escape") closeTreeSearch(); });
   }
-  on(els.collectionsSort, "click", (e) => openSortMenu(e));
+  on(els.collectionsBtn, "click", (e) => openCollectionsMenu(e));
   on(els.treeSelectAllBtn, "click", () => toggleSelectAll());
   on(els.treeBatchBtn, "click", (e) => openBatchMenu(e));
   on(document.getElementById("tree-select-cancel"), "click", () => exitSelectMode());
@@ -16587,10 +16676,9 @@ async function restoreLayout(rec, liveIds) {
   if (updateBtn) updateBtn.addEventListener("click", openUpdateDialog);
   checkForUpdate(); // fire-and-forget
   refreshPermConfig();
-  // Wire the collections rail's "+ New" button and load the collection list
-  // BEFORE sessions so the very first render already knows which collection each
-  // session belongs to (no fold-to-General flash for filed sessions).
-  if (els.collectionsNew) els.collectionsNew.addEventListener("click", createCollection);
+  // Load the collection list BEFORE sessions so the very first render already
+  // knows which collection each session belongs to (no fold-to-General flash
+  // for filed sessions).
   wireTreeControls();
   registerEnvCards();
   wireTermDock();

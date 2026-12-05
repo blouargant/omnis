@@ -161,10 +161,8 @@
   .session-action-btn { width: 34px; height: 34px; }
   .collection-sessions li { padding-top: 7px; padding-bottom: 7px; padding-right: 84px; }
 
-  /* Collection headers (＋ / ⋯), the Collections header (sort / new) and the
-     sidebar search close button. */
+  /* Collection headers (＋ / ⋯) and the sidebar search close button. */
   .group-actions button { width: 34px; height: 34px; }
-  #collections-sort, #collections-new { width: 34px; height: 34px; }
   #sidebar-search-close { width: 34px; height: 34px; }
 
   /* Pane chrome: drawer hamburger, tab close, "+" new tab, split/close. */

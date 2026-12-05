@@ -4781,8 +4781,13 @@ The web UI is a **two-column layout** like Claude Desktop
 - **Left** = `#sidebar`, top to bottom: the OMNIS header, **New Chat** (+ squad
   chooser), the primary actions **Search** (`#sidebar-search-btn`, which swaps
   for the inline `#sidebar-search-row`) and **Import a conversation**
-  (`#sidebar-import-btn` → `importSessionPrompt`), the Collections header (label,
-  **sort** `#collections-sort`, **new** `#collections-new`), the bulk-select bar
+  (`#sidebar-import-btn` → `importSessionPrompt`) and **Collections**
+  (`#sidebar-collections-btn` → `openCollectionsMenu`: **New collection**
+  (`createCollection`), **Manage collections…** (`openManageCollections`, a
+  `uiModalShell` dialog listing every collection with its active count and
+  edit-context / rename / colour / delete buttons, General → memory; it repaints
+  through `manageCollectionsRefresh`, called by `renderCollections`), and a
+  **Sort by** submenu), the Pinned section, the bulk-select bar
   (`#tree-select-bar`, hidden), the **collection tree** (`ul#collection-tree`, the
   column's scroll region) and the **account button** (see "Account menu"; its
   menu opens the archived sessions). The **Files** browser moved to the
@@ -4956,7 +4961,7 @@ exactly one** ("move" semantics, flat — no nesting).
 ### Pinned sessions (sidebar "Pinned" section)
 
 A session can be **pinned**: it is then listed in a `#pinned-section` above the
-Collections header ([web/index.html](web/index.html)) instead of in its
+collection tree ([web/index.html](web/index.html)) instead of in its
 collection's group, while staying filed in that collection (context, memory,
 squad seed unchanged). Hidden while nothing is pinned and during a search.
 

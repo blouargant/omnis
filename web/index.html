@@ -22,7 +22,7 @@
       } catch (_) { /* ignore */ }
     })();
   </script>
-  <link rel="stylesheet" href="assets/css/styles.css?v=35" />
+  <link rel="stylesheet" href="assets/css/styles.css?v=36" />
   <link rel="stylesheet" href="assets/css/settings.css?v=26" />
   <link rel="stylesheet" href="assets/css/themes/vscode-dark.css" />
   <link rel="stylesheet" href="assets/css/themes/github-dark.css" />
@@ -91,21 +91,16 @@
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
         <span class="sidebar-action-label" data-i18n="sidebar.import">Import a conversation</span>
       </button>
+      <button id="sidebar-collections-btn" class="sidebar-action" type="button" aria-haspopup="menu">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        <span class="sidebar-action-label" data-i18n="collections.label">Collections</span>
+      </button>
     </div>
     <!-- Pinned sessions (shown only when at least one is pinned). Rows reuse the
          collection-tree row styles (.collection-sessions). -->
     <div id="pinned-section" hidden>
       <div id="pinned-header"><span class="sidebar-section-label" data-i18n="pinned.label">Pinned</span></div>
       <ul id="pinned-list" class="collection-sessions" aria-label="Pinned sessions" data-i18n-aria-label="pinned.label"></ul>
-    </div>
-    <div id="collections-header">
-      <span class="collections-title sidebar-section-label" data-i18n="collections.label">Collections</span>
-      <button id="collections-sort" type="button" data-tip="Sort" data-i18n-tip="sessionbar.sort" aria-haspopup="true" aria-label="Sort sessions">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h12M3 12h9M3 18h6"/><path d="M17 8l3-3 3 3M20 5v14"/></svg>
-      </button>
-      <button id="collections-new" type="button" data-tip="New collection" data-i18n-tip="collections.new" aria-label="New collection">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-      </button>
     </div>
     <!-- Bulk-select bar (entered from a collection's ⋯ → Select). -->
     <div id="tree-select-bar" hidden>
@@ -531,7 +526,7 @@
 
   <!-- i18n: the catalogue bundle + runtime load (deferred, in document order)
        BEFORE app.js and the settings modules, so tr() and I18N exist when those render. -->
-  <script src="assets/i18n/locales.js?v=164" defer></script>
+  <script src="assets/i18n/locales.js?v=165" defer></script>
   <script src="assets/i18n.js?v=5" defer></script>
   <script src="assets/composer-state.js?v=1" defer></script>
   <script src="assets/perm-mode.js?v=2" defer></script>
@@ -542,7 +537,7 @@
   <script src="assets/mcp-apps.js?v=3" defer></script>
   <script src="assets/mcp-skills.js?v=2" defer></script>
   <script src="assets/env-panel.js?v=6" defer></script>
-  <script src="assets/app.js?v=169" defer></script>
+  <script src="assets/app.js?v=170" defer></script>
   <script src="assets/settings/nav.js?v=10" defer></script>
   <script src="assets/settings/ui.js?v=11" defer></script>
   <script src="assets/settings/store.js?v=11" defer></script>

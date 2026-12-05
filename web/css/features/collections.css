@@ -8,7 +8,7 @@
  * sessions. Session-row look is shared with the Archived panel in
  * features/sidebar.css. */
 
-/* ─── Primary actions (Search, Import) under New Chat ─────────── */
+/* ─── Primary actions (Search, Import, Collections) under New Chat ─────────── */
 #sidebar-actions {
   display: flex;
   flex-direction: column;
@@ -62,14 +62,10 @@
 }
 #sidebar-search-input::placeholder { color: var(--text-faint); }
 #sidebar-search-close,
-#collections-sort,
-#collections-new,
 .group-actions button {
   position: relative;
 }
 #sidebar-search-close::before,
-#collections-sort::before,
-#collections-new::before,
 .group-actions button::before { content: ""; position: absolute; inset: -4px; }
 #sidebar-search-close {
   display: inline-flex;
@@ -86,7 +82,7 @@
 #sidebar-search-close:hover { background: var(--bg-raised-hover); color: var(--text); }
 .sidebar-action[hidden] { display: none; }
 
-/* ─── Pinned sessions (above the Collections header) ──────────── */
+/* ─── Pinned sessions (above the collection tree) ──────────── */
 /* Shown only while something is pinned; rows reuse .collection-sessions. The
  * list scrolls on its own so a long pin list never pushes the tree away. */
 #pinned-section {
@@ -102,32 +98,6 @@
   max-height: 30vh;
   overflow-y: auto;
 }
-
-/* ─── Collections header (label · sort · new collection) ──────── */
-#collections-header {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2); /* hit areas meet without overlapping */
-  padding: var(--space-3) var(--space-3) var(--space-1) var(--space-4);
-  flex-shrink: 0;
-}
-.collections-title { flex: 1; margin: 0; }
-#collections-sort,
-#collections-new {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
-  flex-shrink: 0;
-}
-#collections-sort:hover,
-#collections-new:hover { background: var(--bg-raised-hover); color: var(--text); }
 
 /* The tree fills the sidebar's free space (Archived, Files and the footer sit at
  * the bottom) and scrolls internally. */
