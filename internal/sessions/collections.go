@@ -71,6 +71,14 @@ func SetCollectionColor(name, color string) error {
 	return sharedCollections().SetCollectionColor(name, color)
 }
 
+// CollectionIcons returns the shared root's icon map.
+func CollectionIcons() (map[string]string, error) { return sharedCollections().CollectionIcons() }
+
+// SetCollectionIcon sets a collection icon in the shared root.
+func SetCollectionIcon(name, icon string) error {
+	return sharedCollections().SetCollectionIcon(name, icon)
+}
+
 // CollectionProfile returns a shared-root collection's (squad, cwd) defaults.
 func CollectionProfile(name string) (squad, cwd string) {
 	return sharedCollections().CollectionProfile(name)
@@ -100,6 +108,10 @@ func UpdateCollectionProfile(name string, mutate func(p *CollectionProfileData))
 type collectionsFile struct {
 	Collections []string          `json:"collections"`
 	Colors      map[string]string `json:"colors,omitempty"`
+	// Icons maps a collection (canonical stored name) to a Lucide icon name. The
+	// server checks names against the catalogue (internal/collicons); here only
+	// the shape is checked.
+	Icons map[string]string `json:"icons,omitempty"`
 	// Profiles carries per-collection scalar defaults seeded onto new chats
 	// filed under the collection (keyed by the canonical stored name). The
 	// instructions live in per-collection files under internal/collectionctx and
@@ -285,6 +297,18 @@ func pruneColorsLocked(f *collectionsFile) {
 	}
 }
 
+// pruneIconsLocked drops icon entries whose collection no longer exists.
+func pruneIconsLocked(f *collectionsFile) {
+	for key := range f.Icons {
+		if indexOfFold(f.Collections, key) < 0 {
+			delete(f.Icons, key)
+		}
+	}
+	if len(f.Icons) == 0 {
+		f.Icons = nil
+	}
+}
+
 // pruneProfilesLocked drops profile entries whose collection no longer exists,
 // mirroring pruneColorsLocked so a deleted/renamed collection leaves no orphaned
 // profile behind, and empty entries (e.g. a legacy profile that held only the
@@ -308,6 +332,7 @@ func pruneProfilesLocked(f *collectionsFile) {
 // collectionsMu held.
 func (c *Collections) saveFileLocked(f collectionsFile) error {
 	pruneColorsLocked(&f)
+	pruneIconsLocked(&f)
 	pruneProfilesLocked(&f)
 	dir := c.root
 	if err := os.MkdirAll(dir, 0755); err != nil {
@@ -408,6 +433,9 @@ func (c *Collections) RemoveCollection(name string) ([]string, bool, error) {
 	if f.Colors != nil {
 		delete(f.Colors, canon)
 	}
+	if f.Icons != nil {
+		delete(f.Icons, canon)
+	}
 	if f.Profiles != nil {
 		delete(f.Profiles, canon)
 	}
@@ -453,6 +481,12 @@ func (c *Collections) RenameCollection(old, newName string) ([]string, bool, err
 		if col, ok := f.Colors[oldCanon]; ok {
 			delete(f.Colors, oldCanon)
 			f.Colors[newName] = col
+		}
+	}
+	if f.Icons != nil && renamed {
+		if ic, ok := f.Icons[oldCanon]; ok {
+			delete(f.Icons, oldCanon)
+			f.Icons[newName] = ic
 		}
 	}
 	if f.Profiles != nil && renamed {
@@ -538,6 +572,69 @@ func (c *Collections) SetCollectionColor(name, color string) error {
 			f.Colors = map[string]string{}
 		}
 		f.Colors[canon] = color
+	}
+	return c.saveFileLocked(f)
+}
+
+// ValidCollectionIcon reports whether icon has the shape of an icon name: empty
+// (no icon) or a lowercase slug of letters, digits and hyphens, starting with a
+// letter or digit, at most 64 characters.
+func ValidCollectionIcon(icon string) bool {
+	if icon == "" {
+		return true
+	}
+	if len(icon) > 64 || icon[0] == '-' {
+		return false
+	}
+	for _, r := range icon {
+		if !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+// CollectionIcons returns the name→icon map (canonical stored names).
+func (c *Collections) CollectionIcons() (map[string]string, error) {
+	collectionsMu.Lock()
+	defer collectionsMu.Unlock()
+	f, err := c.loadFileLocked()
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(f.Icons))
+	for k, v := range f.Icons {
+		out[k] = v
+	}
+	return out, nil
+}
+
+// SetCollectionIcon sets (or, with an empty icon, clears) the icon of an
+// existing collection, keyed by its canonical stored name.
+func (c *Collections) SetCollectionIcon(name, icon string) error {
+	name = strings.TrimSpace(name)
+	icon = strings.TrimSpace(icon)
+	if !ValidCollectionIcon(icon) {
+		return fmt.Errorf("invalid collection icon %q", icon)
+	}
+	collectionsMu.Lock()
+	defer collectionsMu.Unlock()
+	f, err := c.loadFileLocked()
+	if err != nil {
+		return err
+	}
+	i := indexOfFold(f.Collections, name)
+	if i < 0 {
+		return fmt.Errorf("collection %q not found", name)
+	}
+	canon := f.Collections[i]
+	if icon == "" {
+		delete(f.Icons, canon)
+	} else {
+		if f.Icons == nil {
+			f.Icons = map[string]string{}
+		}
+		f.Icons[canon] = icon
 	}
 	return c.saveFileLocked(f)
 }
