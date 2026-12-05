@@ -91,8 +91,35 @@
 }
 #pinned-section[hidden] { display: none; }
 #pinned-section.drag-over { background: var(--accent-bg-soft); }
-#pinned-header { padding: 8px 10px 4px 14px; }
+/* The header folds the list (open state per browser, agent_pinned_open). */
+#pinned-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  width: 100%;
+  min-height: var(--row-h);
+  padding: 4px 10px 4px 6px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+#pinned-header:hover { background: var(--bg-raised); }
+#pinned-header:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 #pinned-header .sidebar-section-label { margin: 0; }
+.pinned-chevron {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--text-faint);
+  transform: rotate(90deg);
+  transition: transform 0.12s ease;
+}
+#pinned-section.is-folded .pinned-chevron { transform: none; }
+.pinned-count { margin-left: auto; font-size: var(--fs-xs); color: var(--text-faint); }
+#pinned-section.is-folded #pinned-list { display: none; }
 #pinned-list {
   padding: 0 8px 2px 14px;
   max-height: 30vh;

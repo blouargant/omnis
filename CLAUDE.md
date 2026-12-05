@@ -4978,7 +4978,9 @@ squad seed unchanged). Hidden while nothing is pinned and during a search.
   the flag and are simply not listed (the section asks `archived=false`).
 - **Client** ([web/app.js](web/app.js) "Pinned sessions"): `loadPinned`
   (one page of `PINNED_LIMIT`, current sort; rows built by `buildSessionRow` in
-  `ul#pinned-list.collection-sessions`, so they reuse the row styles),
+  `ul#pinned-list.collection-sessions`, so they reuse the row styles; the
+  `#pinned-header` button folds the list, open state per browser in
+  `localStorage["agent_pinned_open"]`, default open),
   `pinnedIds`, `setSessionPinned`, Pin/Unpin in `openSessionCtxMenu`, drop target
   on the section. `loadSessions` reloads it; `flushRefresh` reloads it when it
   lists anything or a pin changed (`refreshGroups(…, {pinned:true})`).

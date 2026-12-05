@@ -150,6 +150,8 @@ const els = {
   tree:          document.getElementById("collection-tree"),
   pinnedSection: document.getElementById("pinned-section"),
   pinnedList:    document.getElementById("pinned-list"),
+  pinnedHeader:  document.getElementById("pinned-header"),
+  pinnedCount:   document.getElementById("pinned-count"),
   collectionsBtn:  document.getElementById("sidebar-collections-btn"),
   sidebarSearchBtn: document.getElementById("sidebar-search-btn"),
   sidebarImportBtn: document.getElementById("sidebar-import-btn"),
@@ -8265,10 +8267,26 @@ const PINNED_LIMIT = 200;
 let pinnedIds = new Set();
 let pinnedSeq = 0;
 
+// The section folds from its header; the open state is remembered per browser
+// (agent_pinned_open, default open).
+const PINNED_OPEN_KEY = "agent_pinned_open";
+function isPinnedOpen() {
+  try { return localStorage.getItem(PINNED_OPEN_KEY) !== "0"; } catch { return true; }
+}
+function setPinnedOpen(open) {
+  try { localStorage.setItem(PINNED_OPEN_KEY, open ? "1" : "0"); } catch {}
+  updatePinnedSection();
+}
+
 function updatePinnedSection() {
   if (!els.pinnedSection) return;
   els.pinnedSection.hidden = pinnedIds.size === 0 || !!sessionSearch;
+  const open = isPinnedOpen();
+  els.pinnedSection.classList.toggle("is-folded", !open);
+  els.pinnedHeader?.setAttribute("aria-expanded", String(open));
+  if (els.pinnedCount) els.pinnedCount.textContent = pinnedIds.size ? String(pinnedIds.size) : "";
 }
+els.pinnedHeader?.addEventListener("click", () => setPinnedOpen(!isPinnedOpen()));
 
 async function loadPinned() {
   if (!els.pinnedList) return;

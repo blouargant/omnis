@@ -22,7 +22,7 @@
       } catch (_) { /* ignore */ }
     })();
   </script>
-  <link rel="stylesheet" href="assets/css/styles.css?v=36" />
+  <link rel="stylesheet" href="assets/css/styles.css?v=37" />
   <link rel="stylesheet" href="assets/css/settings.css?v=26" />
   <link rel="stylesheet" href="assets/css/themes/vscode-dark.css" />
   <link rel="stylesheet" href="assets/css/themes/github-dark.css" />
@@ -99,7 +99,11 @@
     <!-- Pinned sessions (shown only when at least one is pinned). Rows reuse the
          collection-tree row styles (.collection-sessions). -->
     <div id="pinned-section" hidden>
-      <div id="pinned-header"><span class="sidebar-section-label" data-i18n="pinned.label">Pinned</span></div>
+      <button type="button" id="pinned-header" aria-expanded="true" aria-controls="pinned-list">
+        <span class="pinned-chevron" aria-hidden="true"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg></span>
+        <span class="sidebar-section-label" data-i18n="pinned.label">Pinned</span>
+        <span id="pinned-count" class="pinned-count"></span>
+      </button>
       <ul id="pinned-list" class="collection-sessions" aria-label="Pinned sessions" data-i18n-aria-label="pinned.label"></ul>
     </div>
     <!-- Bulk-select bar (entered from a collection's ⋯ → Select). -->
@@ -538,7 +542,7 @@
   <script src="assets/mcp-apps.js?v=3" defer></script>
   <script src="assets/mcp-skills.js?v=2" defer></script>
   <script src="assets/env-panel.js?v=6" defer></script>
-  <script src="assets/app.js?v=172" defer></script>
+  <script src="assets/app.js?v=173" defer></script>
   <script src="assets/settings/nav.js?v=10" defer></script>
   <script src="assets/settings/ui.js?v=11" defer></script>
   <script src="assets/settings/store.js?v=11" defer></script>

@@ -74,7 +74,8 @@ collections, and lists every pinned chat. A pinned chat leaves its
 collection's group (and its count) while it is pinned, but stays filed in that
 collection — its context and memory still apply. **Unpin** from the same menu
 puts it back in its group; the section disappears when nothing is pinned. You
-can also drag a chat onto the Pinned section to pin it. Searching shows pinned
+can also drag a chat onto the Pinned section to pin it. Click the section's
+header to fold or unfold it; this browser remembers the choice. Searching shows pinned
 chats under their collection like any other. An archived chat keeps its pin and
 reappears in Pinned once restored. The pin is saved with the conversation and
 syncs live across open browsers.
