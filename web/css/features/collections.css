@@ -109,6 +109,24 @@
   flex: 1;
   min-height: 40px;
 }
+/* Scroll shadow: once the tree is scrolled, a soft shadow under the sidebar's
+ * top part makes the chats look like they pass beneath it. A sticky, zero-
+ * height pseudo-element pinned to the scroller's top edge (negative margins
+ * cancel the tree's padding); .is-scrolled is toggled by app.js. */
+#collection-tree::before {
+  content: "";
+  position: sticky;
+  top: calc(-1 * var(--space-1));
+  z-index: 2;
+  display: block;
+  height: 10px;
+  margin: calc(-1 * var(--space-1)) calc(-1 * var(--space-2)) -10px;
+  background: linear-gradient(rgba(0, 0, 0, 0.14), transparent);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+#collection-tree.is-scrolled::before { opacity: 1; }
 .collection-group { margin-bottom: 2px; }
 
 /* Bulk-select bar (count · select all · actions · cancel). */
