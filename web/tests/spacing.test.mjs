@@ -17,6 +17,8 @@ const read = (p) => readFileSync(join(web, p), "utf8");
 export const MIGRATED = [
   { file: "css/features/controls.css" },
   { file: "css/features/dialogs.css" },
+  { file: "css/features/sidebar.css" },
+  { file: "css/features/collections.css" },
 ];
 
 // rules(css) -> [{selector, body}] for every leaf rule, @media blocks flattened.
@@ -138,4 +140,52 @@ test("migrated controls use the control height", () => {
     }
   }
   assert.deepEqual(bad, []);
+});
+
+// The phone/touch sizes (responsive.css `pointer: coarse`) are out of scope:
+// they must stay exactly as they were when the airy base landed.
+const TOUCH_SNAPSHOT = [
+  "#squad-toggle | width: 34px",
+  "#squad-toggle | height: 34px",
+  ".session-action-btn | width: 34px",
+  ".session-action-btn | height: 34px",
+  ".group-actions button | width: 34px",
+  ".group-actions button | height: 34px",
+  "#collections-sort, #collections-new | width: 34px",
+  "#collections-sort, #collections-new | height: 34px",
+  "#sidebar-search-close | width: 34px",
+  "#sidebar-search-close | height: 34px",
+  ".pane-menu-btn | width: 36px",
+  ".pane-menu-btn | height: 36px",
+  ".pane-tab-close | width: 24px",
+  ".pane-tab-close | height: 24px",
+  ".pane-newtab-btn | width: 40px",
+  ".pane-toolbar button | width: 32px",
+  ".pane-toolbar button | height: 32px",
+  "#attach-btn, #send | width: 36px",
+  "#attach-btn, #send | height: 36px",
+  ".copy-msg-btn, .copy-msg-caret | height: 32px",
+  ".copy-msg-btn | width: 32px",
+  ".copy-msg-caret | width: 24px"
+];
+
+function touchSizes() {
+  const css = read("css/features/responsive.css");
+  const i = css.indexOf("@media (pointer: coarse)");
+  assert.ok(i >= 0, "no pointer: coarse block");
+  let j = css.indexOf("{", i), d = 0;
+  const start = j;
+  do { if (css[j] === "{") d++; if (css[j] === "}") d--; j++; } while (d);
+  const block = css.slice(start + 1, j - 1).replace(/\/\*[\s\S]*?\*\//g, "");
+  const out = [];
+  for (const m of block.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    for (const x of m[2].matchAll(/(?:^|[;\s])((?:min-|max-)?(?:width|height))\s*:\s*([^;]+)/g)) {
+      out.push(m[1].trim().replace(/\s+/g, " ") + " | " + x[1] + ": " + x[2].trim());
+    }
+  }
+  return out;
+}
+
+test("touch sizes unchanged", () => {
+  assert.deepEqual(touchSizes(), TOUCH_SNAPSHOT);
 });
