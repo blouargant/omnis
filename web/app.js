@@ -3745,13 +3745,17 @@ function renderPickerPerm(panel) {
     o.value = value; o.textContent = text; o.selected = value === cur;
     sel.appendChild(o);
   };
-  add("", tr("permmode.follow", { mode: lastPermConfig.config_mode }));
+  add("", tr("permmode.follow", { mode: permModeName(lastPermConfig.config_mode) }));
   for (const m of PM.MODES) {
     if (m === "bypassPermissions" && lastPermConfig.bypass_disabled) continue;
-    add(m, `${m} — ${tr(PM.modeLabelKey(m))}`);
+    add(m, permModeName(m));
   }
+  const tipFor = (v) => v ? tr(PM.modeLabelKey(v))
+    : tr("permmode.followDesc", { mode: permModeName(lastPermConfig.config_mode) });
+  sel.setAttribute("data-tip", tipFor(cur));
   sel.onchange = () => {
     if (sel.value) draftPermModes.set(key, sel.value); else draftPermModes.delete(key);
+    sel.setAttribute("data-tip", tipFor(sel.value));
     renderPermPastille(panel);
   };
 }
@@ -3774,6 +3778,14 @@ window.addEventListener("omnis:config-reloaded", () => {
   for (const sid of Array.from(sessionPermMode.keys())) refreshPermMode(sid);
 });
 
+// permModeName is a mode's display name ("Bypass permissions"); an unknown
+// value is shown as is.
+function permModeName(mode) {
+  const key = window.PermMode.modeNameKey(mode);
+  const s = tr(key);
+  return s && s !== key ? s : mode;
+}
+
 function renderPermPastille(panel) {
   const btn = panel && panel.els.permModeBtn;
   if (!btn) return;
@@ -3782,9 +3794,14 @@ function renderPermPastille(panel) {
   if (!info) return;
   btn.dataset.mode = info.effective;
   btn.classList.toggle("is-override", !!info.mode);
-  btn.querySelector(".perm-mode-label").textContent = info.effective;
-  btn.setAttribute("data-tip", tr("permmode.tip", { mode: info.effective }));
-  btn.setAttribute("aria-label", tr("permmode.set", { mode: info.effective }));
+  const icon = btn.querySelector(".perm-mode-icon");
+  if (icon && icon.dataset.mode !== info.effective) {
+    icon.innerHTML = window.PermMode.modeIcon(info.effective);
+    icon.dataset.mode = info.effective;
+  }
+  const name = permModeName(info.effective);
+  btn.setAttribute("data-tip", tr("permmode.tip", { mode: name }));
+  btn.setAttribute("aria-label", tr("permmode.set", { mode: name }));
 }
 
 // setPermMode applies a mode ("" = follow settings) to the pane's session, or
@@ -3829,12 +3846,15 @@ function openPermModeMenu(panel) {
   if (!info || !btn) return;
   const PM = window.PermMode;
   const items = [[
-    (info.mode === "" ? "✓ " : "") + tr("permmode.follow", { mode: info.config_mode }),
+    tr("permmode.followName"),
     () => setPermMode(panel, ""),
-  ]];
+    { icon: PM.modeIcon(""), checked: info.mode === "",
+      tip: tr("permmode.followDesc", { mode: permModeName(info.config_mode) }) },
+  ], SEP];
   for (const m of PM.MODES) {
     if (m === "bypassPermissions" && info.bypass_disabled) continue;
-    items.push([`${info.mode === m ? "✓ " : ""}${m} — ${tr(PM.modeLabelKey(m))}`, () => setPermMode(panel, m)]);
+    items.push([permModeName(m), () => setPermMode(panel, m),
+      { icon: PM.modeIcon(m), checked: info.mode === m, tip: tr(PM.modeLabelKey(m)) }]);
   }
   const r = btn.getBoundingClientRect();
   showFolderCtxMenu({ preventDefault() {}, stopPropagation() {}, clientX: r.left, clientY: r.top }, items);
@@ -13354,7 +13374,7 @@ async function handleSlashCommand(raw, panel) {
       const ok = await setPermMode(panel, follow ? "" : found);
       if (ok) {
         const info = permModeInfo(panel);
-        appendCommandBubble(tr("permmode.set", { mode: info ? info.effective : found }), false, panel);
+        appendCommandBubble(tr("permmode.set", { mode: permModeName(info ? info.effective : found) }), false, panel);
       }
       break;
     }
@@ -16326,6 +16346,8 @@ function renderCtxItems(m, items) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "folder-ctx-item";
+    if (opts && opts.tip) { btn.setAttribute("data-tip", opts.tip); btn.setAttribute("data-tip-delay", "300"); }
+    if (opts && opts.checked) { btn.classList.add("is-checked"); btn.setAttribute("aria-checked", "true"); }
     if (opts && opts.icon) {
       btn.classList.add("has-icon");
       btn.innerHTML = `<span class="ctx-item-icon" aria-hidden="true">${opts.icon}</span><span class="ctx-item-label"></span>`;
@@ -16333,6 +16355,7 @@ function renderCtxItems(m, items) {
     } else {
       btn.textContent = label;
     }
+    if (opts && opts.checked) btn.insertAdjacentHTML("beforeend", `<span class="ctx-item-check" aria-hidden="true">✓</span>`);
     const submenu = !isSub && opts && opts.submenu;
     if (submenu) {
       btn.classList.add("ctx-has-submenu");

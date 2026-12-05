@@ -20,6 +20,7 @@
 ## 2.4 (in development) — Airier interface
 
 - **Airier interface** — larger buttons, menus and rows, readable text everywhere, and roomier dialogs (collection context, settings).
+- **Permission mode icon** — the composer shows the chat's permission mode as an icon; its menu lists the modes by name ("Bypass permissions", "Plan mode"…), with a tooltip describing each.
 
 ## 2.3 (in development) — Agents learn from their tool errors
 

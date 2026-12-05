@@ -29,6 +29,7 @@ const DYNAMIC_PREFIXES = [
   "set.mcp.skillsCount.",  // mcp-skills.js: skills status line
   "env.mcp.",              // oauth-card.js: connector state labels
   "permmode.desc.",        // perm-mode.js: one description per mode
+  "permmode.name.",        // perm-mode.js: one display name per mode
   "tool.run.",             // tool-summary.js: running-tool verbs
   "tool.sum.",             // tool-summary.js: tool summary lines
   "tool.display.",         // settings/agents.js: tool group names

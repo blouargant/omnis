@@ -4676,8 +4676,11 @@ override it, and `auto` is a real classifier mode.
   /api/permission-mode` (defaults for a draft), `POST /api/sessions` accepts
   `permission_mode`; `permission_mode_changed` event on `/api/events`
   (session-scoped, owner-filtered). `GET /api/sessions` rows carry the mode.
-- **Web** ([web/perm-mode.js](web/perm-mode.js)): a mode pastille left of the
-  context ring opening a menu of the allowed modes, **Shift+Tab** in the composer
+- **Web** ([web/perm-mode.js](web/perm-mode.js): `modeIcon`, `modeNameKey`): an
+  icon-only mode button left of the context ring (one icon per mode, the tooltip
+  names it) opening a menu of the allowed modes by display name (i18n
+  `permmode.name.*`, e.g. "Bypass permissions"), each with its icon and its
+  description as a tooltip (`renderCtxItems` options `tip` / `checked`), **Shift+Tab** in the composer
   cycling default → acceptEdits → plan → auto → (bypass if allowed), `/mode
   [name]` (`/mode` alone opens the menu; `/mode follow` — aliases `config`,
   `settings`, `none`, `default-config` — clears the override; session section;

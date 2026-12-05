@@ -26,3 +26,15 @@ test("every mode has a description key in en.json", () => {
   assert.equal(MODES.length, 6);
   for (const m of MODES) assert.ok(en[modeLabelKey(m)], `missing ${modeLabelKey(m)}`);
 });
+
+test("every mode has a display name and an icon, in every locale", () => {
+  const { modeNameKey, modeIcon } = require("../perm-mode.js");
+  for (const loc of ["en", "fr", "es", "de"]) {
+    const cat = JSON.parse(readFileSync(new URL(`../i18n/${loc}.json`, import.meta.url), "utf8"));
+    for (const m of MODES) assert.ok(cat[modeNameKey(m)], `${loc}: missing ${modeNameKey(m)}`);
+  }
+  const icons = new Set(MODES.map(m => modeIcon(m)));
+  assert.equal(icons.size, MODES.length, "each mode has its own icon");
+  assert.ok(modeIcon("").startsWith("<svg"));
+  assert.equal(modeIcon("bogus"), modeIcon("default"));
+});
