@@ -16,6 +16,7 @@ const read = (p) => readFileSync(join(web, p), "utf8");
 // selectors it matches (a partial only partly in scope).
 export const MIGRATED = [
   { file: "css/features/controls.css" },
+  { file: "css/features/dialogs.css" },
 ];
 
 // rules(css) -> [{selector, body}] for every leaf rule, @media blocks flattened.
@@ -98,7 +99,7 @@ test("controls.css never styles bare elements", () => {
 });
 
 const OK_FS = /^(var\(--(fs-sm|fs-md|answer-font-size)\)|inherit|1em|100%)$/;
-const SMALL_SEL = /badge|count|cnt|date|time|stamp|kbd|shortcut/;
+const SMALL_SEL = /\b(badge|count|cnt|dates?|time|stamp|kbd|shortcut)/;
 
 function migratedRules() {
   return MIGRATED.flatMap(({ file, only }) =>
