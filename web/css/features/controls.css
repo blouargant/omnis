@@ -1,0 +1,130 @@
+/* Opt-in control base: buttons, icon buttons, selects, text inputs.
+   Part of web/css/styles.css — edit this partial, not the @import barrel.
+   Opt-in by class ONLY: never style bare button/select/input/textarea here
+   (Monaco's widgets, xterm's helper textarea and the ask-user hidden radios
+   must stay untouched). Sizes come from the spacing tokens in common.css;
+   web/tests/spacing.test.mjs guards them. */
+
+/* ── Buttons ─────────────────────────────────────────────────────────── */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  height: var(--control-h);
+  padding: 0 var(--control-pad-x);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+.btn:hover { background: var(--bg-raised-hover); }
+.btn:active { background: var(--bg-active); }
+.btn:disabled, .btn[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+.btn:disabled:hover { background: var(--bg-input); }
+
+.btn-primary {
+  background: var(--text-strong);
+  border-color: var(--text-strong);
+  color: var(--bg);
+}
+.btn-primary:hover { background: var(--text-strong); filter: brightness(1.15); }
+
+.btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text);
+}
+.btn-ghost:hover { background: var(--bg-raised-hover); }
+
+.btn-danger {
+  background: var(--danger-fg, #c0392b);
+  border-color: var(--danger-fg, #c0392b);
+  color: #fff;
+}
+.btn-danger:hover { background: var(--danger-fg, #c0392b); filter: brightness(1.1); }
+
+.btn-sm {
+  height: var(--control-h-sm);
+  padding: 0 var(--space-3);
+}
+
+/* Icon-only button: small visible box, 32 px click area through ::before so
+   it never widens the row it sits in. */
+.btn-icon {
+  --btn-icon-size: 24px;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--btn-icon-size);
+  height: var(--btn-icon-size);
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+.btn-icon::before {
+  content: "";
+  position: absolute;
+  inset: calc((var(--btn-icon-size) - var(--hit)) / 2);
+}
+.btn-icon:hover { background: var(--bg-raised-hover); color: var(--text); }
+.btn-icon:disabled { opacity: 0.5; cursor: default; }
+
+/* ── Fields ──────────────────────────────────────────────────────────── */
+.input,
+.select,
+.textarea {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+  outline: none;
+}
+.input {
+  height: var(--control-h);
+  padding: 0 var(--control-pad-x);
+}
+.select {
+  height: var(--control-h);
+  padding: 0 calc(var(--control-pad-x) + 16px) 0 var(--control-pad-x);
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%23888' stroke-width='1.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right var(--control-pad-x) center;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+.textarea {
+  padding: var(--space-2) var(--space-3);
+  line-height: 1.5;
+  resize: vertical;
+}
+.input:focus, .select:focus, .textarea:focus { border-color: var(--accent); }
+.input:disabled, .select:disabled, .textarea:disabled { opacity: 0.6; cursor: default; }
+
+/* ── Keyboard focus ──────────────────────────────────────────────────── */
+.btn:focus-visible,
+.btn-icon:focus-visible,
+.input:focus-visible,
+.select:focus-visible,
+.textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
