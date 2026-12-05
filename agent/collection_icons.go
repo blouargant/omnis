@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"regexp"
 	"strings"
 	"time"
 
@@ -108,15 +109,19 @@ func buildIconRequest(in IconInput) *model.LLMRequest {
 	}
 }
 
-// parseIconKeywords reads the model's reply: one keyword per line, list markers
-// and quotes stripped, lowercased, a line of more than 4 words (a sentence)
-// dropped, de-duplicated, at most iconKeywordsCap.
+// parseIconKeywords reads the model's reply: keywords one per line or separated
+// by commas/semicolons; list markers ("1.", "-", "•"), Markdown emphasis, quotes
+// and a trailing ": explanation" stripped; lowercased; an item of more than 4
+// words (a sentence) dropped; de-duplicated; at most iconKeywordsCap.
 func parseIconKeywords(text string) []string {
 	var out []string
-	for _, line := range strings.Split(text, "\n") {
-		k := strings.TrimSpace(line)
-		k = strings.TrimLeft(k, "0123456789.)-*•· \t")
-		k = strings.Trim(k, "\"'`“”‘’ \t")
+	items := strings.FieldsFunc(text, func(r rune) bool { return r == '\n' || r == ',' || r == ';' })
+	for _, item := range items {
+		k := iconListMarker.ReplaceAllString(item, "")
+		if i := strings.Index(k, ":"); i >= 0 {
+			k = k[:i]
+		}
+		k = strings.Trim(k, "\"'`“”‘’*_ \t\r")
 		k = strings.ToLower(strings.TrimSpace(k))
 		if k == "" || len(strings.Fields(k)) > 4 {
 			continue
@@ -137,3 +142,7 @@ func parseIconKeywords(text string) []string {
 	}
 	return out
 }
+
+// iconListMarker matches a leading list marker: a number followed by "." or ")"
+// (so "3d" stays), or a bullet.
+var iconListMarker = regexp.MustCompile(`^\s*(?:\d+[.)]\s*|[-*•·]\s+)`)

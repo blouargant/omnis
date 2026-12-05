@@ -88,3 +88,18 @@ func TestPruneDropsOrphanIcon(t *testing.T) {
 		t.Fatalf("icons after prune = %v", icons)
 	}
 }
+
+func TestCaseOnlyRenameKeepsIcon(t *testing.T) {
+	c := CollectionsIn(t.TempDir())
+	_, _, _ = c.AddCollection("work")
+	_ = c.SetCollectionIcon("work", "leaf")
+	_ = c.SetCollectionColor("work", "blue")
+	if _, _, err := c.RenameCollection("work", "Work"); err != nil {
+		t.Fatal(err)
+	}
+	icons, _ := c.CollectionIcons()
+	colors, _ := c.CollectionColors()
+	if icons["Work"] != "leaf" || len(icons) != 1 || colors["Work"] != "blue" || len(colors) != 1 {
+		t.Fatalf("icons %v colors %v", icons, colors)
+	}
+}

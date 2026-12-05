@@ -9822,7 +9822,8 @@ function collectionDialog({ title, name = "", color = "", icon = "", withName = 
         // Escape closes the icon picker first, the dialog only when it is folded.
         if (!pickerEl.hidden) { closePicker(); iconBtn.focus(); } else close(null);
       }
-      else if (e.key === "Enter" && (!input || document.activeElement === input)) { e.preventDefault(); submit(); }
+      // Enter inside the icon picker belongs to it (ask the AI, pick a cell).
+      else if (e.key === "Enter" && !pickerEl.contains(e.target) && (!input || document.activeElement === input)) { e.preventDefault(); submit(); }
     };
     document.addEventListener("keydown", onKey, true);
     if (input) setTimeout(() => { input.focus(); input.select(); }, 0);

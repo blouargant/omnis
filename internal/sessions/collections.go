@@ -477,19 +477,22 @@ func (c *Collections) RenameCollection(old, newName string) ([]string, bool, err
 	}
 	oldCanon := names[i]
 	renamed := !strings.EqualFold(oldCanon, newName)
-	if f.Colors != nil && renamed {
+	// The maps are keyed by the exact stored name, so a case-only rename must
+	// move their keys too (renamed only drives the prose-dir move).
+	moved := oldCanon != newName
+	if f.Colors != nil && moved {
 		if col, ok := f.Colors[oldCanon]; ok {
 			delete(f.Colors, oldCanon)
 			f.Colors[newName] = col
 		}
 	}
-	if f.Icons != nil && renamed {
+	if f.Icons != nil && moved {
 		if ic, ok := f.Icons[oldCanon]; ok {
 			delete(f.Icons, oldCanon)
 			f.Icons[newName] = ic
 		}
 	}
-	if f.Profiles != nil && renamed {
+	if f.Profiles != nil && moved {
 		if p, ok := f.Profiles[oldCanon]; ok {
 			delete(f.Profiles, oldCanon)
 			f.Profiles[newName] = p

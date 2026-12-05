@@ -56,3 +56,14 @@ func TestSuggestIconKeywordsUsesFakeModel(t *testing.T) {
 		t.Fatalf("got %v err %v", got, err)
 	}
 }
+
+func TestParseIconKeywordsCommaListAndMarkdown(t *testing.T) {
+	got := parseIconKeywords("plant, leaf, tree, garden, nature")
+	if !slices.Equal(got, []string{"plant", "leaf", "tree", "garden", "nature"}) {
+		t.Fatalf("comma list = %v", got)
+	}
+	got = parseIconKeywords("**plant**\n- _leaf_: the main idea\n3d")
+	if !slices.Equal(got, []string{"plant", "leaf", "3d"}) {
+		t.Fatalf("markdown = %v", got)
+	}
+}
