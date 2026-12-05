@@ -8891,7 +8891,7 @@ function openCollectionCtxMenu(ev, c) {
   showFolderCtxMenu(ev, [
     [tr("collections.editContext"), () => editCollectionContext(c), { icon: ICON_FOLDER }],
     [tr("common.rename"), () => renameCollection(c.name), { icon: ICON_RENAME }],
-    [tr("collections.changeColor"), () => changeCollectionColor(c), { icon: ICON_SWATCH }],
+    [tr("collections.changeIconColor"), () => changeCollectionColor(c), { icon: ICON_SWATCH }],
     SEP,
     select,
     SEP,
@@ -9747,7 +9747,7 @@ function wireCollectionAssistant(overlay, name) {
 // collectionDialog shows a themed modal to create or recolour a collection: an
 // optional name field plus the palette swatch grid (including a "no colour"
 // chip). Resolves { name, color } (color = a palette key or "") or null.
-function collectionDialog({ title, name = "", color = "", withName = true, confirmText }) {
+function collectionDialog({ title, name = "", color = "", icon = "", withName = true, confirmText }) {
   return new Promise((resolve) => {
     const overlay = uiModalShell(title);
     const body = overlay.querySelector(".user-cmd-modal-body");
@@ -9763,9 +9763,41 @@ function collectionDialog({ title, name = "", color = "", withName = true, confi
       <div class="collection-color-field">
         <span class="collection-color-label">${escHtml(tr("collections.color"))}</span>
         <div class="collection-swatches">${swatches}</div>
+      </div>
+      <div class="collection-icon-field">
+        <span class="collection-color-label">${escHtml(tr("collections.icon"))}</span>
+        <button type="button" class="collection-icon-btn" aria-expanded="false"></button>
+        <div class="icon-picker" hidden></div>
       </div>`;
     const input = body.querySelector("input");
     if (input) input.value = name;
+    // Icon: a button showing the current choice that unfolds the picker below.
+    let selIcon = icon || "";
+    const iconBtn = body.querySelector(".collection-icon-btn");
+    const pickerEl = body.querySelector(".icon-picker");
+    const paintIcon = () => {
+      iconBtn.innerHTML = `<span class="collection-icon-preview">${collectionGlyph({ icon: selIcon })}</span><span>${escHtml(selIcon || tr("collections.iconNone"))}</span>`;
+      iconBtn.setAttribute("data-tip", tr("collections.iconChoose"));
+    };
+    paintIcon();
+    let picker = null;
+    const closePicker = () => { pickerEl.hidden = true; iconBtn.setAttribute("aria-expanded", "false"); };
+    iconBtn.addEventListener("click", () => {
+      if (!pickerEl.hidden) { closePicker(); return; }
+      pickerEl.hidden = false;
+      iconBtn.setAttribute("aria-expanded", "true");
+      const forName = withName ? (input ? input.value.trim() : "") : name;
+      if (!picker || picker.forName !== forName) {
+        picker = buildIconPicker(pickerEl, {
+          current: selIcon,
+          existing: !withName,
+          name: forName,
+          onPick: (ic) => { selIcon = ic; paintIcon(); closePicker(); iconBtn.focus(); },
+        });
+        picker.forName = forName;
+      }
+      picker.focus();
+    });
     let sel = COLLECTION_COLORS.includes(color) ? color : "";
     const swEls = [...body.querySelectorAll(".collection-swatch")];
     const paint = () => swEls.forEach((el) => el.classList.toggle("selected", el.dataset.color === sel));
@@ -9778,19 +9810,179 @@ function collectionDialog({ title, name = "", color = "", withName = true, confi
     const submit = () => {
       const nm = input ? input.value.trim() : name;
       if (withName && !nm) { if (input) input.focus(); return; }
-      close({ name: nm, color: sel });
+      close({ name: nm, color: sel, icon: selIcon });
     };
     ok.addEventListener("click", submit);
     overlay.querySelector(".ui-modal-cancel").addEventListener("click", () => close(null));
     overlay.querySelector(".ui-modal-close").addEventListener("click", () => close(null));
     overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(null); });
     const onKey = (e) => {
-      if (e.key === "Escape") { e.preventDefault(); close(null); }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        // Escape closes the icon picker first, the dialog only when it is folded.
+        if (!pickerEl.hidden) { closePicker(); iconBtn.focus(); } else close(null);
+      }
       else if (e.key === "Enter" && (!input || document.activeElement === input)) { e.preventDefault(); submit(); }
     };
     document.addEventListener("keydown", onKey, true);
     if (input) setTimeout(() => { input.focus(); input.select(); }, 0);
   });
+}
+
+// ─── Collection icon picker ───────────────────────────────────────────────────
+// Lucide's tags (name → keywords), loaded once when a picker first opens.
+let lucideTags = null;
+async function loadLucideTags() {
+  if (lucideTags) return lucideTags;
+  const res = await fetch(new URL("assets/lucide/tags.json", document.baseURI));
+  if (!res.ok) throw new Error("tags " + res.status);
+  lucideTags = await res.json();
+  return lucideTags;
+}
+
+const ICON_GRID_CHUNK = 120;
+const ICON_FEW_RESULTS = 6;
+
+// buildIconPicker fills host with the picker: a search box, a row of icons the
+// model suggests for the collection, then the whole catalogue (or the search
+// results) rendered in chunks as the grid scrolls. A short local search offers
+// to ask the model (Enter). onPick(name) receives the choice ("" = no icon).
+function buildIconPicker(host, { current = "", existing = false, name = "", onPick }) {
+  host.innerHTML = `
+    <input type="search" class="icon-picker-search" autocomplete="off" spellcheck="false" placeholder="${escHtml(tr("collections.iconSearch"))}" />
+    <div class="icon-picker-scroll">
+      <div class="icon-picker-row icon-picker-ai" hidden><div class="icon-picker-label"></div><div class="icon-picker-grid"></div></div>
+      <div class="icon-picker-row icon-picker-suggested" hidden><div class="icon-picker-label">${escHtml(tr("collections.iconSuggested"))}</div><div class="icon-picker-grid"></div></div>
+      <div class="icon-picker-hint" hidden></div>
+      <div class="icon-picker-row icon-picker-all"><div class="icon-picker-grid"></div></div>
+    </div>`;
+  const search = host.querySelector(".icon-picker-search");
+  const scroll = host.querySelector(".icon-picker-scroll");
+  const sugRow = host.querySelector(".icon-picker-suggested");
+  const aiRow = host.querySelector(".icon-picker-ai");
+  const hint = host.querySelector(".icon-picker-hint");
+  const allGrid = host.querySelector(".icon-picker-all .icon-picker-grid");
+  let names = [];        // what the main grid lists (catalogue or search hits)
+  let shown = 0;
+  let sentinel = null;
+  let observer = null;
+
+  const cell = (ic) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "icon-picker-cell" + (ic === current ? " selected" : "");
+    b.dataset.icon = ic;
+    b.setAttribute("data-tip", ic || tr("collections.iconNone"));
+    b.setAttribute("aria-label", ic || tr("collections.iconNone"));
+    b.innerHTML = ic ? collectionGlyph({ icon: ic }) : ICON_FOLDER;
+    b.addEventListener("click", () => onPick(ic));
+    return b;
+  };
+  const fillRow = (row, list) => {
+    const grid = row.querySelector(".icon-picker-grid");
+    grid.innerHTML = "";
+    list.forEach((ic) => grid.appendChild(cell(ic)));
+    row.hidden = list.length === 0;
+  };
+  const more = () => {
+    const next = names.slice(shown, shown + ICON_GRID_CHUNK);
+    next.forEach((ic) => allGrid.insertBefore(cell(ic), sentinel));
+    shown += next.length;
+    if (shown >= names.length && observer) observer.disconnect();
+  };
+  const renderAll = (list, withNone) => {
+    if (observer) observer.disconnect();
+    allGrid.innerHTML = "";
+    if (withNone) allGrid.appendChild(cell(""));
+    sentinel = document.createElement("span");
+    sentinel.className = "icon-picker-sentinel";
+    allGrid.appendChild(sentinel);
+    names = list;
+    shown = 0;
+    more();
+    if (shown < names.length) {
+      observer = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) more(); }, { root: scroll });
+      observer.observe(sentinel);
+    }
+  };
+
+  let suggested = [];
+  const run = () => {
+    const q = search.value.trim();
+    aiRow.hidden = true;
+    if (!lucideTags) return;
+    if (!q) {
+      hint.hidden = true;
+      sugRow.hidden = suggested.length === 0;
+      renderAll(Object.keys(lucideTags).sort(), true);
+      return;
+    }
+    sugRow.hidden = true;
+    const hits = IconSearch.searchIcons(lucideTags, q, 2000);
+    renderAll(hits, false);
+    hint.hidden = hits.length >= ICON_FEW_RESULTS;
+    hint.textContent = hits.length ? tr("collections.iconAskAi") : tr("collections.iconNoResult");
+  };
+  const askAi = async () => {
+    const q = search.value.trim();
+    if (!q) return;
+    hint.textContent = tr("collections.iconAsking");
+    try {
+      const res = await apiFetch("/api/icon-search", { method: "POST", body: JSON.stringify({ query: q }) });
+      const out = res.ok ? await res.json() : { icons: [] };
+      if (search.value.trim() !== q) return;
+      aiRow.querySelector(".icon-picker-label").textContent = tr("collections.iconSuggestedFor", { query: q });
+      fillRow(aiRow, out.icons || []);
+      hint.hidden = true;
+      if (!(out.icons || []).length) { hint.hidden = false; hint.textContent = tr("collections.iconNoResult"); }
+    } catch (e) { console.error(e); hint.hidden = true; }
+  };
+
+  let deb = 0;
+  search.addEventListener("input", () => { clearTimeout(deb); deb = setTimeout(run, 120); });
+  search.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!hint.hidden) askAi();
+      else host.querySelector(".icon-picker-cell")?.click();
+    } else if (e.key === "ArrowDown") {
+      e.preventDefault();
+      host.querySelector(".icon-picker-row:not([hidden]) .icon-picker-cell")?.focus();
+    }
+  });
+  // Arrow keys move between cells; the row width gives the column count.
+  host.addEventListener("keydown", (e) => {
+    const cur = e.target.closest?.(".icon-picker-cell");
+    if (!cur || !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
+    e.preventDefault();
+    const cells = [...host.querySelectorAll(".icon-picker-row:not([hidden]) .icon-picker-cell")];
+    const i = cells.indexOf(cur);
+    const cols = Math.max(1, Math.round(cur.parentElement.clientWidth / (cur.offsetWidth || 1)));
+    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -cols, ArrowDown: cols }[e.key];
+    const j = i + step;
+    if (j < 0) { search.focus(); return; }
+    cells[Math.min(j, cells.length - 1)]?.focus();
+  });
+
+  loadLucideTags().then(run).catch((e) => { console.error(e); hint.hidden = false; hint.textContent = tr("collections.iconLoadFailed"); });
+
+  // Suggestions: one model call per opening (none for a collection with no name yet).
+  if (name) {
+    sugRow.hidden = false;
+    sugRow.classList.add("loading");
+    const path = existing ? encodeURIComponent(name) : "_new";
+    apiFetch(`/api/collections/${path}/icon-suggestions`, {
+      method: "POST",
+      body: existing ? "{}" : JSON.stringify({ name }),
+    }).then((r) => (r.ok ? r.json() : { icons: [] })).catch(() => ({ icons: [] })).then((out) => {
+      suggested = out.icons || [];
+      sugRow.classList.remove("loading");
+      fillRow(sugRow, suggested);
+      if (search.value.trim()) sugRow.hidden = true;
+    });
+  }
+  return { focus: () => setTimeout(() => search.focus(), 0) };
 }
 
 async function createCollection() {
@@ -9805,7 +9997,7 @@ async function createCollection() {
   try {
     const res = await apiFetch("/api/collections", {
       method: "POST",
-      body: JSON.stringify({ name: trimmed, color: chosen.color || "" }),
+      body: JSON.stringify({ name: trimmed, color: chosen.color || "", icon: chosen.icon || "" }),
     });
     if (!res.ok) {
       const b = await res.json().catch(() => ({}));
@@ -9823,6 +10015,7 @@ async function changeCollectionColor(c) {
     title: tr("collections.colorTitle"),
     name: c.name,
     color: c.color || "",
+    icon: c.icon || "",
     withName: false,
     confirmText: tr("common.save"),
   });
@@ -9830,7 +10023,7 @@ async function changeCollectionColor(c) {
   try {
     const res = await apiFetch(`/api/collections/${encodeURIComponent(c.name)}`, {
       method: "PATCH",
-      body: JSON.stringify({ color: chosen.color || "" }),
+      body: JSON.stringify({ color: chosen.color || "", icon: chosen.icon || "" }),
     });
     if (!res.ok) {
       const b = await res.json().catch(() => ({}));
@@ -10071,7 +10264,7 @@ function openManageCollections() {
         acts.append(
           iconBtn(ICON_FOLDER, tr("collections.editContext"), () => editCollectionContext(c)),
           iconBtn(ICON_RENAME, tr("common.rename"), () => renameCollection(c.name)),
-          iconBtn(ICON_SWATCH, tr("collections.changeColor"), () => changeCollectionColor(c)),
+          iconBtn(ICON_SWATCH, tr("collections.changeIconColor"), () => changeCollectionColor(c)),
           iconBtn(ICON_DELETE, tr("common.delete"), () => deleteCollection(c.name)),
         );
         acts.lastChild.classList.add("danger");

@@ -440,3 +440,96 @@
   opacity: 0.7;
 }
 .collection-swatch-none.selected { border-color: var(--text); box-shadow: 0 0 0 2px var(--bg-panel), 0 0 0 3px var(--border); }
+
+/* ─── Collection icon picker (create + change dialogs) ──────────────────
+ * A button showing the current icon unfolds the picker: a search box, the
+ * AI rows, then the Lucide catalogue in a scrolling grid. Icons inherit
+ * currentColor; the selected cell gets the accent ring. */
+.collection-icon-field { margin-top: var(--space-3); }
+.collection-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--control-h);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-raised);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.collection-icon-btn:hover { background: var(--bg-raised-hover); }
+.collection-icon-preview { display: inline-flex; color: var(--text-muted); }
+.icon-picker {
+  margin-top: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: var(--space-2);
+}
+.icon-picker[hidden] { display: none; }
+.icon-picker-search {
+  width: 100%;
+  height: var(--control-h);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+}
+.icon-picker-scroll {
+  max-height: 260px;
+  overflow-y: auto;
+  margin-top: var(--space-2);
+}
+.icon-picker-row[hidden], .icon-picker-hint[hidden] { display: none; }
+.icon-picker-row + .icon-picker-row,
+.icon-picker-hint + .icon-picker-row { margin-top: var(--space-2); }
+.icon-picker-label {
+  margin: var(--space-1) 0;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.icon-picker-hint {
+  margin: var(--space-2) 0;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.icon-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, var(--control-h));
+  gap: var(--space-1);
+}
+.icon-picker-cell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-h);
+  height: var(--control-h);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+}
+.icon-picker-cell svg { width: 18px; height: 18px; }
+.icon-picker-cell:hover { background: var(--bg-raised); }
+.icon-picker-cell:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.icon-picker-cell.selected { border-color: var(--accent); background: var(--accent-bg-soft); }
+.icon-picker-sentinel { grid-column: 1 / -1; height: 1px; }
+/* Skeleton cells while the suggestions load. */
+.icon-picker-suggested.loading .icon-picker-grid {
+  height: var(--control-h);
+  border-radius: var(--radius-sm);
+  background: linear-gradient(90deg, var(--bg-raised), var(--bg-raised-hover), var(--bg-raised));
+  background-size: 200% 100%;
+  animation: icon-picker-shimmer 1.2s linear infinite;
+}
+@keyframes icon-picker-shimmer { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .icon-picker-suggested.loading .icon-picker-grid { animation: none; }
+}
