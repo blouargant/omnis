@@ -13,7 +13,7 @@
   background: var(--warn-bg);
   border-bottom: 1px solid var(--warn-border);
   color: var(--warn-fg);
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   /* Animate height + opacity so removal feels smooth rather than a snap. */
   max-height: 4rem;
   overflow: hidden;
@@ -33,7 +33,7 @@
   border: 1px solid var(--warn-border);
   border-radius: 4px;
   padding: 0.3rem 0.7rem;
-  font-size: 0.8rem;
+  font-size: var(--fs-sm);
   cursor: pointer;
 }
 #restart-banner button:hover { background: var(--warn-action-hover); }
@@ -76,7 +76,7 @@
   border-radius: 10px;
   background: var(--warn-action-bg, #4a3a1a);
   color: var(--warn-fg, #f1c40f);
-  font-size: 0.75rem;
+  font-size: var(--fs-sm);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   letter-spacing: 0.02em;
   border: 1px solid var(--warn-border, #6e5b27);

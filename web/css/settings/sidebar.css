@@ -4,7 +4,7 @@
 /* ─── Sidebar section labels ──────────────────────────────────────────── */
 .sidebar-section-label {
   padding: 10px 14px 4px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-weight: 500;
   color: var(--text-muted);
 }

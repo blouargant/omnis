@@ -6,7 +6,10 @@
    web/tests/spacing.test.mjs guards them. */
 
 /* ── Buttons ─────────────────────────────────────────────────────────── */
-.btn {
+/* .btn-small is the Settings dialog's historical button class (web/settings/*.js):
+   it gets the same base, so every Settings button is a 32 px control. */
+.btn,
+.btn-small {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -25,10 +28,10 @@
   cursor: pointer;
   flex: 0 0 auto;
 }
-.btn:hover { background: var(--bg-raised-hover); }
-.btn:active { background: var(--bg-active); }
-.btn:disabled, .btn[aria-disabled="true"] { opacity: 0.5; cursor: default; }
-.btn:disabled:hover { background: var(--bg-input); }
+.btn:hover, .btn-small:hover { background: var(--bg-raised-hover); }
+.btn:active, .btn-small:active { background: var(--bg-active); }
+.btn:disabled, .btn[aria-disabled="true"], .btn-small:disabled { opacity: 0.5; cursor: default; }
+.btn:disabled:hover, .btn-small:disabled:hover { background: var(--bg-input); }
 
 .btn-primary {
   background: var(--text-strong);
@@ -121,6 +124,7 @@
 
 /* ── Keyboard focus ──────────────────────────────────────────────────── */
 .btn:focus-visible,
+.btn-small:focus-visible,
 .btn-icon:focus-visible,
 .input:focus-visible,
 .select:focus-visible,

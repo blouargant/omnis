@@ -31,6 +31,12 @@ export const MIGRATED = [
   { file: "css/features/terminal.css" },
   { file: "css/features/mcp-apps.css" },
   { file: "css/features/editor.css" },
+  { file: "css/settings/assistant.css" },
+  { file: "css/settings/modal.css" },
+  { file: "css/settings/shell.css" },
+  { file: "css/settings/sidebar.css" },
+  { file: "css/settings/status.css" },
+  { file: "css/settings/theme.css" },
 ];
 
 // rules(css) -> [{selector, body}] for every leaf rule, @media blocks flattened.
@@ -130,7 +136,8 @@ test("migrated partials respect the 13px floor", () => {
         continue;
       }
       const px = d.value.match(/^(\d+(?:\.\d+)?)px$/);
-      if (OK_FS.test(d.value) || (px && Number(px[1]) >= 13)) continue;
+      const rem = d.value.match(/^(\d*\.?\d+)rem$/);
+      if (OK_FS.test(d.value) || (px && Number(px[1]) >= 13) || (rem && Number(rem[1]) * 16 >= 13)) continue;
       bad.push(`${r.file}: ${r.selector} font-size ${d.value}`);
     }
   }

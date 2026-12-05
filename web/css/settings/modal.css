@@ -100,22 +100,23 @@
 .settings-nav-group[hidden] { display: none; }
 .settings-nav-group-label {
   padding: 12px 8px 4px;
-  font-size: 11px;
+  font-size: var(--fs-sm);
   color: var(--text-muted);
 }
 .settings-nav-item {
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 6px 8px;
-  margin-bottom: 1px;
+  gap: var(--space-3);
+  min-height: var(--row-h);
+  padding: var(--space-1) var(--space-3);
+  margin-bottom: 2px;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-muted);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--fs-md);
   text-align: left;
   cursor: pointer;
 }
@@ -130,7 +131,7 @@
 .settings-nav-item.active svg { opacity: 1; }
 .settings-nav-empty {
   padding: 10px 8px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--text-muted);
 }
 .settings-nav-empty[hidden] { display: none; }
