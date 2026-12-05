@@ -40,7 +40,18 @@ collection). Hovering a
 collection's header replaces its chat count with **+** (start a chat in that
 collection) and **⋯** (its menu). **Search** turns into a field that shows the
 matching chats of every collection under their group; press Escape to close
-it. To act on several chats at once, choose
+it.
+
+A collection can have its own **icon** instead of the folder. In **New
+collection** or **Change icon and color** (from a collection's **⋯** menu or the
+**Manage collections** dialog), click the **Icon** button: a few icons the AI
+picks from the collection's name, instructions and recent chats appear on top,
+above the whole catalogue (Lucide, about 2,500 icons). Search the catalogue by
+its English names; when a search finds little, press Enter to ask the AI, which
+also understands other languages. The icon takes the collection's colour.
+General keeps its star.
+
+To act on several chats at once, choose
 **Select** in a collection's **⋯** menu: tick chats (or **Select all**), then
 **Actions** → **Move to** a collection, **Archive** or **Delete**.
 
