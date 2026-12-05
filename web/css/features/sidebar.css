@@ -659,4 +659,7 @@ body.resizing #sidebar-resize { transition: none; }
 .collection-sessions li.has-forks .session-name { flex: 0 1 auto; }
 /* A search hit or a bulk selection must never hide behind a folded parent. */
 #collection-tree.searching .collection-sessions li.fork-hidden,
-#sidebar.selecting .collection-sessions li.fork-hidden { display: list-item; }
+#sidebar.selecting .collection-sessions li.fork-hidden { display: flex; }
+
+/* Fixed-height text buttons never wrap (a second line would overflow them). */
+.update-btn { white-space: nowrap; }

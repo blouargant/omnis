@@ -291,4 +291,5 @@
 #ctx-browser-add:hover:not(:disabled) { background: #0098ff; border-color: #0098ff; }
 #ctx-browser-add:disabled { opacity: 0.4; cursor: not-allowed; }
 
-
+/* Fixed-height text buttons never wrap (a second line would overflow them). */
+#ctx-compact-btn { white-space: nowrap; }

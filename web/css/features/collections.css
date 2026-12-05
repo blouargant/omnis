@@ -107,7 +107,7 @@
 #collections-header {
   display: flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: var(--space-2); /* hit areas meet without overlapping */
   padding: var(--space-3) var(--space-3) var(--space-1) var(--space-4);
   flex-shrink: 0;
 }

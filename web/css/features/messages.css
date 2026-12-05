@@ -491,6 +491,9 @@
 }
 
 /* 32 px click areas for small icon buttons (airy spacing base). */
-.code-copy-btn, .turn-action-btn, .inline-dl-btn { position: relative; }
+.inline-dl-btn { position: relative; } /* .code-copy-btn and .turn-action-btn are already absolute */
 .code-copy-btn::before, .turn-action-btn::before { content: ""; position: absolute; inset: -3px; }
 .inline-dl-btn::before { content: ""; position: absolute; inset: -6px; }
+
+/* Fixed-height text buttons never wrap (a second line would overflow them). */
+.copy-msg-btn { white-space: nowrap; }

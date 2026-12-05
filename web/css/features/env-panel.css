@@ -301,3 +301,6 @@ body.term-shown .chat-pane.env-host > :not(.pane-tabbar):not(#env-panel):not(#te
 /* 32 px click areas for small icon buttons (airy spacing base). */
 .env-icon-btn { position: relative; }
 .env-icon-btn::before { content: ""; position: absolute; inset: -3px; }
+
+/* Fixed-height text buttons never wrap (a second line would overflow them). */
+.env-btn, .env-oauth-btn { white-space: nowrap; }

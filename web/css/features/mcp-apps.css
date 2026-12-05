@@ -140,3 +140,6 @@
   .mcp-app-card { max-width: 100%; padding: 0 12px; }
   .mcp-app-card.is-fullscreen { padding: 0; }
 }
+
+/* Fixed-height text buttons never wrap (a second line would overflow them). */
+.mcp-app-btn, .mcp-app-consent-actions button { white-space: nowrap; }

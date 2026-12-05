@@ -170,3 +170,6 @@ body.file-shown .chat-pane.env-host > :not(.pane-tabbar):not(#env-panel):not(#te
   }
   .file-dock-resize { display: none; }
 }
+
+/* Fixed-height text buttons never wrap (a second line would overflow them). */
+.file-dock-actions button, .file-dock-note-btn { white-space: nowrap; }

@@ -208,3 +208,59 @@ function touchSizes() {
 test("touch sizes unchanged", () => {
   assert.deepEqual(touchSizes(), TOUCH_SNAPSHOT);
 });
+
+// ── Regressions found by the branch review ──────────────────────────────
+
+// Last value of `prop` for an exact selector, in source (cascade) order.
+function lastDecl(file, selector, prop) {
+  let v = null;
+  for (const r of rules(read(file))) {
+    if (!r.selector.split(",").map((s) => s.trim()).includes(selector)) continue;
+    for (const d of decls(r.body, prop)) v = d.value;
+  }
+  return v;
+}
+
+test("floating icon buttons stay absolutely positioned", () => {
+  for (const sel of [".code-copy-btn", ".turn-action-btn"]) {
+    assert.equal(lastDecl("css/features/messages.css", sel, "position"), "absolute", sel);
+  }
+});
+
+test("session rows stay flex in every mode", () => {
+  for (const r of rules(read("css/features/sidebar.css"))) {
+    // Only rules whose target IS the row (no descendant after `li…`).
+    const rows = r.selector.split(",").map((x) => x.trim()).filter((x) => /\.collection-sessions li[^\s>]*$/.test(x));
+    if (!rows.length) continue;
+    for (const d of decls(r.body, "display")) {
+      assert.ok(["flex", "none"].includes(d.value), `${rows.join(", ")} display ${d.value}`);
+    }
+  }
+});
+
+test("icon-button groups leave room for their hit areas", () => {
+  for (const [file, sel] of [["css/features/collections.css", "#collections-header"],
+    ["css/features/collections.css", ".group-actions"], ["css/features/sidebar.css", ".session-actions"],
+    ["css/features/panes.css", ".pane-toolbar"]]) {
+    assert.equal(lastDecl(file, sel, "gap"), "var(--space-2)", `${sel} gap`);
+  }
+});
+
+// A text button with a fixed height must not wrap (a wrapped label overflows it).
+test("fixed-height text buttons do not wrap", () => {
+  const bad = [];
+  for (const { file, only } of MIGRATED) {
+    const rs = rules(read(file)).filter((r) => !only || only.test(r.selector));
+    const nowrap = new Set();
+    for (const r of rs) if (/white-space:\s*nowrap/.test(r.body)) r.selector.split(",").forEach((s) => nowrap.add(s.trim()));
+    for (const r of rs) {
+      if (/input|select|textarea|::before|icon|-close|chev|-tile|swatch|avatar/.test(r.selector)) continue;
+      const fixed = decls(r.body, "height").some((d) => /^var\(--control-h(-sm)?\)$/.test(d.value));
+      if (!fixed) continue;
+      for (const s of r.selector.split(",").map((x) => x.trim())) {
+        if (/\b(btn|button)\b|-btn|-submit|-restore|ph-test|-chip|-more|-tab\b/.test(s) && !nowrap.has(s) && !/^\.btn(-small)?$|^\.btn-sm$/.test(s)) bad.push(`${file}: ${s}`);
+      }
+    }
+  }
+  assert.deepEqual(bad, []);
+});

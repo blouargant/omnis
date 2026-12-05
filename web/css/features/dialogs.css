@@ -1443,3 +1443,7 @@
 .ask-oauth-source { margin: 2px 0 8px; color: var(--text-muted); font-size: var(--fs-sm); word-break: break-word; }
 .ask-oauth-waiting { margin: 6px 0; color: var(--text-muted); font-size: 13px; }
 .ask-oauth-waiting[hidden] { display: none; }
+
+/* Fixed-height text buttons never wrap (a second line would overflow them). */
+.provider-health-actions .ph-test, .cc-mem-add, .cc-mem-review, .cc-mem-sort-btn, .cc-asst-apply-btn,
+.agent-instr-asst-btn, .ask-user-submit, .ask-user-cancel-btn, .archived-restore { white-space: nowrap; }

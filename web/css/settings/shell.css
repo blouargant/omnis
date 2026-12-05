@@ -496,3 +496,6 @@ textarea.sx-input.sx-skill-md-input {
 .sx-doc-nav { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .sx-doc-nav .sx-action { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sx-doc-nav .sx-action:disabled { opacity: 0.4; cursor: default; }
+
+/* Fixed-height text buttons never wrap (a second line would overflow them). */
+.sx-more { white-space: nowrap; }
