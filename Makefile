@@ -73,6 +73,21 @@ vendor-xterm: ## Vendor xterm.js + fit addon into web/xterm for offline use
 	rm -rf $$tmp && \
 	echo "Vendored xterm $(XTERM_VERSION) into web/xterm"
 
+LUCIDE_VERSION ?= 1.88.0
+.PHONY: vendor-lucide
+vendor-lucide: ## Vendor Lucide icons (sprite + tags) into web/lucide and internal/collicons
+	@tmp=$$(mktemp -d); \
+	echo "Fetching lucide-static@$(LUCIDE_VERSION)…"; \
+	( cd $$tmp && npm pack lucide-static@$(LUCIDE_VERSION) >/dev/null && \
+	  tar -xzf lucide-static-$(LUCIDE_VERSION).tgz ) && \
+	mkdir -p web/lucide internal/collicons && \
+	cp $$tmp/package/sprite.svg web/lucide/sprite.svg && \
+	cp $$tmp/package/LICENSE web/lucide/LICENSE && \
+	node -e 'const fs=require("fs");fs.writeFileSync(process.argv[2],JSON.stringify(JSON.parse(fs.readFileSync(process.argv[1],"utf8"))))' $$tmp/package/tags.json web/lucide/tags.json && \
+	cp web/lucide/tags.json internal/collicons/tags.json && \
+	rm -rf $$tmp && \
+	echo "Vendored Lucide $(LUCIDE_VERSION) into web/lucide"
+
 .PHONY: i18n
 i18n: ## Regenerate web/i18n/locales.js from the per-locale web/i18n/<locale>.json catalogues
 	node scripts/build_i18n.mjs
