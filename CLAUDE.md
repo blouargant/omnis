@@ -100,12 +100,16 @@ pinned to a version in the Makefile and committed under `web/`:
 |---|---|---|---|
 | Monaco Editor | `MONACO_VERSION` | `web/monaco/vs/` | `make vendor-monaco` |
 | xterm.js + fit addon | `XTERM_VERSION`, `XTERM_FIT_VERSION` | `web/xterm/` | `make vendor-xterm` |
+| Lucide icons (`lucide-static`: `sprite.svg` + minified `tags.json`) | `LUCIDE_VERSION` | `web/lucide/` + `internal/collicons/tags.json` | `make vendor-lucide` |
 
 **Periodically check for upstream updates and keep these current — do not let them
 lag behind.** At the start of a session that touches the editor or terminal (and
 opportunistically otherwise), check the latest published versions and, if newer:
 
 - Monaco: `npm view monaco-editor version` — compare against `MONACO_VERSION`.
+- Lucide: `npm view lucide-static version` — compare against `LUCIDE_VERSION`. A
+  bump may rename or drop icons: a stored collection icon the new catalogue
+  lacks reads as no icon (folder) until a later version restores the name.
 - xterm: `npm view xterm version` and `npm view xterm-addon-fit version` — compare
   against `XTERM_VERSION` / `XTERM_FIT_VERSION`. (Note: xterm has since moved to the
   scoped `@xterm/xterm` + `@xterm/addon-fit` packages; when bumping across that
@@ -4913,6 +4917,27 @@ exactly one** ("move" semantics, flat — no nesting).
   applies it by setting a `--col-accent` inline custom property
   (= `var(--collection-<token>)`) on the group/row/tab; General/uncoloured leaves
   it unset (falls back to the app accent).
+- **Per-collection icon** — a collection can carry a **Lucide icon** name in an
+  `icons` map of `collections.json` (beside `colors`, same rename/remove/prune
+  handling; `sessions.CollectionIcons` / `SetCollectionIcon` /
+  `ValidCollectionIcon` check only the slug shape). The routes accept `icon` on
+  `POST`/`PATCH /api/collections` only when `collicons.Valid` knows it (400), and
+  `GET /api/collections` / the context GET return it only when the catalogue
+  still knows it (a name a Lucide bump dropped reads as the folder; the stored
+  value is kept). [internal/collicons](internal/collicons/) embeds Lucide's
+  `tags.json` (`Valid`, `Rank(keywords, n)`). **Suggestions**: `POST
+  /api/collections/:name/icon-suggestions` (`_new` + body `{name}` for a
+  collection not created yet; top 8) and `POST /api/icon-search {query}` (top
+  24) call `Manager.SuggestIconKeywords` ([agent/collection_icons.go](agent/collection_icons.go):
+  one non-streamed call on `evalModel`, reasoning off, 20 s) for **English
+  keywords** — never icon names from memory (a small model knows few of the
+  2,500 names, and collection names are often French) — then `collicons.Rank`
+  maps them onto icons. A model failure gives `{icons: []}` with 200. Web:
+  `collectionGlyph(c)` draws `<svg><use href="<base>assets/lucide/sprite.svg#name">`
+  (inherits `currentColor`, so the collection tint applies) wherever the folder
+  was; [web/icon-search.js](web/icon-search.js) (`searchIcons`, `spriteHref`,
+  `iconSvg`, IIFE — a top-level `const api` clashed with perm-mode.js);
+  `buildIconPicker` in `collectionDialog` (search, AI rows, chunked grid).
 - **Routes** ([server/collections.go](server/collections.go)): `GET
   /api/collections` (General first + user collections, each with `count` — every
   non-hidden session, archived included —, **`active`** — the same minus archived
