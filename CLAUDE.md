@@ -4803,7 +4803,7 @@ The web UI is a **two-column layout** like Claude Desktop
 
 **The tree** — one `li.collection-group[data-key=<lowercased name>]` per
 collection (General first, then the stored order): a header `.collection-row`
-(chevron, glyph — General's star or the tinted folder —, name, the **active**
+(chevron, glyph — General's double bubble (Lucide `messages-circle`) or the tinted folder / chosen icon —, name, the **active**
 count from `/api/collections`, swapped on hover/focus for `.group-actions`: **＋**
 = `newChat(fp(), undefined, undefined, name)` and **⋯** =
 `openCollectionCtxMenu`), its rows `ul.collection-sessions`, a `.group-empty`
@@ -4884,7 +4884,7 @@ it. During a search the pass re-runs the search instead.
 A **collection** is a thematic folder that groups sessions; **each session is in
 exactly one** ("move" semantics, flat — no nesting).
 
-- **"General" is a virtual default** (`sessions.GeneralCollection`,
+- **"General" is a virtual default** (shown as the translated label `collections.general` — "Miscellaneous" / "Divers" — via `collectionLabel(name)` in [web/app.js](web/app.js); the stored name, the API and `general-memory/` keep "General") (`sessions.GeneralCollection`,
   [internal/sessions/collections.go](internal/sessions/collections.go)): a
   session whose `Collection` field is empty — **or** names a collection no longer
   in the list — belongs to General, which is pinned on top of the tree and

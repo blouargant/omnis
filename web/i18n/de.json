@@ -530,6 +530,7 @@
   "collections.deleteFailed": "Sammlung konnte nicht gelöscht werden.",
   "collections.moveFailed": "Sitzung konnte nicht verschoben werden.",
   "collections.color": "Farbe",
+  "collections.general": "Verschiedenes",
   "collections.noColor": "Keine Farbe",
   "collections.changeIconColor": "Symbol und Farbe ändern",
   "collections.colorTitle": "Symbol und Farbe der Sammlung",

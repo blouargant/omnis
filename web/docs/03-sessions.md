@@ -49,13 +49,14 @@ picks from the collection's name, instructions and recent chats appear on top,
 above the whole catalogue (Lucide, about 2,500 icons). Search the catalogue by
 its English names; when a search finds little, press Enter to ask the AI, which
 also understands other languages. The icon takes the collection's colour.
-General keeps its star.
+**Miscellaneous** (the collection for chats filed nowhere else) keeps its
+double chat bubble.
 
 To act on several chats at once, choose
 **Select** in a collection's **⋯** menu: tick chats (or **Select all**), then
 **Actions** → **Move to** a collection, **Archive** or **Delete**.
 
-A session lives in **exactly one** collection. **General** is the always-present
+A session lives in **exactly one** collection. **Miscellaneous** (called General in the API and on disk) is the always-present
 default: it holds any session you haven't filed elsewhere, and can't be renamed
 or deleted.
 
@@ -68,7 +69,7 @@ or deleted.
   **⋯ → Move to** menu.
 - **Rename / Delete** a collection from its **⋯** (or right-click) menu, or from
   **Collections → Manage collections…**.
-  Deleting a collection moves its sessions back to **General** (nothing is lost).
+  Deleting a collection moves its sessions back to **Miscellaneous** (nothing is lost).
 - Opening a chat unfolds its collection and highlights its row, so the sidebar
   always shows where you are. Hover a row to see its turn count, last activity
   and squad.
@@ -125,7 +126,7 @@ Instructions and memory are injected into the assistant's context on every turn;
 the squad/folder defaults apply when you start a new chat while the collection is
 selected. Everything is stored under `$OMNIS_HOME/collections/<name>/`
 (instructions and memories) and `collections.json` (defaults), and follows the
-collection through renames. **General** has no instructions or defaults, but it
+collection through renames. **Miscellaneous** has no instructions or defaults, but it
 has its own memory: its **⋯** menu → **Memory…**.
 
 If you're not sure what to write, click the **Assistant** button that floats in
@@ -150,7 +151,7 @@ when you say to forget something it is deleted. Each save or delete shows as a
 small chip in the conversation — **Memory saved: *name*** — click it to read,
 edit or delete that memory. The environment panel's **Memory** card lists the
 current collection's memories, and **`/memory`** opens the current collection's
-memory list (in its **Edit context** dialog; for General, the memory list alone).
+memory list (in its **Edit context** dialog; for Miscellaneous, the memory list alone).
 
 There are four types: **Feedback** (how you want the work done), **User** (who
 you are, your preferences), **Project** (decisions, constraints, dates) and
@@ -185,14 +186,14 @@ merges.
 Good to know:
 
 - Memory belongs to the **collection**: a chat moved to another collection sees
-  that collection's memory. Chats in **General** share General's memory.
+  that collection's memory. Chats in **Miscellaneous** share its memory.
 - The agent only saves from **your own words** — not from a web page, a file, a
   tool's output or another agent. In turns you did not start (a message from
   another session, an inbound A2A call, the result of a spawned session) the
   memory can be read but not changed.
 - Sub-agents don't see the memory: the leader passes on what applies when it
   delegates.
-- Memories are files under `$OMNIS_HOME/collections/<name>/memory/` (General:
+- Memories are files under `$OMNIS_HOME/collections/<name>/memory/` (Miscellaneous:
   `$OMNIS_HOME/general-memory/`). A collection's former single **Memory** text
   is imported once as a memory named `imported-notes`.
 - In the dialog's memory list, opening another memory discards unsaved changes
@@ -253,7 +254,7 @@ A conversation can be moved between Omnis instances as a single JSON file.
 
 Imports are made portable automatically: if the exported squad doesn't exist on
 the target instance it falls back to the default (routing) squad, an unknown
-collection lands the chat in **General**, and machine-specific details (the
+collection lands the chat in **Miscellaneous**, and machine-specific details (the
 working directory, an in-progress goal, archived/hidden flags) are dropped so the
 import always arrives as a normal, active chat.
 

@@ -530,6 +530,7 @@
   "collections.deleteFailed": "Impossible de supprimer la collection.",
   "collections.moveFailed": "Impossible de déplacer la session.",
   "collections.color": "Couleur",
+  "collections.general": "Divers",
   "collections.noColor": "Aucune couleur",
   "collections.changeIconColor": "Changer l'icône et la couleur",
   "collections.colorTitle": "Icône et couleur de la collection",

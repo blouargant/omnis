@@ -22,6 +22,7 @@
 - **Airier interface** — larger buttons, menus and rows, readable text everywhere, and roomier dialogs (collection context, settings).
 - **Collections menu** — the sidebar's Collections header gave way to a **Collections** entry under Search and Import: new collection, a dialog to manage every collection (context, rename, colour, delete) and the session sort.
 - **Collection icons** — give each collection its own icon from about 2,500 (Lucide), with a search and a few icons the AI suggests from the collection's name, instructions and chats.
+- **General is now Miscellaneous** — the collection for chats filed nowhere else is called Miscellaneous (Divers in French) and shows a double chat bubble.
 - **Permission mode icon** — the composer shows the chat's permission mode as an icon; its menu lists the modes by name ("Bypass permissions", "Plan mode"…), with a tooltip describing each.
 
 ## 2.3 (in development) — Agents learn from their tool errors

@@ -1068,11 +1068,16 @@ function draftDefaultCollection() {
 // else the folder (General: the star). The icon inherits currentColor, so the
 // collection tint applies to both.
 function collectionGlyph(c) {
-  if (c && c.general) return ICON_STAR;
-  if (c && c.icon && window.IconSearch) {
-    return IconSearch.iconSvg(IconSearch.spriteHref(new URL(document.baseURI).pathname, c.icon));
-  }
+  if (c && c.general) return lucideGlyph("messages-circle");
+  if (c && c.icon) return lucideGlyph(c.icon);
   return ICON_FOLDER;
+}
+
+// lucideGlyph draws one icon of the vendored Lucide sprite (folder when the
+// helper script is missing).
+function lucideGlyph(name) {
+  if (!window.IconSearch) return ICON_FOLDER;
+  return IconSearch.iconSvg(IconSearch.spriteHref(new URL(document.baseURI).pathname, name));
 }
 
 // collectionGlyphByName looks a collection up by name (General when unknown).
@@ -1120,7 +1125,7 @@ function renderPickerCollection(panel) {
     btn.innerHTML = `<span class="pane-picker-collection-glyph">${collectionGlyph(c)}</span>`;
     const label = document.createElement("span");
     label.className = "squad-menu-label";
-    label.textContent = c.name;
+    label.textContent = collectionLabel(c.name);
     btn.appendChild(label);
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -1136,7 +1141,7 @@ function renderPickerCollection(panel) {
   if (accent) pe.pickerCollection.style.setProperty("--col-accent", accent);
   else pe.pickerCollection.style.removeProperty("--col-accent");
   pe.pickerCollectionGlyph.innerHTML = collectionGlyph(current);
-  pe.pickerCollectionName.textContent = current.name;
+  pe.pickerCollectionName.textContent = collectionLabel(current.name);
 }
 
 function openPickerCollectionMenu(panel) {
@@ -1659,6 +1664,15 @@ const sessionTitles     = new Map(); // sessionId → display title (for pane ta
 // longer in the list). It is pinned on top of the rail and can't be renamed or
 // deleted. Mirrors internal/sessions/collections.go GeneralCollection.
 const GENERAL_COLLECTION = "General";
+
+// collectionLabel is the name shown for a collection: General (the virtual
+// bucket, whose stored name stays "General") reads as its translated label
+// ("Miscellaneous" / "Divers"); any other collection shows its own name.
+function collectionLabel(name) {
+  return String(name || "").toLowerCase() === GENERAL_COLLECTION.toLowerCase()
+    ? tr("collections.general")
+    : name;
+}
 let collectionsData  = [];                 // [{name,count,general}] from GET /api/collections
 // sessionMeta is a lazily-grown id → session-meta cache. GET /api/sessions is now
 // paginated, so we no longer hold the whole list; every row we fetch (a page, a
@@ -7863,7 +7877,7 @@ function openSessionCtxMenu(ev, s, archived, li) {
   const targets = [GENERAL_COLLECTION, ...collectionsData.filter(c => !c.general).map(c => c.name)];
   if (targets.length > 1) {
     items.push(SEP);
-    const sub = targets.map((name) => [name, () => moveSessionToCollection(s.id, name),
+    const sub = targets.map((name) => [collectionLabel(name), () => moveSessionToCollection(s.id, name),
       { icon: collectionGlyphByName(name), disabled: name.toLowerCase() === cur.toLowerCase() }]);
     items.push([tr("collections.moveTo"), null, { icon: ICON_FOLDER, submenu: sub }]);
   }
@@ -8470,7 +8484,7 @@ function buildArchivedRow(s) {
   li.className = "archived-row";
   li.dataset.id = s.id;
   const name = s.title || s.id;
-  const meta = [effectiveCollection(s)];
+  const meta = [collectionLabel(effectiveCollection(s))];
   const when = new Date(s.last_used_at);
   if (!isNaN(when.getTime())) meta.push(when.toLocaleString(I18N.locale, { dateStyle: "medium", timeStyle: "short" }));
   meta.push(trN("archived.turns", s.turns || 0));
@@ -8585,7 +8599,6 @@ function setSessionBusy(sessionId, busy) {
 
 // ─── Collections rail ────────────────────────────────────────────────────────
 
-const ICON_STAR = `<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l2.9 6.3 6.9.7-5.1 4.6 1.4 6.8L12 17.8 5.9 20.4l1.4-6.8L2.2 9l6.9-.7z"/></svg>`;
 const ICON_FOLDER = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>`;
 const ICON_CHECK_SQUARE = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 12l3 3 5-6"/></svg>`;
 const ICON_SWATCH = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="13.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="10.5" r="2.5"/><circle cx="8.5" cy="7.5" r="2.5"/><circle cx="6.5" cy="12.5" r="2.5"/><path d="M12 22a10 10 0 0 1 0-20c5.5 0 10 4.5 10 10a4 4 0 0 1-4 4h-1.8a2 2 0 0 0-1.4 3.4A2 2 0 0 1 12 22z"/></svg>`;
@@ -8701,7 +8714,7 @@ function buildGroup(c) {
   li.className = "collection-group";
   li.dataset.key = c.name.toLowerCase();
   const icon = c.general
-    ? `<span class="collection-star">${ICON_STAR}</span>`
+    ? `<span class="collection-star">${collectionGlyph(c)}</span>`
     : `<span class="collection-icon">${collectionGlyph(c)}</span><span class="collection-badge" aria-hidden="true"></span>`;
   li.innerHTML = `
     <div class="collection-row" role="button" tabindex="0">
@@ -8781,20 +8794,20 @@ function updateGroupHeader(li, c) {
   head.setAttribute("aria-expanded", String(open));
   // The full name is always a hover tooltip, so a truncated (expanded) or
   // initials-only (collapsed rail) header stays identifiable.
-  head.setAttribute("data-tip", c.name);
-  li.querySelector(".collection-name").textContent = c.name;
+  head.setAttribute("data-tip", collectionLabel(c.name));
+  li.querySelector(".collection-name").textContent = collectionLabel(c.name);
   const active = Number.isFinite(c.active) ? c.active : c.count;
   li.querySelector(".collection-count").textContent = active > 0 ? String(active) : "";
   const badge = li.querySelector(".collection-badge");
-  if (badge) badge.textContent = collectionInitials(c.name);
+  if (badge) badge.textContent = collectionInitials(collectionLabel(c.name));
   const glyph = li.querySelector(".collection-icon");
   if (glyph && glyph.dataset.icon !== (c.icon || "")) {
     glyph.innerHTML = collectionGlyph(c);
     glyph.dataset.icon = c.icon || "";
   }
   const add = li.querySelector(".group-new");
-  add.setAttribute("data-tip", tr("collections.newChatIn", { name: c.name }));
-  add.setAttribute("aria-label", tr("collections.newChatIn", { name: c.name }));
+  add.setAttribute("data-tip", tr("collections.newChatIn", { name: collectionLabel(c.name) }));
+  add.setAttribute("aria-label", tr("collections.newChatIn", { name: collectionLabel(c.name) }));
   const menu = li.querySelector(".group-menu");
   menu.setAttribute("data-tip", tr("sessionbar.actions"));
   menu.setAttribute("aria-label", tr("sessionbar.actions"));
@@ -9187,7 +9200,7 @@ function ccHelpButton(text) {
 function collectionContextDialog(name, snap, opts = {}) {
   return new Promise((resolve) => {
     const memoryOnly = !!opts.memoryOnly;
-    const overlay = uiModalShell(tr(memoryOnly ? "collections.memoryTitle" : "collections.contextTitle", { name }));
+    const overlay = uiModalShell(tr(memoryOnly ? "collections.memoryTitle" : "collections.contextTitle", { name: collectionLabel(name) }));
     overlay.querySelector(".ui-modal").classList.add("collection-ctx-modal");
     if (memoryOnly) overlay.querySelector(".ui-modal").classList.add("cc-memory-only");
     const body = overlay.querySelector(".user-cmd-modal-body");
@@ -10256,7 +10269,7 @@ function openManageCollections() {
       if (accent) li.style.setProperty("--col-accent", accent);
       li.innerHTML = `<span class="collections-manage-glyph${c.color ? " tinted" : ""}" aria-hidden="true">${collectionGlyph(c)}</span>` +
         `<span class="collections-manage-name"></span><span class="collections-manage-count"></span><span class="collections-manage-actions"></span>`;
-      li.querySelector(".collections-manage-name").textContent = c.name;
+      li.querySelector(".collections-manage-name").textContent = collectionLabel(c.name);
       li.querySelector(".collections-manage-count").textContent = trN("collections.chatCount", c.active ?? c.count ?? 0);
       const acts = li.querySelector(".collections-manage-actions");
       if (c.general) {
@@ -10372,7 +10385,7 @@ function toggleSelectAll() {
 function openBatchMenu(ev) {
   if (selectedSessions.size === 0) { showToast(tr("sessionbar.noneSelected"), "err"); return; }
   const targets = [GENERAL_COLLECTION, ...collectionsData.filter((c) => !c.general).map((c) => c.name)];
-  const sub = targets.map((name) => [name, () => batchMove(name), { icon: collectionGlyphByName(name) }]);
+  const sub = targets.map((name) => [collectionLabel(name), () => batchMove(name), { icon: collectionGlyphByName(name) }]);
   const items = [[tr("collections.moveTo"), null, { icon: ICON_FOLDER, submenu: sub }]];
   items.push(SEP);
   items.push([tr("menu.archive"), () => batchArchive(), { icon: ICON_ARCHIVE }]);
@@ -15192,7 +15205,7 @@ function registerEnvCards() {
       if (meta) {
         const col = effectiveCollection(meta) || "General";
         const accent = collectionAccentVar(sessionCollectionColor(ctx.sessionId));
-        rows.push(envRow(`<span class="env-col-glyph" style="${accent ? `color:${accent}` : ""}">${collectionGlyphByName(col)}</span>`, escHtml(col), tr("env.collection")));
+        rows.push(envRow(`<span class="env-col-glyph" style="${accent ? `color:${accent}` : ""}">${collectionGlyphByName(col)}</span>`, escHtml(collectionLabel(col)), tr("env.collection")));
       }
       body.innerHTML = rows.join("");
       const f = body.querySelector(".env-folder");
