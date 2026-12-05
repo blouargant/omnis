@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/blouargant/omnis/internal/collicons"
 	"github.com/blouargant/omnis/internal/collmem"
 	"github.com/blouargant/omnis/internal/sessions"
 	"github.com/gin-gonic/gin"
@@ -21,6 +22,10 @@ type collectionInfo struct {
 	// Color is the palette token chosen for this collection (empty for General
 	// and for uncoloured collections). The client resolves it to a theme colour.
 	Color string `json:"color,omitempty"`
+	// Icon is the collection's Lucide icon name, sent only when the vendored
+	// catalogue still knows it (a name a later Lucide version dropped reads as
+	// no icon; the stored value is kept).
+	Icon string `json:"icon,omitempty"`
 	// General is true only for the synthetic default bucket, so the client can
 	// pin it on top and hide its rename/delete affordances.
 	General bool `json:"general,omitempty"`
@@ -91,6 +96,11 @@ func handleListCollections(d serverDeps) gin.HandlerFunc {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
 		}
+		icons, err := cols.CollectionIcons()
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
 		counts, active := collectionCounts(d, requestLogin(c), known)
 		out := make([]collectionInfo, 0, len(known)+1)
 		out = append(out, collectionInfo{
@@ -110,6 +120,7 @@ func handleListCollections(d serverDeps) gin.HandlerFunc {
 				Count:      counts[n],
 				Active:     active[n],
 				Color:      colors[n],
+				Icon:       knownIcon(icons[n]),
 				Squad:      squad,
 				Cwd:        cwd,
 				HasContext: store.HasContext(n),
@@ -126,9 +137,15 @@ func handleCreateCollection(d serverDeps) gin.HandlerFunc {
 		var body struct {
 			Name  string `json:"name"`
 			Color string `json:"color"`
+			Icon  string `json:"icon"`
 		}
 		_ = c.ShouldBindJSON(&body)
 		name := strings.TrimSpace(body.Name)
+		icon := strings.TrimSpace(body.Icon)
+		if icon != "" && !collicons.Valid(icon) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "unknown icon"})
+			return
+		}
 		if !sessions.ValidCollectionName(name) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid collection name"})
 			return
@@ -149,10 +166,16 @@ func handleCreateCollection(d serverDeps) gin.HandlerFunc {
 				return
 			}
 		}
+		if icon != "" {
+			if err := cols.SetCollectionIcon(name, icon); err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+				return
+			}
+		}
 		if d.PushEvents != nil {
 			d.PushEvents.broadcastOwned("collections_changed", "", requestLogin(c))
 		}
-		c.JSON(http.StatusCreated, gin.H{"name": name, "color": color})
+		c.JSON(http.StatusCreated, gin.H{"name": name, "color": color, "icon": icon})
 	}
 }
 
@@ -172,10 +195,17 @@ func handleUpdateCollection(d serverDeps) gin.HandlerFunc {
 		var body struct {
 			Name  string  `json:"name"`
 			Color *string `json:"color"`
+			Icon  *string `json:"icon"`
 			Squad *string `json:"squad"`
 			Cwd   *string `json:"cwd"`
 		}
 		_ = c.ShouldBindJSON(&body)
+		if body.Icon != nil {
+			if ic := strings.TrimSpace(*body.Icon); ic != "" && !collicons.Valid(ic) {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "unknown icon"})
+				return
+			}
+		}
 		cols := collectionsFor(c)
 
 		// Resolve the collection's name after any rename — colour/profile edits key off it.
@@ -207,6 +237,13 @@ func handleUpdateCollection(d serverDeps) gin.HandlerFunc {
 
 		if body.Color != nil {
 			if err := cols.SetCollectionColor(current, strings.TrimSpace(*body.Color)); err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+				return
+			}
+		}
+
+		if body.Icon != nil {
+			if err := cols.SetCollectionIcon(current, strings.TrimSpace(*body.Icon)); err != nil {
 				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 				return
 			}
@@ -254,6 +291,9 @@ func handleUpdateCollection(d serverDeps) gin.HandlerFunc {
 		out := gin.H{"name": current}
 		if body.Color != nil {
 			out["color"] = strings.TrimSpace(*body.Color)
+		}
+		if body.Icon != nil {
+			out["icon"] = strings.TrimSpace(*body.Icon)
 		}
 		c.JSON(http.StatusOK, out)
 	}
@@ -328,7 +368,9 @@ func handleGetCollectionContext(d serverDeps) gin.HandlerFunc {
 		store := ctxStoreFor(requestLogin(c))
 		squad, cwd := cols.CollectionProfile(name)
 		colors, _ := cols.CollectionColors()
+		icons, _ := cols.CollectionIcons()
 		c.JSON(http.StatusOK, gin.H{
+			"icon":         knownIcon(icons[name]),
 			"name":         name,
 			"instructions": store.ReadInstructions(name),
 			"squad":        squad,

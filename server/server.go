@@ -861,6 +861,8 @@ func newEngine(d serverDeps) *gin.Engine {
 	auth.POST("/collections", handleCreateCollection(d))
 	auth.PATCH("/collections/:name", handleUpdateCollection(d))
 	auth.DELETE("/collections/:name", handleDeleteCollection(d))
+	auth.POST("/collections/:name/icon-suggestions", handleIconSuggestions(d))
+	auth.POST("/icon-search", handleIconSearch(d))
 	auth.GET("/collections/:name/context", handleGetCollectionContext(d))
 	auth.PUT("/collections/:name/context", handleSetCollectionContext(d))
 	auth.GET("/agents/:name/lessons", handleListLessons(d))
