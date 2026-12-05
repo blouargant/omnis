@@ -10208,7 +10208,8 @@ function wireTreeControls() {
   }
   on(els.collectionsBtn, "click", (e) => openCollectionsMenu(e));
   // Shadow under the sidebar's top part while the tree is scrolled.
-  on(els.tree, "scroll", () => els.tree.classList.toggle("is-scrolled", els.tree.scrollTop > 0), { passive: true });
+  const treeShadow = document.getElementById("tree-shadow");
+  on(els.tree, "scroll", () => treeShadow?.classList.toggle("is-scrolled", els.tree.scrollTop > 0), { passive: true });
   on(els.treeSelectAllBtn, "click", () => toggleSelectAll());
   on(els.treeBatchBtn, "click", (e) => openBatchMenu(e));
   on(document.getElementById("tree-select-cancel"), "click", () => exitSelectMode());
