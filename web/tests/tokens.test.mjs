@@ -23,6 +23,19 @@ const LAYOUT_TOKENS = [
   "--answer-font-size", "--answer-line-height",
 ];
 
+const SPACING_TOKENS = [
+  "--space-1", "--space-2", "--space-3", "--space-4", "--space-5", "--space-6",
+  "--control-h", "--control-h-sm", "--row-h", "--hit",
+  "--fs-xs", "--fs-sm", "--fs-md", "--dialog-pad", "--field-gap", "--control-pad-x",
+];
+
+test("spacing tokens have :root defaults", () => {
+  const root = rootBlock(common);
+  for (const name of SPACING_TOKENS) {
+    assert.match(root, new RegExp(name + "\\s*:"), `${name} missing from :root`);
+  }
+});
+
 test("layout tokens have :root defaults", () => {
   const root = rootBlock(common);
   for (const name of LAYOUT_TOKENS) {
@@ -37,7 +50,7 @@ const RUNTIME_TOKENS = ["--ask-card-max-h", "--col-accent", "--composer-h",
 test("chat partials only reference defined tokens", () => {
   const defined = new Set(RUNTIME_TOKENS);
   for (const m of common.matchAll(/(--[\w-]+)\s*:/g)) defined.add(m[1]);
-  for (const file of ["css/features/messages.css", "css/features/composer.css"]) {
+  for (const file of ["css/features/messages.css", "css/features/composer.css", "css/features/controls.css"]) {
     const css = read(file);
     const local = new Set([...css.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]));
     for (const m of css.matchAll(/var\((--[\w-]+)\s*([,)])/g)) {

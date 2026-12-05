@@ -9648,6 +9648,33 @@ it, like the `+` button. The settings dialog's section header keeps its own 56px
 (tokens have `:root` defaults, both terracotta themes define the palette, the
 composer state machine).
 
+**Spacing base (airy UI, spec
+[docs/superpowers/specs/2026-12-05-airy-ui-spacing-design.md](docs/superpowers/specs/2026-12-05-airy-ui-spacing-design.md)).**
+`common.css` `:root` holds a 4/8 px grid (`--space-1..6`), one height for every
+control (`--control-h` 32 px, `--control-h-sm` 28 px), list rows (`--row-h` 32 px),
+the icon-button click area (`--hit` 32 px), text sizes (`--fs-xs` 12 / `--fs-sm` 13
+/ `--fs-md` 14) and dialog spacing (`--dialog-pad`, `--field-gap` 20 px).
+[web/css/features/controls.css](web/css/features/controls.css) is the **opt-in**
+base (`.btn` + `-primary`/`-ghost`/`-danger`/`-sm`, `.btn-icon`, `.input`,
+`.select`, `.textarea`, focus rings; `.btn-small`, the Settings dialog's button
+class, shares `.btn`) — never bare `button`/`select`/`input` selectors (Monaco,
+xterm, the ask-user hidden radios). Rules:
+- UI text ≥ 13 px; 12 px (`var(--fs-xs)`) only on badge/count/date/time/kbd
+  selectors.
+- Controls sit on the height tokens.
+- An icon-only button keeps a small visible box (24–28 px) and gets a 32 px
+  click area through an absolutely positioned `::before`. Adjacent icon buttons
+  are 8 px apart, so their click areas meet without overlapping.
+- A justified exception carries `/* fs-exempt: … */` or `/* h-exempt: … */` on
+  the same line.
+- [web/tests/spacing.test.mjs](web/tests/spacing.test.mjs) enforces this for
+  every partial in its `MIGRATED` list (all partials except
+  `responsive.css` and `settings/docs.css`). The composer's inline controls are
+  deliberately untouched.
+- The `pointer: coarse` touch sizes of `responsive.css` are pinned by an exact
+  snapshot (`touch sizes unchanged`). The test checks declared heights only, so
+  a padding-sized button can slip through: give a new button a height token.
+
 ### Web UI tooltips (`data-tip`, never native `title`)
 
 All hover tooltips in the web UI go through the **in-app themed tooltip

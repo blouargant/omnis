@@ -32,7 +32,7 @@
   white-space: nowrap;
 }
 .mcp-app-badge {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   padding: 1px 7px;
   border-radius: 999px;
   border: 1px solid var(--border);
@@ -48,7 +48,7 @@
   font-size: 16px;
   line-height: 1;
   width: 26px;
-  height: 26px;
+  height: var(--control-h-sm);
   border-radius: 6px;
   cursor: pointer;
 }
@@ -83,7 +83,8 @@
   background: var(--bg);
   color: var(--text);
   border-radius: 6px;
-  padding: 4px 10px;
+  height: var(--control-h);
+  padding: 0 10px;
   font-size: 13px;
   cursor: pointer;
 }
@@ -109,7 +110,7 @@
   border-top: none;
   border-radius: 0 0 var(--radius-md, 10px) var(--radius-md, 10px);
   padding: 4px 10px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .mcp-app-fallback[hidden] { display: none; }
 .mcp-app-fallback summary { cursor: pointer; color: var(--text-muted); }
@@ -139,3 +140,6 @@
   .mcp-app-card { max-width: 100%; padding: 0 12px; }
   .mcp-app-card.is-fullscreen { padding: 0; }
 }
+
+/* Fixed-height text buttons never wrap (a second line would overflow them). */
+.mcp-app-btn, .mcp-app-consent-actions button { white-space: nowrap; }

@@ -26,7 +26,7 @@
      fell back to a hardcoded dark colour → dark-on-dark in light themes). */
   background: var(--bg-panel);
   color: var(--text);
-  font-size: 0.85rem;
+  font-size: var(--fs-sm);
   cursor: pointer;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
   opacity: 0;

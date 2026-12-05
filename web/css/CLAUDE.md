@@ -49,6 +49,14 @@ The **Claude-style layout tokens** (`--chat-max-w`, `--radius-sm`/`-md`/
 new layout without edits; `web/tests/tokens.test.mjs` (`make web-test`) guards
 that, and that `messages.css` / `composer.css` only reference defined tokens.
 
+The **spacing tokens** (`--space-1..6` on a 4/8 grid, `--control-h` 32 px,
+`--control-h-sm`, `--row-h`, `--hit`, `--fs-xs` 12 / `--fs-sm` 13 / `--fs-md` 14,
+`--dialog-pad`, `--field-gap`, `--control-pad-x`) drive the airy base.
+`web/tests/spacing.test.mjs` checks every partial listed in its `MIGRATED`:
+no UI text under 13 px (12 px `var(--fs-xs)` only on badge/count/date/time/kbd
+selectors) and control heights on the tokens. A justified exception carries a
+`/* fs-exempt: reason */` or `/* h-exempt: reason */` comment on the same line.
+
 **If a value needs to be shared across features, add it as a token in
 `features/common.css`** and reference it with `var(--…)` — do not hard-code the
 same colour/size in multiple partials.
@@ -68,6 +76,7 @@ same colour/size in multiple partials.
 | File | Owns |
 |---|---|
 | `common.css` | **Shared:** reset, theme-palette tokens (`:root` vars), `html`/`body` base, global scrollbar |
+| `controls.css` | **Opt-in control base** on the spacing tokens: `.btn` (+ `-primary`/`-ghost`/`-danger`/`-sm`), `.btn-icon` (24 px visible, 32 px hit area via `::before`), `.input`/`.select`/`.textarea`, focus rings. Classes only — never bare elements. Imported right after `common.css` |
 | `collections.css` | Sidebar **primary actions** (Search / Import, `.sidebar-action`), the Collections header (sort + new), and the **collection tree**: one `li.collection-group` per collection — header `.collection-row` (chevron, glyph/star, name, active count swapped for the hover `.group-actions` ＋/⋯), its rows `ul.collection-sessions`, `.group-empty`, `.group-more`, the revealed-row style, the Pinned section (`#pinned-section`, `#pinned-list`), drag-over state, the collapsed-rail colour pastille (`.collection-badge`), the bulk-select checkboxes (`#sidebar.selecting`) and the colour-picker swatch grid (`.collection-swatch*`) |
 | `sidebar.css` | Left sidebar (app chrome + tree + footer), hover tooltip (`#tip-layer`), collapsed icon rail, New-Chat split-button, single-line **session rows**, the **account button + menu** (`#account-btn`, `#account-menu`), sidebar resize handle |
 | `folders.css` | Folders browser (now hosted in the environment panel's Fichiers card) + its right-click context menu |

@@ -16,7 +16,7 @@
 }
 
 .ctx-ring-label {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--text-muted);
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
   letter-spacing: 0.03em;
@@ -73,7 +73,7 @@
 #ctx-popup[hidden] { display: none; }
 
 .ctx-popup-header {
-  font-size: 11px;
+  font-size: var(--fs-sm);
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -110,7 +110,7 @@
   justify-content: space-between;
   align-items: baseline;
   padding: 2px 0;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .ctx-pop-agent-name {
   color: var(--text-muted);
@@ -128,7 +128,8 @@
   color: #ffffff;
   border: none;
   border-radius: 4px;
-  padding: 6px 10px;
+  height: var(--control-h);
+  padding: 0 10px;
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
@@ -140,7 +141,7 @@
 
 #edit-mode-btn {
   width: 28px;
-  height: 28px;
+  height: 28px; /* h-exempt: hidden composer control */
   padding: 0;
   border-radius: 4px;
   background: transparent;
@@ -216,7 +217,7 @@
 #ctx-browser-nav {
   padding: 7px 16px;
   border-bottom: 1px solid var(--bg-raised);
-  font-size: 11px;
+  font-size: var(--fs-sm);
   color: var(--text-muted);
   word-break: break-all;
   flex-shrink: 0;
@@ -256,7 +257,7 @@
 }
 .ctx-browser-item-size {
   flex-shrink: 0;
-  font-size: 11px;
+  font-size: var(--fs-sm);
   color: var(--text-muted);
 }
 #ctx-browser-footer {
@@ -269,7 +270,7 @@
   flex-shrink: 0;
 }
 #ctx-browser-count {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--text-muted);
 }
 .ctx-browser-footer-btns {
@@ -290,4 +291,5 @@
 #ctx-browser-add:hover:not(:disabled) { background: #0098ff; border-color: #0098ff; }
 #ctx-browser-add:disabled { opacity: 0.4; cursor: not-allowed; }
 
-
+/* Fixed-height text buttons never wrap (a second line would overflow them). */
+#ctx-compact-btn { white-space: nowrap; }

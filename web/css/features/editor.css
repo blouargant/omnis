@@ -33,7 +33,7 @@
   white-space: nowrap;
   direction: rtl;        /* keep the filename (path tail) visible */
   text-align: left;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--text-muted, #888);
 }
 .pane-editor-save {
@@ -46,7 +46,7 @@
   border-radius: 5px;
   background: var(--bg, #1e1e1e);
   color: var(--text, #eee);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   cursor: pointer;
 }
 .pane-editor-save:hover { background: var(--bg-raised-hover, #333); border-color: var(--accent-border-soft); }
@@ -57,7 +57,7 @@
   align-items: center;
   gap: 10px;
   padding: 5px 10px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--warn-fg, #e2c08d);
   background: var(--warn-bg, #3a2f0a);
   border-bottom: 1px solid var(--warn-border, #5a4a1f);
@@ -71,7 +71,7 @@
   border-radius: 5px;
   background: var(--warn-action-bg, #8a6d1a);
   color: #fff;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   cursor: pointer;
 }
 .pane-editor-reload:hover { background: var(--warn-action-hover, #a3811f); }

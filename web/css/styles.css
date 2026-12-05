@@ -14,6 +14,9 @@
 /* Shared: reset, theme-palette tokens, html/body base, global scrollbar. */
 @import "features/common.css";
 
+/* Opt-in control base (buttons, icon buttons, selects, inputs) on the tokens. */
+@import "features/controls.css";
+
 /* App chrome / left column. */
 @import "features/collections.css";
 @import "features/sidebar.css";

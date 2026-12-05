@@ -141,7 +141,7 @@
   border-bottom: none;
   border-radius: var(--radius-sm) var(--radius-sm) 0 0;
   color: var(--text-muted, #888);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   cursor: pointer;
   user-select: none;
 }
@@ -254,7 +254,7 @@
 .pane-newtab-btn {
   flex-shrink: 0;
   align-self: flex-end;
-  height: var(--topbar-h);
+  height: var(--topbar-h); /* h-exempt: fills the tab bar */
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -272,7 +272,7 @@
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-2); /* hit areas meet without overlapping */
   padding: 0 6px;
   opacity: .55;
   transition: opacity .12s ease;
@@ -285,7 +285,7 @@
   align-items: center;
   justify-content: center;
   width: 24px;
-  height: 24px;
+  height: 24px; /* h-exempt: icon button in the tab bar, hit area via ::before */
   padding: 0;
   border: 1px solid transparent;
   border-radius: 6px;
@@ -341,7 +341,7 @@
   align-items: center;
   gap: 8px;
   padding: 4px 6px 4px 14px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--text-dim, #888);
 }
 .pane-picker-squad[hidden] { display: none; }
@@ -415,7 +415,7 @@
 /* Folder pinned by Files → "Open Chat here". */
 .pane-picker-dir {
   padding: 10px 14px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -426,7 +426,7 @@
   padding: 12px;
   text-align: center;
   color: var(--text-dim, #888);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 
@@ -473,7 +473,7 @@
   border-radius: 6px;
   background: var(--bg-panel);
   color: var(--text-dim, #888);
-  font-size: 11px;
+  font-size: var(--fs-sm);
   font-family: inherit;
   cursor: pointer;
 }
@@ -519,7 +519,7 @@
 /* One line of context under the box: how the search was answered (a direct scan
    may be slow), that the agent is working, or what it concluded. */
 .pane-search-note {
-  font-size: 11.5px;
+  font-size: var(--fs-sm);
   line-height: 1.45;
   color: var(--text-dim, #888);
   padding: 0 2px;
@@ -564,7 +564,7 @@
 }
 .pane-search-date {
   flex: 0 0 auto;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-dim, #888);
 }
 .pane-search-badge {
@@ -573,12 +573,12 @@
   border-radius: 4px;
   background: var(--bg-panel);
   border: 1px solid var(--border, #333);
-  font-size: 10px;
+  font-size: var(--fs-xs);
   color: var(--text-dim, #888);
 }
 /* The snippet is the evidence — two lines of the matching exchange. */
 .pane-search-snippet {
-  font-size: 11.5px;
+  font-size: var(--fs-sm);
   line-height: 1.5;
   color: var(--text-dim, #888);
   display: -webkit-box;
@@ -594,7 +594,7 @@
 }
 /* The agent's own reason for reporting this session, when it ran. */
 .pane-search-reason {
-  font-size: 11.5px;
+  font-size: var(--fs-sm);
   line-height: 1.5;
   color: var(--text, #eee);
 }
@@ -612,3 +612,7 @@
   cursor: pointer;
 }
 .pane-picker-perm-select:hover { background: var(--bg-raised-hover, #333); }
+
+/* 32 px click areas for small icon buttons (airy spacing base). */
+.pane-toolbar button { position: relative; }
+.pane-toolbar button::before { content: ""; position: absolute; inset: -4px; }

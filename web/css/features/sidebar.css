@@ -30,7 +30,7 @@
   border: 1px solid var(--border-strong);
   border-radius: 6px;
   padding: 0.35rem 0.55rem;
-  font-size: 0.72rem;
+  font-size: var(--fs-sm);
   font-weight: 500;
   letter-spacing: 0.02em;
   box-shadow: var(--shadow-bubble, 0 4px 14px rgba(0, 0, 0, 0.4));
@@ -166,13 +166,14 @@ body.resizing #sidebar { transition: none; }
 .update-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 3px 9px;
+  gap: var(--space-1);
+  height: var(--control-h-sm);
+  padding: 0 var(--space-3);
   border: none;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   background: var(--accent);
   color: #fff;
-  font-size: 11px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   letter-spacing: .02em;
   cursor: pointer;
@@ -241,14 +242,15 @@ body.resizing #sidebar { transition: none; }
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 6px 10px;
+  gap: var(--space-3);
+  min-height: var(--row-h);
+  padding: var(--space-1) var(--space-3);
   background: transparent;
   border: none;
   border-radius: var(--radius-sm);
   color: var(--text);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--fs-md);
   font-weight: 500;
   text-align: left;
   cursor: pointer;
@@ -269,7 +271,7 @@ body.resizing #sidebar { transition: none; }
   max-width: 100%;
 }
 #new-chat .new-chat-sub {
-  font-size: 11px;
+  font-size: var(--fs-sm);
   font-weight: 400;
   color: var(--text-muted);
 }
@@ -277,9 +279,10 @@ body.resizing #sidebar { transition: none; }
 
 /* Squad picker — a small chevron inside the row, revealed on hover/focus. */
 #squad-toggle {
+  position: relative;
   width: 26px;
-  height: 26px;
-  margin-right: 4px;
+  height: 26px; /* h-exempt: icon button, 32 px hit area via ::before */
+  margin-right: var(--space-1);
   flex-shrink: 0;
   display: flex;
   align-items: center;
@@ -319,16 +322,18 @@ body.resizing #sidebar { transition: none; }
 }
 #squad-menu[hidden] { display: none; }
 
+#squad-toggle::before { content: ""; position: absolute; inset: -3px; }
 .squad-menu-item {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
+  gap: var(--space-2);
+  min-height: var(--row-h);
+  padding: var(--space-2) var(--space-3);
   border-radius: 6px;
   background: transparent;
   border: 1px solid transparent;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-family: inherit;
   text-align: left;
   cursor: pointer;
@@ -355,11 +360,14 @@ body.resizing #sidebar { transition: none; }
  * right edge on hover (the details live in the title's tooltip). */
 .collection-sessions li {
   position: relative;
-  padding: 5px 8px 5px 10px;
-  border-radius: 7px;
+  display: flex;
+  align-items: center;
+  min-height: var(--row-h);
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
+  border-radius: var(--radius-sm);
   cursor: pointer;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-md);
   margin-bottom: 1px;
   transition: background 0.1s, color 0.1s;
 }
@@ -392,6 +400,7 @@ body.resizing #sidebar { transition: none; }
   display: flex;
   align-items: center;
   gap: 5px;
+  flex: 1 1 auto;
   min-width: 0;
 }
 .session-name {
@@ -421,7 +430,7 @@ body.resizing #sidebar { transition: none; }
   right: 4px;
   transform: translateY(-50%);
   display: flex;
-  gap: 1px;
+  gap: var(--space-2); /* hit areas (24 + 2×4 px) meet without overlapping */
   padding-left: 14px;
   background: linear-gradient(to right, transparent, var(--bg-raised) 12px);
   opacity: 0;
@@ -441,8 +450,9 @@ body.resizing #sidebar { transition: none; }
   box-shadow: none;
   color: var(--text-strong);
   cursor: pointer;
-  width: 22px;
-  height: 22px;
+  position: relative;
+  width: 24px;
+  height: 24px; /* h-exempt: icon button, 32 px hit area via ::before */
   padding: 0;
   border-radius: 50%;
   line-height: 1;
@@ -452,6 +462,7 @@ body.resizing #sidebar { transition: none; }
   opacity: 0.8;
   transition: opacity 0.1s, color 0.1s, background 0.1s;
 }
+.session-action-btn::before { content: ""; position: absolute; inset: -4px; }
 /* Hovering a button gives it a circular highlight so the pointer target is
    unmistakable. Both buttons share the same soft red wash. */
 .session-action-btn:hover,
@@ -463,11 +474,11 @@ body.resizing #sidebar { transition: none; }
   width: 100%;
   background: var(--bg);
   border: 1px solid var(--accent-strong);
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-md);
   font-family: inherit;
-  padding: 1px 5px;
+  padding: var(--space-1) var(--space-2);
   outline: none;
   box-sizing: border-box;
 }
@@ -493,15 +504,16 @@ body.resizing #sidebar { transition: none; }
 #account-btn {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-3);
   width: 100%;
-  padding: 6px 12px;
+  min-height: 40px; /* h-exempt: footer account row, taller than a list row */
+  padding: var(--space-2) var(--space-3);
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--fs-md);
   text-align: left;
   cursor: pointer;
 }
@@ -518,7 +530,7 @@ body.resizing #sidebar { transition: none; }
   background: var(--accent-bg-soft);
   border: 1px solid var(--accent-border-soft);
   color: var(--text-strong);
-  font-size: 11px;
+  font-size: var(--fs-sm);
   font-weight: 700;
 }
 .account-name {
@@ -548,7 +560,7 @@ body.resizing #sidebar { transition: none; }
 #account-menu[hidden] { display: none; }
 .account-menu-id {
   padding: 6px 10px 8px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -557,13 +569,13 @@ body.resizing #sidebar { transition: none; }
 #account-menu .folder-ctx-item.has-icon .ctx-item-label { flex: 1 1 auto; }
 .account-menu-kbd {
   margin-left: 16px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-faint);
 }
 #account-menu .folder-ctx-item:hover .account-menu-kbd { color: inherit; }
 .account-menu-version {
   padding: 6px 10px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--text-muted);
 }
 #set-token {
@@ -571,9 +583,11 @@ body.resizing #sidebar { transition: none; }
   background: transparent;
   border: 1px solid var(--border);
   color: var(--text-muted);
-  border-radius: 4px;
-  padding: 5px 10px;
-  font-size: 13px;
+  border-radius: var(--radius-sm);
+  min-height: var(--control-h);
+  padding: 0 var(--space-3);
+  font-size: var(--fs-sm);
+
   cursor: pointer;
   text-align: left;
 }
@@ -645,4 +659,7 @@ body.resizing #sidebar-resize { transition: none; }
 .collection-sessions li.has-forks .session-name { flex: 0 1 auto; }
 /* A search hit or a bulk selection must never hide behind a folded parent. */
 #collection-tree.searching .collection-sessions li.fork-hidden,
-#sidebar.selecting .collection-sessions li.fork-hidden { display: list-item; }
+#sidebar.selecting .collection-sessions li.fork-hidden { display: flex; }
+
+/* Fixed-height text buttons never wrap (a second line would overflow them). */
+.update-btn { white-space: nowrap; }

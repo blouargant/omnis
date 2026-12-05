@@ -4,7 +4,7 @@
 /* ─── Theme picker ────────────────────────────────────────────────────── */
 .theme-group-label {
   margin: 0.75rem 0 0.4rem;
-  font-size: 0.75rem;
+  font-size: var(--fs-sm);
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -49,7 +49,7 @@
   border: 1px solid var(--border);
 }
 .theme-card-label {
-  font-size: 0.9rem;
+  font-size: var(--fs-sm);
   font-weight: 500;
 }
 .theme-card-check {
@@ -64,7 +64,7 @@
   border-radius: 50%;
   background: var(--accent);
   color: #ffffff;
-  font-size: 11px;
+  font-size: var(--fs-sm);
   opacity: 0;
   transform: scale(0.6);
   transition: opacity 0.12s, transform 0.12s;
@@ -81,7 +81,7 @@
   align-items: flex-start;
   gap: 8px;
   cursor: pointer;
-  font-size: 0.875rem;
+  font-size: var(--fs-sm);
   color: var(--text);
   margin-bottom: 6px;
 }
@@ -97,7 +97,7 @@
 .sx-prefs-hint { margin: 0 0 10px; }
 .sx-prefs-subtitle {
   margin: 16px 0 6px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   color: var(--text);
 }

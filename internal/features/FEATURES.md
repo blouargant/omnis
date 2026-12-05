@@ -17,6 +17,10 @@
     * English only (release notes follow the same policy as the docs).
 -->
 
+## 2.4 (in development) — Airier interface
+
+- **Airier interface** — larger buttons, menus and rows, readable text everywhere, and roomier dialogs (collection context, settings).
+
 ## 2.3 (in development) — Agents learn from their tool errors
 
 - **Redesigned Settings** — one page per thing you configure, an Overview of what needs attention, search, changes applied at once with Undo.

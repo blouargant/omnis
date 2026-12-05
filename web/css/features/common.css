@@ -51,6 +51,28 @@
   --answer-font-size: 16px;
   --answer-line-height: 1.6;
 
+  /* Spacing base (docs/superpowers/specs/2026-12-05-airy-ui-spacing-design.md):
+     a 4/8 px grid, one height for every control (buttons, selects, inputs) and
+     list row, a 13 px floor for UI text (12 px only for badges, counters,
+     dates and shortcut hints), and a 32 px click area for icon buttons. The
+     opt-in classes built on these live in features/controls.css. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --control-h: 32px;
+  --control-h-sm: 28px;
+  --row-h: 32px;
+  --hit: 32px;
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-md: 14px;
+  --dialog-pad: 20px;
+  --field-gap: 20px;
+  --control-pad-x: 12px;
+
   /* Surfaces */
   --bg: #1e1e1e;
   --bg-panel: #252526;
