@@ -1771,13 +1771,23 @@ final answer (a text-only response):
   `</summary>`", a format it learned from other harnesses) instead of its next
   tool call. omnis had not compacted anything.
 
-Neither is a reviewer problem: they are the model stopping. In an interactive
+A third ending was seen in the 2026-12-06 Terminal-Bench 4 smoke: after a cut
+reply the model closed its turn with "Tell me to continue and I'll run the
+allocation + writeback", no file written, 12 minutes into a 60-minute budget
+(1/20 checks, against 18/20 for the same task through the router).
+`askedToContinue` (last 800 chars, `continueRequestRE`) catches a request for
+permission to continue/proceed in English or French; it is limited to those
+verbs so an optional offer closing a finished answer ("want me to also add a
+chart?") is not taken for a stop.
+
+None of these is a reviewer problem: they are the model stopping. In an interactive
 session the user types "continue"; nobody does in an unattended run. So
 `runOneShot` ([internal/cli/cli.go](internal/cli/cli.go)), when
 `askuser.NonInteractive()`, checks the end of the turn's text (`prematureStop`,
 last 4,000 chars only, so a marker earlier in a turn that went on is ignored) and
 runs a continuation turn on the same session (`continuationPrompt`: name the
-cause, "do not summarise", continue with the next tool call), at most
+cause, "nobody will answer: decide and state the assumption", "do not
+summarise", continue with the next tool call), at most
 `maxContinuations` (2) times, logging a line on stderr. The turn's time limit is
 not re-armed, so the continuation still sees the original deadline. The server and
 the REPL are unchanged (a human is there). Pinned by

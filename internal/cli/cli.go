@@ -18,6 +18,7 @@ import (
 	"iter"
 	"os"
 	"os/signal"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -215,8 +216,15 @@ const maxContinuations = 2
 //     </summary>", a format it learned from other harnesses) instead of its
 //     next tool call, which ADK takes as the final answer.
 //
-// Only the end of the text is inspected: either marker earlier in a turn that
-// then went on is not a stop.
+// A third was seen in the 2026-12-06 Terminal-Bench 4 smoke: after a reply cut
+// at the output limit, the model ended its turn by asking to be told to go on
+// ("Tell me to continue and I'll run the allocation + writeback"), with no file
+// written — 12 minutes into a 60-minute budget. Only requests for permission
+// to continue or proceed count (askedToContinue): an optional offer at the end
+// of a finished answer ("want me to also add tests?") is not a stop.
+//
+// Only the end of the text is inspected: a marker earlier in a turn that then
+// went on is not a stop.
 func prematureStop(text string) string {
 	tail := text
 	if len(tail) > 4000 {
@@ -228,12 +236,37 @@ func prematureStop(text string) string {
 		return "the reply was cut at the output limit"
 	case strings.HasSuffix(tail, "</summary>") || (strings.Contains(tail, "<analysis>") && strings.Contains(tail, "<summary>")):
 		return "the reply was a summary of the conversation instead of the next step"
+	case askedToContinue(tail):
+		return "the reply asked the user for permission to continue, and nobody will answer"
 	}
 	return ""
 }
 
+// continueRequestRE matches a request for permission to continue or proceed,
+// in English or French. Deliberately limited to those verbs: a closing offer
+// of extra work is a finished answer, not a stop.
+var continueRequestRE = regexp.MustCompile(`(?i)` +
+	`\b(tell|ask) me to (continue|proceed|go ahead|carry on)\b` +
+	`|\b(shall|should|can|may) i (continue|proceed|go ahead|carry on)\b` +
+	`|\b(want|like) me to (continue|proceed|go ahead|carry on)\b` +
+	`|\b(reply|say|type|answer) ["“']?(continue|proceed|go)\b` +
+	`|\blet me know (if|when) (you want me to|i should) (continue|proceed|go ahead)\b` +
+	`|\bdi(s|tes)[- ]moi de (continuer|poursuivre)\b` +
+	`|\b(voulez|veux|souhaitez|souhaites)[- ](vous|tu) que je (continue|poursuive)\b` +
+	`|\bdois[- ]je (continuer|poursuivre)\b`)
+
+// askedToContinue reports whether the last lines of a turn ask to be told to
+// go on.
+func askedToContinue(tail string) bool {
+	if len(tail) > 800 {
+		tail = tail[len(tail)-800:]
+	}
+	return continueRequestRE.MatchString(tail)
+}
+
 func continuationPrompt(why string) string {
 	return "Your previous turn ended before the task was finished: " + why + ". Nothing was lost: your context is intact. " +
+		"Nobody will answer questions in this run: where a choice is open, decide it yourself and state the assumption in one line. " +
 		"Do not summarise or restate the conversation. Continue the task from where you stopped by calling the next tool you need; " +
 		"keep any text short. When the task is fully done, give your final answer."
 }
