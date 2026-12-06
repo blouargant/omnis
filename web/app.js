@@ -12152,7 +12152,9 @@ async function sendMessage(panel, opts) {
   }
   // Hash memory: "#<text>" appends a one-line memory to the project AGENT.md
   // instead of being sent to the agent (symmetric with the "!" shell-escape).
-  if (override === null && prompt.startsWith("#") && pendingFiles.length === 0) {
+  // Single line only: a multi-line message opening with a "# Title" heading
+  // is a Markdown document for the agent (agentmd.IsMemoryShortcut).
+  if (override === null && prompt.startsWith("#") && !/[\r\n]/.test(prompt) && pendingFiles.length === 0) {
     panel.els.prompt.value = "";
     composerDrafts.delete(panel.activeTab);
     autoGrowPrompt(panel);

@@ -41,6 +41,16 @@ Then act on the reviewer's findings: apply every blocker and should-fix recommen
 // InitPrompt returns the shared "/init" bootstrap instruction.
 func InitPrompt() string { return initPrompt }
 
+// IsMemoryShortcut reports whether prompt is the "#" shortcut: a single line
+// starting with "#". A multi-line prompt starting with "#" is a Markdown
+// document (a task spec opening with "# Title"), not a note, and goes to the
+// agent: the GAIA tasks of Harbor all start with "# GAIA Task", and the CLI
+// used to file each one in AGENT.md and exit without a turn.
+func IsMemoryShortcut(prompt string) bool {
+	t := strings.TrimSpace(prompt)
+	return strings.HasPrefix(t, "#") && !strings.ContainsAny(t, "\r\n")
+}
+
 // AppendMemory appends a one-line memory (the "#" shortcut) to the project
 // AGENT.md resolved from cwd, creating the file with a heading when missing.
 // The target is the repo root's AGENT.md (or cwd's when not in a repo). It

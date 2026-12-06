@@ -108,8 +108,9 @@ shown in a green terminal-style block right in the chat.
 
 ## Project memory (`#`)
 
-Start a message with `#` to append the rest of the line as a one-line note to
-the project **AGENT.md** instead of sending it to the agent:
+Start a one-line message with `#` to append the rest of the line as a note to
+the project **AGENT.md** instead of sending it to the agent (a message of
+several lines starting with a `# Title` heading is sent to the agent as usual):
 
 ```
 #always run `make fmt` before committing

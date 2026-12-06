@@ -125,3 +125,19 @@ func TestAppendMemoryEmpty(t *testing.T) {
 		t.Fatal("want error for empty memory")
 	}
 }
+
+func TestIsMemoryShortcut(t *testing.T) {
+	for prompt, want := range map[string]bool{
+		"#always run make fmt":                true,
+		"  # note  ":                          true,
+		"#":                                   true,
+		"# GAIA Task\n\nYou are an assistant": false,
+		"#title\r\nbody":                      false,
+		"plain prompt":                        false,
+		"use #hashtags":                       false,
+	} {
+		if got := IsMemoryShortcut(prompt); got != want {
+			t.Errorf("IsMemoryShortcut(%q) = %v, want %v", prompt, got, want)
+		}
+	}
+}

@@ -172,8 +172,9 @@ func isStdinTerminal(r io.Reader) bool {
 // runOneShot runs a single turn with prompt and returns when the model
 // finishes or ctx is cancelled.
 func runOneShot(ctx context.Context, cfg Config, prompt string) error {
-	// "#<text>" appends a memory to the project AGENT.md and exits without a turn.
-	if strings.HasPrefix(strings.TrimSpace(prompt), "#") {
+	// "#<text>" (one line) appends a memory to the project AGENT.md and exits
+	// without a turn; a multi-line prompt opening with a "# Title" is a task.
+	if agentmd.IsMemoryShortcut(prompt) {
 		path, err := agentmd.AppendMemory("", prompt)
 		if err != nil {
 			return err
@@ -375,7 +376,7 @@ func runRepl(ctx context.Context, cfg Config) error {
 			}
 			// "#<text>" appends a one-line memory to the project AGENT.md instead
 			// of starting a turn — symmetric with the web UI / TUI shortcut.
-			if strings.HasPrefix(prompt, "#") {
+			if agentmd.IsMemoryShortcut(prompt) {
 				if path, err := agentmd.AppendMemory("", prompt); err != nil {
 					fmt.Fprintf(cfg.Stderr, "memory: %v\n", err)
 				} else {

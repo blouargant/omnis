@@ -1530,7 +1530,7 @@ func Run(ctx context.Context, cfg Config) error {
 		// Hash memory: "#<text>" appends a one-line memory to the project
 		// AGENT.md (resolved from the session CWD) instead of being sent to the
 		// agent — symmetric with the "!" shell-escape.
-		if strings.HasPrefix(strings.TrimSpace(prompt), "#") {
+		if agentmd.IsMemoryShortcut(prompt) {
 			text := strings.TrimSpace(strings.TrimSpace(prompt)[1:])
 			input.SetText("")
 			if text == "" {
