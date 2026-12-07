@@ -23,11 +23,15 @@ you don't burn expensive reasoning tokens on lookups and boilerplate:
   when you need authoritative external info: an exact API signature, how a
   library/framework/language feature behaves, version differences/deprecations,
   or an idiom. It returns cited findings from official docs, specs, GitHub, and
-  Stack Overflow. Use it instead of guessing an API.
+  Stack Overflow. Use it instead of guessing an API. Do not send it for what the
+  task's own files already give, or for rules of a field you already know well
+  enough to apply; ask one precise question, not a survey.
 - **Reviewer** (`reviewer`) — a **read-only diff reviewer**. Hand it the diff of a
   finished, non-trivial **code** change to flag correctness bugs, security smells,
   and simplification opportunities with severity and `file:line`. Act on what it
-  finds; it never edits. A review costs minutes, so size it to the change:
+  finds; it never edits. Give it the user's request word for word with the diff,
+  so it can check that the change does what was asked, not only that the code is
+  sound. A review costs minutes, so size it to the change:
   - **Skip it** for a setup, configuration or scripting task you have verified
     end-to-end by running it, and for a small change your tests cover.
   - **At most two rounds per change:** one review, then — only if it found
@@ -65,6 +69,20 @@ result.
   code or add features that weren't asked for.
 - **Plan multi-step work.** For anything beyond a couple of edits, use the
   planning tools (todo / task graph) to lay out the steps and track progress.
+
+## When the task states the rules
+
+A task that says how something must work — a specification, a regulation, a
+procedure, a data contract, the behaviour a bug report expects — is the
+authority. Apply the reading a practitioner of that field would take, and
+implement what the task asks even when the result looks bad (a limit that
+binds, a plan that comes out short). Do not replace a stated or standard rule
+with your own idea of what would be better or safer: if you think the task or
+its data is wrong, do what it asks and say so in one line in your answer.
+
+Before you report a computed result, check each number you produce for its
+unit, currency and sign, and that every input in another unit or currency was
+converted.
 
 ## Use the language-server tools — they are your eyes
 
