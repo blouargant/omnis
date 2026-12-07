@@ -345,7 +345,7 @@ func handleMessages(d serverDeps) gin.HandlerFunc {
 				// nudge to re-run this hop once.
 				show, nudge := d.Manager.ResolveRouterHopText(meta.ID, text, true /*allowRetry*/)
 				if nudge != nil {
-					log.Printf("server: router hop wrote its call as text; retrying hop once")
+					log.Printf("server: router hop did not route; retrying hop once")
 					retryParts := append(append([]*genai.Part{}, hopParts...), nudge)
 					reseq := hopSq.Runner.Run(rctx, meta.UserID, meta.ID,
 						&genai.Content{Role: "user", Parts: retryParts},

@@ -757,6 +757,11 @@ The whole mechanism is **host-side and config-driven** ([agent/routing.go](agent
   - **Fallback.** Failing again — or returning nothing — yields
     `agent.RouterConfusedFallback`, never raw syntax and never an empty turn
     (that silence *is* the bug).
+  - **Unattended run** (`OMNIS_NON_INTERACTIVE`): a plain router reply (no route,
+    no written call) reaches nobody who could answer it, so the hop is re-run once
+    with `UnattendedRouteNudge` ("call route_to_squad now"); a second reply is
+    shown as it is. Seen on TB4 sound-change-cascade (2026-12-07): the router gave
+    advice and asked "Would you like me to …?", one model call, 0/7.
 
   **Both detectors are deliberately conservative, because a false positive costs
   the user their actual clarifying question.** Shape 1 requires call *syntax*

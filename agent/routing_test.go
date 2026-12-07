@@ -671,3 +671,27 @@ func TestWrittenToolCallNudgeNamesTheTool(t *testing.T) {
 		t.Errorf("nudge does not name the tool: %q", p.Text)
 	}
 }
+
+// TestResolveRouterHopTextRoutesWhenUnattended: in an unattended run the
+// router's own reply reaches nobody, so it gets one nudge to route (TB4
+// sound-change-cascade, 2026-12-07). Interactive runs and the retry keep the reply.
+func TestResolveRouterHopTextRoutesWhenUnattended(t *testing.T) {
+	m, _ := routingTestManager("omnis", "omnis", "coding")
+	reply := "Here is how to approach it. Would you like me to write out the analysis scripts?"
+
+	if show, nudge := m.ResolveRouterHopText("s1", reply, true); show != reply || nudge != nil {
+		t.Fatalf("interactive: show=%q nudge=%v, want the reply", show, nudge)
+	}
+
+	t.Setenv("OMNIS_NON_INTERACTIVE", "1")
+	show, nudge := m.ResolveRouterHopText("s1", reply, true)
+	if show != "" || nudge != UnattendedRouteNudge {
+		t.Fatalf("unattended: show=%q nudge=%v, want the route nudge", show, nudge)
+	}
+	if show, nudge := m.ResolveRouterHopText("s1", reply, false); show != reply || nudge != nil {
+		t.Fatalf("unattended retry: show=%q nudge=%v, want the reply", show, nudge)
+	}
+	if show, _ := m.ResolveRouterHopText("s1", "", false); show != RouterConfusedFallback {
+		t.Fatalf("empty retry: show=%q, want the fallback", show)
+	}
+}

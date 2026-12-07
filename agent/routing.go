@@ -457,6 +457,14 @@ func WrittenToolCallNudge(name string) *genai.Part {
 		"with no tool syntax at all. Do not mention this correction."}
 }
 
+// UnattendedRouteNudge is appended to the router's input when it answered the
+// user itself in an unattended run (OMNIS_NON_INTERACTIVE): nobody will read
+// that reply or answer its questions, so the request must go to a squad.
+var UnattendedRouteNudge = &genai.Part{Text: "SYSTEM CORRECTION — this run is unattended: nobody will " +
+	"read your reply or answer a question. Do not answer the request yourself and do not ask " +
+	"anything: call route_to_squad now with the squad best able to do the work. Do not mention " +
+	"this correction."}
+
 // RouterConfusedFallback is the last-resort reply when the router wrote a tool
 // call as text twice in a row. Showing the raw call syntax is not an option, and
 // returning nothing reproduces the "and then nothing happens" dead-end this
@@ -585,6 +593,13 @@ func (m *Manager) ResolveRouterHopText(sessionID, text string, allowRetry bool) 
 		// that silence is the dead-end this whole guard exists to remove.
 		if !allowRetry && strings.TrimSpace(text) == "" {
 			return RouterConfusedFallback, nil
+		}
+		// Unattended run: a router reply reaches nobody who could answer it, so
+		// the turn would end with the request unhandled (TB4 sound-change-cascade,
+		// 2026-12-07: advice + "Would you like me to …?", 0/7). Ask the router once
+		// to route; a second reply is shown as it is.
+		if allowRetry && strings.TrimSpace(text) != "" && nonInteractive() {
+			return "", UnattendedRouteNudge
 		}
 		return text, nil
 	}

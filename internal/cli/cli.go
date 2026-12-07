@@ -734,7 +734,7 @@ func runTurn(ctx context.Context, cfg Config, prompt string, showTrace bool, sta
 		show, nudge := cfg.Manager.ResolveRouterHopText(cfg.SessionID, text, true /*allowRetry*/)
 		if nudge != nil {
 			if showTrace {
-				fmt.Fprint(cfg.Stderr, "\n\x1b[2m── router wrote its call as text; retrying hop ──\x1b[0m\n")
+				fmt.Fprint(cfg.Stderr, "\n\x1b[2m── router did not route; retrying hop ──\x1b[0m\n")
 			}
 			retryParts := append(append([]*genai.Part{}, hopParts...), nudge)
 			retrySeq := sq.Runner.Run(rctx, cfg.UserID, cfg.SessionID,
