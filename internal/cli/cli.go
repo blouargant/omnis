@@ -238,6 +238,8 @@ func prematureStop(text string) string {
 		return "the reply was a summary of the conversation instead of the next step"
 	case askedToContinue(tail):
 		return "the reply asked the user for permission to continue, and nobody will answer"
+	case announcedAction(tail):
+		return "the reply announced the next action instead of taking it"
 	}
 	return ""
 }
@@ -246,12 +248,14 @@ func prematureStop(text string) string {
 // in English or French. Deliberately limited to those verbs: a closing offer
 // of extra work is a finished answer, not a stop.
 var continueRequestRE = regexp.MustCompile(`(?i)` +
-	`\b(tell|ask) me to (continue|proceed|go ahead|carry on)\b` +
-	`|\b(shall|should|can|may) i (continue|proceed|go ahead|carry on)\b` +
-	`|\b(want|like) me to (continue|proceed|go ahead|carry on)\b` +
+	`\b(tell|ask) me to (continue|proceed|go ahead|carry on|keep going)\b` +
+	`|\b(shall|should|can|may) i (continue|proceed|go ahead|carry on|keep going)\b` +
+	`|\b(want|like) me to (continue|proceed|go ahead|carry on|keep going)\b` +
 	`|\b(reply|say|type|answer) ["“']?(continue|proceed|go)\b` +
 	`|\blet me know (if|when) (you want me to|i should) (continue|proceed|go ahead)\b` +
+	`|\bi can (continue|proceed|keep going|carry on)( straight away| right away| now)? if you\b` +
 	`|\bdi(s|tes)[- ]moi de (continuer|poursuivre)\b` +
+	`|\bje peux (continuer|poursuivre)( tout de suite| maintenant)? si (vous|tu)\b` +
 	`|\b(voulez|veux|souhaitez|souhaites)[- ](vous|tu) que je (continue|poursuive)\b` +
 	`|\bdois[- ]je (continuer|poursuivre)\b`)
 
@@ -262,6 +266,39 @@ func askedToContinue(tail string) bool {
 		tail = tail[len(tail)-800:]
 	}
 	return continueRequestRE.MatchString(tail)
+}
+
+// announcedActionRE matches a sentence announcing the next step: a future
+// ("I'll write", "je vais écrire") or a present with a "now / then" marker
+// ("J'écris le fichier … puis je le vérifie", TB4 music-harmony 2026-12-06,
+// where the turn ended there with no tool call and no file).
+var announcedActionRE = regexp.MustCompile(`(?i)` +
+	`\b(i['’]ll|i will|i['’]m going to|let me|i am going to)\s+(now\s+|then\s+|next\s+)?(write|create|run|fix|implement|check|verify|add|update|build|test|apply|start|continue|proceed|generate|edit|finish|complete|make|produce|rewrite|compute|call)\b` +
+	`|\bje vais\s+(maintenant\s+|ensuite\s+|tout de suite\s+)?\pL` +
+	`|\b(j['’](écris|écrirai|applique|implémente|ajoute|exécute|enchaîne)|je (reprends|poursuis|continue|lance|passe|corrige|crée|rédige|génère|calcule|produis|termine))[\s,].*[\s,](maintenant|tout de suite|immédiatement|à présent|dès maintenant|puis|ensuite)\b`)
+
+// Go's \b is ASCII-only, so the French alternative uses [\s,] next to words
+// that may start or end with an accented letter ("crée", "à présent").
+
+// offerRE marks an optional offer, which closes a finished answer.
+var offerRE = regexp.MustCompile(`(?i)\b(if you (want|like|prefer)|want me to|would you like|si vous (le )?(voulez|souhaitez)|si tu (le )?veux|voulez-vous|souhaitez-vous)\b`)
+
+// announcedAction reports whether the turn's last paragraph announces an
+// action it did not take. Only the last paragraph counts, an offer or a
+// question is a finished answer, and a false match costs one bounded
+// continuation turn.
+func announcedAction(tail string) bool {
+	if i := strings.LastIndex(tail, "\n\n"); i >= 0 {
+		tail = tail[i+2:]
+	}
+	tail = strings.TrimSpace(tail)
+	if len(tail) > 400 {
+		tail = tail[len(tail)-400:]
+	}
+	if tail == "" || strings.HasSuffix(tail, "?") || offerRE.MatchString(tail) {
+		return false
+	}
+	return announcedActionRE.MatchString(tail)
 }
 
 func continuationPrompt(why string) string {

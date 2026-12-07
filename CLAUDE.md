@@ -1776,9 +1776,21 @@ reply the model closed its turn with "Tell me to continue and I'll run the
 allocation + writeback", no file written, 12 minutes into a 60-minute budget
 (1/20 checks, against 18/20 for the same task through the router).
 `askedToContinue` (last 800 chars, `continueRequestRE`) catches a request for
-permission to continue/proceed in English or French; it is limited to those
-verbs so an optional offer closing a finished answer ("want me to also add a
-chart?") is not taken for a stop.
+permission to continue/proceed/keep going in English or French, and "I can
+continue … if you" / "je peux continuer … si vous" (the router re-run of the
+same task stopped at 463 s on "I can continue straight away if you want me to
+keep going", 1/20); it is limited to those verbs so an optional offer closing
+a finished answer ("want me to also add a chart?") is not taken for a stop.
+
+A fourth ending, same smoke (music-harmony): the turn closed on an announced
+step — "J'écris le fichier … puis je le vérifie." — with no tool call and no
+file. `announcedAction` checks the last paragraph (≤ 400 chars) against
+`announcedActionRE` (English future + action verb; French "je vais …", or a
+present-tense action verb followed by maintenant / puis / ensuite / à
+présent…); a closing question or an offer (`offerRE`: "if you want", "si vous
+voulez"…) is a finished answer and does not match. Go's `\b` is ASCII-only, so
+the French alternative uses `[\s,]` next to words that may start or end with
+an accent.
 
 None of these is a reviewer problem: they are the model stopping. In an interactive
 session the user types "continue"; nobody does in an unattended run. So
@@ -1812,7 +1824,10 @@ streamed before the call stays on screen. Verified live (deepseek-v4.1-flash,
 the retry wrote a 185-line first part and stopped normally. **A reply cut with nothing written** (no text, no tool call — the model reasoned
 until the limit; `markTruncated` tags it `omnis_empty_cut`) is re-sent once by
 the same wrapper with reasoning off (`ThinkingBudget` 0) and `EmptyCutNudge`,
-for any request, tools or not. Seen on the router with Balanced: 32,768 output
+for any request, tools or not — `EmptyCutToolNudge` when the request declares
+tools ("make your next tool call now", not "answer now": on TB4 music-harmony
+the "answer now" retry replied "I'll write the file directly" with no call and
+the turn ended). Seen on the router with Balanced: 32,768 output
 tokens in ~170 s, the turn then showing only the notice. Pinned by
 [core/llm/cutcall_test.go](core/llm/cutcall_test.go).
 

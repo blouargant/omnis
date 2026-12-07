@@ -20,6 +20,12 @@ const CutToolCallNudge = "Your previous reply reached the output limit%s while w
 // request whose reply reached the output limit without writing anything.
 const EmptyCutNudge = "Your previous attempt reached the output limit while reasoning and wrote nothing. Answer now, directly, without long deliberation."
 
+// EmptyCutToolNudge replaces EmptyCutNudge when the request declares tools.
+// "Answer now" made deepseek-v4.1-flash answer in words: on the TB4
+// music-harmony task the retry replied "I'll write the file directly now"
+// with no tool call, which ends the turn. With tools the retry must act.
+const EmptyCutToolNudge = "Your previous attempt reached the output limit while reasoning and wrote nothing. Do not deliberate further and do not describe what you will do: make your next tool call now. For a long file, write a first part with Write, then add the rest with Edit."
+
 // RetryCutToolCall wraps an LLM so a reply that stops at the output limit
 // while it is writing a tool call, or before writing anything, does not end
 // the turn.
@@ -37,7 +43,8 @@ const EmptyCutNudge = "Your previous attempt reached the output limit while reas
 // A reply cut with no text and no tool call is the model reasoning until the
 // limit: seen on the router with Balanced, 32,768 output tokens and 170 s for
 // nothing, the turn then showing only the notice. It is re-sent once with
-// reasoning off (ThinkingBudget 0) and EmptyCutNudge.
+// reasoning off (ThinkingBudget 0) and EmptyCutNudge (EmptyCutToolNudge when
+// the request declares tools: the retry must act, not announce).
 //
 // Known limit: text the first attempt streamed before the call stays on screen
 // and the retry may repeat it.
@@ -72,6 +79,9 @@ func (g *cutCallRetry) GenerateContent(ctx context.Context, req *model.LLMReques
 			zero := int32(0)
 			cfg.ThinkingConfig = &genai.ThinkingConfig{ThinkingBudget: &zero}
 			retry.Config = &cfg
+			if declaresTools(req) {
+				nudge = EmptyCutToolNudge
+			}
 		} else {
 			log.Printf("llm: %s reply cut while writing a %s call; retrying once in smaller steps", g.inner.Name(), cut.name)
 			nudge = cutNudge(cut)

@@ -19,10 +19,25 @@ func TestPrematureStop(t *testing.T) {
 		// a request for permission to go on (TB4 production-planning, 2026-12-06)
 		"I stopped short of writing the files because the previous turn hit its output limit. Tell me to continue and I'll run the allocation + writeback in the next step.": true,
 		"Analyse terminée. Dites-moi de continuer et j'écris les fichiers.":                                                                                                  true,
-		"The plan is ready. Shall I proceed with the migration?":                                                                                                             true,
+		// TB4 production-planning, router run 2026-12-07: stopped at 463 s of 3600
+		"## What is not done\n- No writeback.\n\nI can continue straight away if you want me to keep going — only the solver and the writeback remain.": true,
+		"Le modèle est prêt. Je peux continuer tout de suite si vous le souhaitez.":                                                                     true,
+		"Done: every check passes. I can continue with a chart if you like.":                                                                            false,
+		"The plan is ready. Shall I proceed with the migration?":                                                                                        true,
 		// an optional offer at the end of a finished answer is not a stop
 		"Done: the report is in /app/out.csv and all checks pass. Want me to also add a chart?": false,
 		"All files written. Let me know if you have questions.":                                 false,
+		// an announced action that never happened (TB4 music-harmony, 2026-12-06)
+		"Compris : je dois produire /app/harmony.mxl.\n\nJ'écris le fichier avec les voix de soprano/basse déduites de l'extrait et l'alto/ténor remplis, puis je le vérifie.": true,
+		"The parser is understood.\n\nNow I'll write the transform and run the tests.":                                                                                         true,
+		"Je crée le script à présent.":           true,
+		"Je vais maintenant générer le rapport.": true,
+		// a finished answer that mentions earlier actions or offers more
+		"Voici le résultat. Je peux aussi ajouter un graphique si vous voulez.":                false,
+		"Done. If you want, I'll add a chart.":                                                 false,
+		"I'll write the migration next, shall I?":                                              false,
+		"I wrote the file and ran the tests: all 12 pass.\n\nThe report is in /app/report.md.": false,
+		"J'ai écrit le fichier puis je l'ai vérifié : tout passe.":                             false,
 	}
 	for text, want := range cases {
 		if got := prematureStop(text) != ""; got != want {

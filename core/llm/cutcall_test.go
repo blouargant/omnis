@@ -158,7 +158,11 @@ func emptyCutReply() []*model.LLMResponse {
 }
 
 func TestEmptyCutIsRetriedWithoutReasoning(t *testing.T) {
-	for _, req := range []*model.LLMRequest{toolsReq(), {Contents: toolsReq().Contents}} {
+	for i, req := range []*model.LLMRequest{toolsReq(), {Contents: toolsReq().Contents}} {
+		want := EmptyCutToolNudge // tools declared: the retry must make a call
+		if i == 1 {
+			want = EmptyCutNudge
+		}
 		inner := &cutScriptLLM{script: [][]*model.LLMResponse{emptyCutReply(), okReply()}}
 		out := collectCut(t, RetryCutToolCall(inner).GenerateContent(context.Background(), req, true))
 		if len(inner.reqs) != 2 {
@@ -171,7 +175,7 @@ func TestEmptyCutIsRetriedWithoutReasoning(t *testing.T) {
 		if tc := r.Config.ThinkingConfig; tc == nil || tc.ThinkingBudget == nil || *tc.ThinkingBudget != 0 {
 			t.Fatal("the retry must turn reasoning off")
 		}
-		if last := r.Contents[len(r.Contents)-1].Parts[0].Text; last != EmptyCutNudge {
+		if last := r.Contents[len(r.Contents)-1].Parts[0].Text; last != want {
 			t.Fatalf("retry nudge = %q", last)
 		}
 		if req.Config != nil && req.Config.ThinkingConfig != nil {
