@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/blouargant/omnis/core/adk"
 	"github.com/blouargant/omnis/core/events"
 	"github.com/blouargant/omnis/core/permissions"
 	"github.com/blouargant/omnis/internal/askuser"
@@ -205,6 +206,10 @@ func BuildInfrastructure(ctx context.Context, opts Options) (*Infrastructure, er
 	// by exec.LookPath and inherited by every subprocess we spawn. Append-only and
 	// idempotent; disabled by OMNIS_PATH_AUGMENT=false.
 	binpath.Ensure()
+
+	// ADK v2 ends a run after 500 model calls with a fatal error; omnis has its
+	// own turn budget, so that limit is off unless ADK_MAX_LLM_CALLS is set.
+	adk.DisableLLMCallLimit()
 
 	repo := opts.Repo
 	if repo == "" {

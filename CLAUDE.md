@@ -31,6 +31,15 @@ pins and CI reads via `go-version-file`). Two rules outlive the migration:
 - **Pack a tool with `toolutils.PackTool`** (`google.golang.org/adk/v2/tool/toolutils`,
   public since v2.1). A wrapper that must be dispatched instead of the tool it
   embeds packs **itself** with it — never re-implement the packing.
+- **ADK's 500-model-call limit is off.** ADK v2 ends an invocation after
+  `RunConfig.MaxLLMCalls` model calls (default 500, `ADK_MAX_LLM_CALLS`) with a
+  fatal error that loses the turn; each agenttool sub-agent run gets its own
+  budget of the same size. `BuildInfrastructure` calls
+  `adk.DisableLLMCallLimit()`, which sets `ADK_MAX_LLM_CALLS=0` unless the
+  operator set it — the env var, not `RunConfig`, because agenttool builds its
+  own `RunConfig`. omnis bounds a turn itself (turn budget, per-agent caps,
+  time notes). Seen on Verda TB4 2026-12-08: a coder turn killed at 21 of its
+  60 minutes (`max number of llm calls exceeded: limit is 500`).
 
 **Prefer v2's native orchestration over new bespoke code.** v2 ships graph
 workflows (conditional routing, fan-out/fan-in, per-node retries/timeouts),
@@ -1832,6 +1841,12 @@ présent…); a closing question or an offer (`offerRE`: "if you want", "si vous
 voulez"…) is a finished answer and does not match. Go's `\b` is ASCII-only, so
 the French alternative uses `[\s,]` next to words that may start or end with
 an accent.
+The English verb list was widened (get, look, read, inspect, try, render,
+extract…) and `announcedNowRE` catches a text that ends on "let me / I'll …
+now." whatever the verb: a TB4 music-harmony trial (Verda, 2026-12-08) ended
+on "Let me get the definitive x–y pairs for every filled notehead now." with
+no continuation. Checked against every past Harbor trial output: three more
+matches, all real stops, no false positive.
 
 A fifth ending, Verda run 2026-12-08: the reply handed a decision back to the
 user and waited ("## What I need from you … Or should I write the best partial

@@ -32,6 +32,10 @@ func TestPrematureStop(t *testing.T) {
 		// an optional offer at the end of a finished answer is not a stop
 		"Done: the report is in /app/out.csv and all checks pass. Want me to also add a chart?": false,
 		"All files written. Let me know if you have questions.":                                 false,
+		"Let me render the whole page in coarse ASCII.I have enough of the notation decoded to build the skeleton. Let me get the definitive x–y pairs for every filled notehead now.": true,
+		"Next, let me inspect the failing parser.":                    true,
+		"Done. The report is in /tmp/out.md, and the tests pass now.": false,
+		"Let me know now if anything is unclear.":                     false,
 		// an announced action that never happened (TB4 music-harmony, 2026-12-06)
 		"Compris : je dois produire /app/harmony.mxl.\n\nJ'écris le fichier avec les voix de soprano/basse déduites de l'extrait et l'alto/ténor remplis, puis je le vérifie.": true,
 		"The parser is understood.\n\nNow I'll write the transform and run the tests.":                                                                                         true,

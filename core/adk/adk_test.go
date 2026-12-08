@@ -2,6 +2,7 @@ package adk
 
 import (
 	"context"
+	"os"
 	"testing"
 
 	"google.golang.org/genai"
@@ -40,5 +41,19 @@ func TestSkipSummarizationImpliesFinalResponse(t *testing.T) {
 func TestNewEventThreadsContext(t *testing.T) {
 	if ev := NewEvent(context.Background(), "inv-1"); ev == nil {
 		t.Fatal("NewEvent returned nil")
+	}
+}
+
+func TestDisableLLMCallLimit(t *testing.T) {
+	t.Setenv(MaxLLMCallsEnv, "")
+	os.Unsetenv(MaxLLMCallsEnv)
+	DisableLLMCallLimit()
+	if v, _ := os.LookupEnv(MaxLLMCallsEnv); v != "0" {
+		t.Fatalf("%s = %q, want 0 (no limit)", MaxLLMCallsEnv, v)
+	}
+	t.Setenv(MaxLLMCallsEnv, "800")
+	DisableLLMCallLimit()
+	if v := os.Getenv(MaxLLMCallsEnv); v != "800" {
+		t.Fatalf("an operator's value was overwritten: %q", v)
 	}
 }

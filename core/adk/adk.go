@@ -17,6 +17,7 @@ package adk
 
 import (
 	"context"
+	"os"
 
 	"google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/session"
@@ -56,4 +57,23 @@ func EndTurnAfterToolCall(ctx ToolContext) {
 // ID and timestamp come from providers installed on ctx).
 func NewEvent(ctx context.Context, invocationID string) *session.Event {
 	return session.NewEvent(ctx, invocationID)
+}
+
+// MaxLLMCallsEnv is the environment variable ADK reads for its default
+// per-invocation model-call limit.
+const MaxLLMCallsEnv = "ADK_MAX_LLM_CALLS"
+
+// DisableLLMCallLimit turns off ADK v2's default limit of 500 model calls per
+// invocation, unless the operator set ADK_MAX_LLM_CALLS. The limit applies to
+// every runner, the ones agenttool starts for sub-agents included, and it ends
+// the run with a fatal error that loses the turn's work: in the 2026-12-08
+// Verda TB4 run a coder turn was killed at 21 of its 60 minutes. omnis bounds a
+// turn itself (turn_budget, per-agent caps, the time notes), asking the user
+// or letting the agent conclude instead of failing. Setting the variable rather
+// than RunConfig.MaxLLMCalls is what reaches agenttool's runners, which build
+// their own RunConfig.
+func DisableLLMCallLimit() {
+	if _, set := os.LookupEnv(MaxLLMCallsEnv); !set {
+		_ = os.Setenv(MaxLLMCallsEnv, "0")
+	}
 }

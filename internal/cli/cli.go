@@ -302,7 +302,7 @@ func awaitsDecision(tail string) bool {
 // ("J'écris le fichier … puis je le vérifie", TB4 music-harmony 2026-12-06,
 // where the turn ended there with no tool call and no file).
 var announcedActionRE = regexp.MustCompile(`(?i)` +
-	`\b(i['’]ll|i will|i['’]m going to|let me|i am going to)\s+(now\s+|then\s+|next\s+)?(write|create|run|fix|implement|check|verify|add|update|build|test|apply|start|continue|proceed|generate|edit|finish|complete|make|produce|rewrite|compute|call)\b` +
+	`\b(i['’]ll|i will|i['’]m going to|let me|i am going to)\s+(now\s+|then\s+|next\s+)?(write|create|run|fix|implement|check|verify|add|update|build|test|apply|start|continue|proceed|generate|edit|finish|complete|make|produce|rewrite|compute|call|get|look|read|inspect|try|render|extract|decode|record|search|find|compare|examine|view|open|load|parse|set|rerun|re-run|draw|plot|measure|collect|gather|list|print|save|compile|debug|trace|analy[sz]e|review|refine|adjust|convert|solve|use|go)\b` +
 	`|\bje vais\s+(maintenant\s+|ensuite\s+|tout de suite\s+)?\pL` +
 	`|\b(j['’](écris|écrirai|applique|implémente|ajoute|exécute|enchaîne)|je (reprends|poursuis|continue|lance|passe|corrige|crée|rédige|génère|calcule|produis|termine))[\s,].*[\s,](maintenant|tout de suite|immédiatement|à présent|dès maintenant|puis|ensuite)\b`)
 
@@ -327,8 +327,13 @@ func announcedAction(tail string) bool {
 	if tail == "" || strings.HasSuffix(tail, "?") || offerRE.MatchString(tail) {
 		return false
 	}
-	return announcedActionRE.MatchString(tail)
+	return announcedActionRE.MatchString(tail) || announcedNowRE.MatchString(tail)
 }
+
+// announcedNowRE: the text ends on a sentence that announces a step for now
+// ("Let me get the definitive x–y pairs for every filled notehead now."), the
+// ending of a TB4 music-harmony trial on 2026-12-08 that no verb list caught.
+var announcedNowRE = regexp.MustCompile(`(?i)\b(let me|i['’]ll|i will|i['’]m going to|i am going to)\s[^.!?\n]{0,240}\bnow[.!…:]*$`)
 
 func continuationPrompt(why string) string {
 	return "Your previous turn ended before the task was finished: " + why + ". Nothing was lost: your context is intact. " +
