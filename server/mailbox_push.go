@@ -491,7 +491,7 @@ func (pm *pushManager) recordInjectedUsage(sessionID, agent string, prompt, outp
 	// The latest prompt size IS the current context-window fill, drawn against
 	// the answering root's own window and the thresholds compression acts on
 	// (the same basis as the live interactive stream and usage-estimate).
-	window, soft, hard := compress.Limits(rootCfg.ContextLength, rootCfg.CompressionReserve())
+	window, soft, hard := compress.Limits(rootCfg.CompactionWindow(), rootCfg.CompressionReserve())
 	pm.bcast.broadcastData("context_usage", sessionID, map[string]any{
 		"tokens_used":   int(prompt),
 		"soft_limit":    soft,

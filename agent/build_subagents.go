@@ -198,7 +198,7 @@ func buildSubAgentsFromConfigs(
 		// the leader's); bounded state, since each call is a fresh session.
 		compressBefore, compressOnErr := compress.AgentCallbacks(compress.Config{
 			LLM:              agentLLM,
-			WindowTokens:     cfg.ContextLength,
+			WindowTokens:     cfg.CompactionWindow(),
 			ReserveTokens:    cfg.CompressionReserve(),
 			KeepRecentTokens: compressKeepRecentTokens,
 			MaxSessions:      subAgentCompressSessions,

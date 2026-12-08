@@ -211,10 +211,11 @@ func buildPlugins(
 		},
 		LLM:      orchestratorLLM,
 		EventBus: bus,
-		// Trigger against the ROOT model's real window (models.json
-		// context_length; 0 ⇒ the 200k default), keep room for its reply,
-		// and keep ~20k tokens of recent work verbatim after a compaction.
-		WindowTokens:     rootCfg.ContextLength,
+		// Trigger against the ROOT model's window (models.json
+		// context_length, capped by auto_compact_window; 0 ⇒ the 200k
+		// default), keep room for its reply, and keep ~20k tokens of recent
+		// work verbatim after a compaction.
+		WindowTokens:     rootCfg.CompactionWindow(),
 		ReserveTokens:    rootCfg.CompressionReserve(),
 		KeepRecentTokens: compressKeepRecentTokens,
 	}); err == nil {
@@ -230,10 +231,32 @@ func buildPlugins(
 // keeps ~20k). Capped by compress at a quarter of the target.
 const compressKeepRecentTokens = 20_000
 
-// CompressionReserve is the reply headroom compression keeps for this agent
-// as a squad root: its output cap when larger than the default reserve.
+// DefaultAutoCompactWindow caps the window compression works against when a
+// model's context_length is larger and its auto_compact_window is unset. Each
+// call re-sends the whole context, so letting a 1M-window session grow to
+// ~920k before summarising costs ~2.5× more per call than compacting near
+// 368k; Claude Code moved its 1M models to the same 400k in 2.1.334.
+const DefaultAutoCompactWindow = 400_000
+
+// CompactionWindow is the window compression triggers against: the model's
+// context_length, capped by auto_compact_window (0 ⇒ DefaultAutoCompactWindow).
+// 0 when the context length is unknown (compress then uses its default).
+func (c RuntimeAgentConfig) CompactionWindow() int {
+	limit := c.AutoCompactWindow
+	if limit <= 0 {
+		limit = DefaultAutoCompactWindow
+	}
+	return min(c.ContextLength, limit)
+}
+
+// CompressionReserve is the reply headroom compression keeps inside
+// CompactionWindow: the output cap (at least the default reserve), less the
+// room the model's real window already has past the compaction window — the
+// reply must fit in the real window, not in the capped one.
 func (c RuntimeAgentConfig) CompressionReserve() int {
-	return max(compress.DefaultReserveTokens, c.MaxOutputTokens)
+	need := max(compress.DefaultReserveTokens, c.MaxOutputTokens)
+	beyond := max(c.ContextLength-c.CompactionWindow(), 0)
+	return max(compress.DefaultReserveTokens, need-beyond)
 }
 
 // buildPermissionGate wires the shared permission gate with three rule

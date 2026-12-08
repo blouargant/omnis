@@ -193,6 +193,13 @@ type ModelEntry struct {
 	// wrong for Anthropic models missing from its bundled cost map: it falls
 	// back to 4096 tokens (thinking included) and cuts replies mid-answer.
 	MaxOutputTokens int `json:"max_output_tokens,omitempty"`
+	// AutoCompactWindow caps the window context compression works against,
+	// below the model's context_length (0/absent ⇒ DefaultAutoCompactWindow,
+	// 400k). A 1M-window model then summarises near 368k instead of near 920k:
+	// every call re-sends the whole context, so a session held near 1M costs
+	// ~2.5× more per call for the same work (Claude Code made the same choice in
+	// 2.1.334). Set it to the context_length to use the full window.
+	AutoCompactWindow int `json:"auto_compact_window,omitempty"`
 	// Vision marks a model that accepts images: images an MCP tool returned
 	// are then sent to it (absent ⇒ false: the model only sees the text line
 	// naming each image).
@@ -325,6 +332,7 @@ type RuntimeModelConfig struct {
 	DisableStreaming                  bool
 	PromptCache                       bool
 	MaxOutputTokens                   int
+	AutoCompactWindow                 int
 	Vision                            bool
 }
 
@@ -348,6 +356,7 @@ type RuntimeAgentConfig struct {
 	DisableStreaming                  bool
 	PromptCache                       bool
 	MaxOutputTokens                   int
+	AutoCompactWindow                 int
 	Vision                            bool
 	Description                       string
 	Instruction                       string
@@ -772,6 +781,7 @@ func normalizeModelCatalog(models map[string]ModelEntry, providers map[string]Ru
 			DisableStreaming:                  m.DisableStreaming,
 			PromptCache:                       promptCacheEnabled(m.PromptCache, provider),
 			MaxOutputTokens:                   max(m.MaxOutputTokens, 0),
+			AutoCompactWindow:                 max(m.AutoCompactWindow, 0),
 			Vision:                            m.Vision != nil && *m.Vision,
 		}
 	}
@@ -838,6 +848,7 @@ func resolveAgentEntries(entries []AgentEntry, modelCatalog map[string]RuntimeMo
 			DisableStreaming:                  refModel.DisableStreaming,
 			PromptCache:                       refModel.PromptCache,
 			MaxOutputTokens:                   refModel.MaxOutputTokens,
+			AutoCompactWindow:                 refModel.AutoCompactWindow,
 			Vision:                            refModel.Vision,
 			Description:                       strings.TrimSpace(e.Description),
 			Instruction:                       strings.TrimSpace(e.Instruction),
@@ -881,6 +892,7 @@ func inheritAgentModelFromLeader(in RuntimeAgentConfig, leader RuntimeAgentConfi
 	}
 	if out.ContextLength == 0 {
 		out.ContextLength = leader.ContextLength
+		out.AutoCompactWindow = leader.AutoCompactWindow
 	}
 	if out.InputTokenPricePerMillion == 0 {
 		out.InputTokenPricePerMillion = leader.InputTokenPricePerMillion
@@ -946,6 +958,7 @@ func normalizedAgentConfig(in RuntimeAgentConfig) RuntimeAgentConfig {
 		DisableStreaming:                  in.DisableStreaming,
 		PromptCache:                       in.PromptCache,
 		MaxOutputTokens:                   in.MaxOutputTokens,
+		AutoCompactWindow:                 in.AutoCompactWindow,
 		Vision:                            in.Vision,
 		Description:                       strings.TrimSpace(in.Description),
 		Instruction:                       strings.TrimSpace(in.Instruction),
@@ -1797,6 +1810,7 @@ func applyModelOverride(rs *RuntimeSettings) {
 		rs.Agents[i].DisableStreaming = m.DisableStreaming
 		rs.Agents[i].PromptCache = m.PromptCache
 		rs.Agents[i].MaxOutputTokens = m.MaxOutputTokens
+		rs.Agents[i].AutoCompactWindow = m.AutoCompactWindow
 		rs.Agents[i].Vision = m.Vision
 	}
 }

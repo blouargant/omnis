@@ -58,7 +58,8 @@ func (m *Manager) SquadMCPServers(sessionID, squadName string) []string {
 	return squadMCPServers(inst.Settings, squadName)
 }
 
-// ContextWindow returns the context window and the reply reserve (tokens)
+// ContextWindow returns the compaction window (context_length capped by
+// auto_compact_window) and the reply reserve (tokens)
 // the compression plugin of the named squad's root uses for a session, from
 // the generation the session is pinned to (never pins). Zeros when unknown —
 // compress.Limits then applies its defaults.
@@ -74,5 +75,5 @@ func (m *Manager) ContextWindow(sessionID, squadName string) (window, reserve in
 	if sq == nil {
 		return 0, 0
 	}
-	return sq.LeaderCfg.ContextLength, sq.LeaderCfg.CompressionReserve()
+	return sq.LeaderCfg.CompactionWindow(), sq.LeaderCfg.CompressionReserve()
 }
