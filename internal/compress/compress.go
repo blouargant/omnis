@@ -177,6 +177,15 @@ type sessionState struct {
 	// further due-refreshes are skipped (turnsSince keeps climbing, so the
 	// next turn after it finishes still triggers one).
 	stateLogRefreshing atomic.Bool
+	// ckpt is the last compaction, reused on later calls (checkpoint.go);
+	// sub is how the request being handled was built from it. Both under mu.
+	ckpt *checkpoint
+	sub  substitution
+	// lastCompactAfter is the request size right after the last compaction:
+	// a soft compaction waits until the request has grown by
+	// softRecompactGrowth of the window since then (hard ones never wait).
+	lastCompactAfter  atomic.Int64
+	userID, sessionID string
 }
 
 // Plugin returns the configured plugin plus a Wait function (kept for API
@@ -248,7 +257,7 @@ func (m *manager) state(userID, sessionID string) *sessionState {
 	if v, ok := m.sessions.Load(key); ok {
 		return v.(*sessionState)
 	}
-	v, loaded := m.sessions.LoadOrStore(key, &sessionState{sumCache: newSummaryCache()})
+	v, loaded := m.sessions.LoadOrStore(key, &sessionState{sumCache: newSummaryCache(), userID: userID, sessionID: sessionID})
 	if !loaded && m.cfg.MaxSessions > 0 {
 		m.orderMu.Lock()
 		m.order = append(m.order, key)
@@ -319,6 +328,20 @@ func (m *manager) hardLimit() int {
 	return hard
 }
 
+// compactTarget is what a soft or hard compaction aims at: well under the soft
+// trigger, so the next one comes after a real stretch of new turns rather
+// than on the next call (pi compacts to keep ~20k recent tokens).
+func (m *manager) compactTarget() int {
+	return m.softLimit() * 2 / 3
+}
+
+// softRecompactGrowth is, in percent of the window, how much a request must
+// grow after a compaction before a soft one runs again. Each soft compaction
+// truncates the results that just left the verbatim tail, which changes the
+// request there; running it on every call above the soft limit re-sent those
+// tokens uncached on every call.
+const softRecompactGrowth = 10
+
 func (m *manager) softLimit() int {
 	soft, _ := limits(m.cfg.WindowTokens, m.cfg.ReserveTokens, m.cfg.SoftRatio, m.cfg.HardRatio)
 	return soft
@@ -363,6 +386,14 @@ func (m *manager) compressOnce(ctx context.Context, userID, sessionID string, re
 
 	maybeMarkTaskSwitch(st, req.Contents)
 
+	// Reuse the previous compaction, so the request prefix stays the same
+	// from call to call (checkpoint.go).
+	var sub substitution
+	req.Contents, sub = applyCheckpoint(st, req.Contents)
+	st.mu.Lock()
+	st.sub = sub
+	st.mu.Unlock()
+
 	// The system instruction and the tool declarations ride along on every
 	// call (~16k tokens for the coder) and no pass can shrink them, so they
 	// count against the window but are subtracted from the passes' target.
@@ -379,7 +410,7 @@ func (m *manager) compressOnce(ctx context.Context, userID, sessionID string, re
 		trigger = "forced"
 	case before >= hard:
 		trigger = "hard"
-	case before >= soft:
+	case before >= soft && before-int(st.lastCompactAfter.Load()) >= m.cfg.WindowTokens*softRecompactGrowth/100:
 		trigger = "soft"
 	default:
 		m.emit(events.EventCompressionSkipped, map[string]any{
@@ -388,7 +419,7 @@ func (m *manager) compressOnce(ctx context.Context, userID, sessionID string, re
 		})
 		return nil, nil
 	}
-	m.compactInPlace(ctx, userID, sessionID, st, req, trigger, overhead, soft, m.cfg.KeepRecentTokens)
+	m.compactInPlace(ctx, userID, sessionID, st, req, trigger, overhead, m.compactTarget(), m.cfg.KeepRecentTokens)
 	return nil, nil
 }
 
@@ -406,11 +437,18 @@ func (m *manager) compactInPlace(ctx context.Context, userID, sessionID string, 
 	full := trigger != "soft"
 	contentTarget := target - overhead
 	keep := m.recentCount(req.Contents, keepTokens, contentTarget)
+	in := append([]*genai.Content(nil), req.Contents...)
+	inHashes := contentHashes(in)
 	newContents, applied := m.runPipeline(ctx, st, req.Contents, full, contentTarget, keep)
 	after := before
 	if applied != nil {
 		req.Contents = newContents
 		after = CountContents(req.Contents) + overhead
+		st.mu.Lock()
+		sub := st.sub
+		st.mu.Unlock()
+		recordCheckpoint(st, in, inHashes, newContents, sub)
+		st.lastCompactAfter.Store(int64(after))
 		m.audit(userID, sessionID, trigger, before, after, applied)
 	} else {
 		applied = []string{}
@@ -593,7 +631,7 @@ func finalize(cur []*genai.Content, applied []string) ([]*genai.Content, []strin
 // cachedSummariser wraps the configured LLM with a per-session LRU keyed
 // on the (head, recent, middle) tuple about to be summarised.
 func (m *manager) cachedSummariser(ctx context.Context, st *sessionState, cur []*genai.Content, keep int) func(string) (string, error) {
-	base := m.summariser(ctx)
+	base := m.summariser(ctx, st)
 	if base == nil || st == nil || st.sumCache == nil {
 		return base
 	}
@@ -616,7 +654,7 @@ func (m *manager) cachedSummariser(ctx context.Context, st *sessionState, cur []
 
 // summariser returns a closure that asks the configured LLM to summarise
 // the dropped middle. Returns nil if no LLM is configured.
-func (m *manager) summariser(ctx context.Context) func(string) (string, error) {
+func (m *manager) summariser(ctx context.Context, st *sessionState) func(string) (string, error) {
 	if m.cfg.LLM == nil {
 		return nil
 	}
@@ -626,21 +664,59 @@ func (m *manager) summariser(ctx context.Context) func(string) (string, error) {
 				{Role: "user", Parts: []*genai.Part{{Text: summariserPrompt + "\n\n" + text}}},
 			},
 		}
+		start := time.Now()
 		seq := m.cfg.LLM.GenerateContent(ctx, req, false)
 		var out string
+		var last *model.LLMResponse
 		for resp, err := range seq {
 			if err != nil {
 				return "", err
 			}
-			if resp == nil || resp.Content == nil {
+			if resp == nil {
+				continue
+			}
+			if !resp.Partial {
+				last = resp
+			}
+			if resp.Content == nil {
 				continue
 			}
 			for _, p := range resp.Content.Parts {
 				out += p.Text
 			}
 		}
+		m.emitSummaryUsage(ctx, st, last, time.Since(start))
 		return out, nil
 	}
+}
+
+// SummaryAgent is the agent name the summariser's model calls are reported
+// under: they are real model calls, outside any agent's callbacks, and used to
+// be counted nowhere.
+const SummaryAgent = "compaction"
+
+// emitSummaryUsage reports a summariser call as an after_model event, the
+// event usage counters (the web UI's turn usage, the Harbor adapter) read.
+func (m *manager) emitSummaryUsage(ctx context.Context, st *sessionState, resp *model.LLMResponse, d time.Duration) {
+	if resp == nil || resp.UsageMetadata == nil {
+		return
+	}
+	payload := map[string]any{"agent": SummaryAgent, "response": resp, "duration": d}
+	if st != nil {
+		payload["user_id"], payload["session_id"], payload["root_session_id"] = st.userID, st.sessionID, st.sessionID
+	}
+	// A sub-agent's session is agenttool's per-call one: tag the turn's
+	// user-facing session so the web UI counts it for the right chat.
+	if root := events.RootSessionFromContext(ctx); root != "" {
+		payload["root_session_id"] = root
+	}
+	u := resp.UsageMetadata
+	payload["usage"] = map[string]any{
+		"prompt_tokens":     int64(u.PromptTokenCount),
+		"candidates_tokens": int64(u.CandidatesTokenCount),
+		"total_tokens":      int64(u.TotalTokenCount),
+	}
+	m.emit(events.EventAfterModel, payload)
 }
 
 // maybeRefreshStateLog runs the State Log extractor when the per-session

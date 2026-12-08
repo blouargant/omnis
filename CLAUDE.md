@@ -1469,6 +1469,32 @@ changed after the Pi comparison; all are in the plugin, so they reach every surf
   to **update** an earlier checkpoint found at the start of the middle rather than
   re-summarise it, so repeated compactions keep the oldest facts.
 
+- **A compaction is kept, not redone** (2026-12-08,
+  [internal/compress/checkpoint.go](internal/compress/checkpoint.go)). A
+  compaction rewrites only the request being sent; ADK's session history keeps
+  growing. Before, every later call started again from the full history, stayed
+  above the trigger, and was compacted again — with a new summary (a model call)
+  and a request that changed after its first ~10k tokens, so the provider's
+  prompt cache missed. Verda TB4 2026-12-08: 110–145 summaries per long trial,
+  history at 290–304k tokens on a 229k window, cache hit 85–89 % against pi's
+  97–98 %. Now `sessionState.ckpt` records the hashes of the leading history
+  contents a compaction replaced and the contents it put in their place
+  (`recordCheckpoint`: everything but the trailing contents the passes left
+  byte-identical, hashed **before** the passes, which replace parts in place);
+  `applyCheckpoint` substitutes the same replacement (cloned) on each later
+  call whose history still starts with those contents, so the prefix is
+  byte-identical and new turns follow it; a history that no longer matches (a
+  rewind, an edited turn) drops it. The next compaction runs on the substituted
+  request, so its summary updates the previous checkpoint. Compactions aim at
+  `compactTarget` (2/3 of the soft limit), and a soft one waits until the
+  request has grown by `softRecompactGrowth` (10 % of the window) since the last
+  (a soft pass truncates the results that just left the tail, which changed the
+  request there on every call). Summariser calls are reported as `after_model`
+  events of agent `compaction` (`SummaryAgent`), so the web UI's turn usage and
+  the Harbor adapter count them — they were counted nowhere. Pinned by
+  [internal/compress/checkpoint_test.go](internal/compress/checkpoint_test.go)
+  (120 calls, history 3× the window: 3 summaries, prefix unchanged on 116 calls).
+
 **Sub-agents** (2026-11-07). Compression is a runner plugin and sub-agents run in
 agenttool's plugin-less runner, so their contexts were never compacted — in a
 Harbor smoke `code_docs` reached 228k tokens of a 229k window. Each sub-agent now
