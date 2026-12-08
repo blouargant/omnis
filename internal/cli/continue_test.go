@@ -29,6 +29,18 @@ func TestPrematureStop(t *testing.T) {
 		"Two options remain. Please confirm which one you prefer before I write anything.":                        true,
 		"Le plan est prêt ; je l'applique après votre validation.":                                                true,
 		"Done: the plan is applied and all checks pass. I chose to let WIP win; tell me if you prefer otherwise.": false,
+		// lever bench, Verda TB4 production-planning, 2026-12-08
+		"## What only you can decide\nTwo ways forward, and I need your call before touching the databases:\n\n1. **Fix the data**\n2. **Relax a rule** — I'd want your explicit sign-off before writing rows.": true,
+		"## What would unblock it (needs your call, next run)\n- Relax the changeover to worked minutes.":                                                                                                       true,
+		"Three options remain. Tell me which way to go and I'll execute immediately.":                                                                                                                           true,
+		"If you'd rather have the partial plan written anyway, say so and I'll do it — but I won't do that silently.":                                                                                           true,
+		"Deux options. J'ai besoin de votre arbitrage avant d'écrire les fichiers.":                                                                                                                             true,
+		"Plan applied, 17 checks pass. If you prefer the stricter material rule, say so and I will rebuild.":                                                                                                    false,
+		"Rows applied. Tell me which lever you want and I will re-run.\n\n**Verification status:** the applied rows were re-read and match the SQL files.":                                                      false,
+		"**Unverified / needs your call:** which of the two readings above is the intended one.":                                                                                                                false,
+		"Si votre lecture diffère, dites-moi laquelle et je régénère les trois fichiers.":                                                                                                                       false,
+		"Dites-moi laquelle retenir et je termine immédiatement.":                                                                                                                                               true,
+		"Done and verified. Say the word if you'd rather have the table add across exactly.":                                                                                                                    false,
 		// an optional offer at the end of a finished answer is not a stop
 		"Done: the report is in /app/out.csv and all checks pass. Want me to also add a chart?": false,
 		"All files written. Let me know if you have questions.":                                 false,

@@ -1856,7 +1856,15 @@ need from you to finish properly"). `awaitsDecision` (last 1500 chars,
 `decisionRequestRE`: explicit waiting phrases — "what I need from you", "on your
 say-so / go-ahead", "awaiting your", "please confirm which", "après votre
 validation"…) catches it; checked against every TB4/GAIA/DABstep trial output
-in omnis-benches: these two match, nothing else.
+in omnis-benches: these two match, nothing else. The lever bench of the same
+day added more waiting phrases: "## What only you can decide … I need your call
+before touching the databases" (1/20, never continued), "needs your call, next
+run", "tell me which way to go and I'll execute", "I won't do that silently",
+"j'ai besoin de votre arbitrage", "dites-moi laquelle … et je termine". An
+offer to RE-run a plan already applied ("tell me which lever you want and I
+will re-run", "dites-moi laquelle et je régénère") is a finished answer and is
+left alone. Rescanned over the 189 Harbor outputs: 9 matches, all stops with
+nothing delivered.
 
 None of these is a reviewer problem: they are the model stopping. In an interactive
 session the user types "continue"; nobody does in an unattended run. So

@@ -274,7 +274,14 @@ func askedToContinue(tail string) bool {
 // waits for it: Verda TB4 production-planning, 2026-12-08, ended at 5 min of 60
 // on "## What I need from you … Or should I write the best partial plan …? I
 // will do this only on your say-so." with nothing written. Limited to explicit
-// waiting phrases; a closing offer ("want me to add a chart?") does not match.
+// waiting phrases; a closing offer ("want me to add a chart?", "say so and I'll
+// rebuild", "if you'd rather …") does not match. The lever bench of the same day
+// added "## What only you can decide … I need your call before touching the
+// databases" (1/20, no continuation), "needs your call, next run", "tell me
+// which way to go and I'll execute" and "I won't do that silently". An offer to
+// RE-run a plan already applied ("tell me which lever you want and I will
+// re-run", "dites-moi laquelle et je régénère") is a finished answer: the verb
+// list after "tell me which … and I'll" leaves re-run/regenerate out.
 var decisionRequestRE = regexp.MustCompile(`(?i)` +
 	`\bwhat i need from you\b` +
 	`|\b(on|after|with|until i (have|get)|once i (have|get)) your (say-so|go-ahead|approval|confirmation|decision)\b` +
@@ -286,7 +293,16 @@ var decisionRequestRE = regexp.MustCompile(`(?i)` +
 	`|\bce dont j['’]ai besoin\b` +
 	`|\b(j['’]attends|en attente de) (votre|ta) (réponse|décision|confirmation|validation|accord)` +
 	`|\b(sur|avec|après) (votre|ton) (accord|feu vert|validation|confirmation)` +
-	`|\bmerci de (confirmer|me dire|m['’]indiquer)\b`)
+	`|\bmerci de (confirmer|me dire|m['’]indiquer)\b` +
+	`|\bi need your call\b` +
+	`|\bneeds your call, next run\b` +
+	`|\bwhat only you can decide\b` +
+	`|\byour (explicit )?sign-off before\b` +
+	`|\btell me which\b[^.?!\n]{0,80}\band i(['’]ll| will) (execute|do|implement|finish|proceed|apply|write|start|continue|go|run|use)\b` +
+	`|\bi won['’]t do (that|this|it) silently\b` +
+	`|\b(vous|toi) seul(e)? (pouvez|peux) (décider|trancher)` +
+	`|\bj['’]ai besoin de (votre|ton) (arbitrage|décision|choix|accord)` +
+	`|\bdites-moi (lequel|laquelle|lesquel|quel|quelle)[^.?!\n]{0,80}[\s,]et je (termine|lance|applique|écris|exécute|continue|poursuis|fais)[\s,.]`)
 
 // awaitsDecision reports whether the last lines of a turn wait for the user to
 // decide something.
