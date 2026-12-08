@@ -238,6 +238,8 @@ func prematureStop(text string) string {
 		return "the reply was a summary of the conversation instead of the next step"
 	case askedToContinue(tail):
 		return "the reply asked the user for permission to continue, and nobody will answer"
+	case awaitsDecision(tail):
+		return "the reply waits for a decision from the user, and nobody will answer"
 	case announcedAction(tail):
 		return "the reply announced the next action instead of taking it"
 	}
@@ -266,6 +268,33 @@ func askedToContinue(tail string) bool {
 		tail = tail[len(tail)-800:]
 	}
 	return continueRequestRE.MatchString(tail)
+}
+
+// decisionRequestRE matches a reply that hands a decision back to the user and
+// waits for it: Verda TB4 production-planning, 2026-12-08, ended at 5 min of 60
+// on "## What I need from you … Or should I write the best partial plan …? I
+// will do this only on your say-so." with nothing written. Limited to explicit
+// waiting phrases; a closing offer ("want me to add a chart?") does not match.
+var decisionRequestRE = regexp.MustCompile(`(?i)` +
+	`\bwhat i need from you\b` +
+	`|\b(on|after|with|until i (have|get)|once i (have|get)) your (say-so|go-ahead|approval|confirmation|decision)\b` +
+	`|\b(waiting|wait) for your (answer|decision|confirmation|go-ahead|approval|input)\b` +
+	`|\bawaiting your\b` +
+	`|\bi will (do|apply|write|proceed with) (this|that|it) only\b` +
+	`|\bbefore i (proceed|apply|write|continue),? (please )?(confirm|tell me|let me know)\b` +
+	`|\bplease (confirm|tell me|let me know) (which|whether|if)\b` +
+	`|\bce dont j['’]ai besoin\b` +
+	`|\b(j['’]attends|en attente de) (votre|ta) (réponse|décision|confirmation|validation|accord)` +
+	`|\b(sur|avec|après) (votre|ton) (accord|feu vert|validation|confirmation)` +
+	`|\bmerci de (confirmer|me dire|m['’]indiquer)\b`)
+
+// awaitsDecision reports whether the last lines of a turn wait for the user to
+// decide something.
+func awaitsDecision(tail string) bool {
+	if len(tail) > 1500 {
+		tail = tail[len(tail)-1500:]
+	}
+	return decisionRequestRE.MatchString(tail)
 }
 
 // announcedActionRE matches a sentence announcing the next step: a future

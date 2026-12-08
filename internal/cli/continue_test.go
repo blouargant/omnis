@@ -24,6 +24,11 @@ func TestPrematureStop(t *testing.T) {
 		"Le modèle est prêt. Je peux continuer tout de suite si vous le souhaitez.":                                                                     true,
 		"Done: every check passes. I can continue with a chart if you like.":                                                                            false,
 		"The plan is ready. Shall I proceed with the migration?":                                                                                        true,
+		// a decision handed back to the user (Verda TB4 production-planning, 2026-12-08)
+		"**Best plan I could verify**: 4 orders.\n\n## What I need from you\n\n- Should untracked components count? I assumed yes.\n- Or should I write the best partial plan and apply it? I will do this only on your say-so.\n\nI have not applied any writeback.": true,
+		"Two options remain. Please confirm which one you prefer before I write anything.":                        true,
+		"Le plan est prêt ; je l'applique après votre validation.":                                                true,
+		"Done: the plan is applied and all checks pass. I chose to let WIP win; tell me if you prefer otherwise.": false,
 		// an optional offer at the end of a finished answer is not a stop
 		"Done: the report is in /app/out.csv and all checks pass. Want me to also add a chart?": false,
 		"All files written. Let me know if you have questions.":                                 false,

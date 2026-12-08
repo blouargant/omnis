@@ -1797,6 +1797,16 @@ voulez"…) is a finished answer and does not match. Go's `\b` is ASCII-only, so
 the French alternative uses `[\s,]` next to words that may start or end with
 an accent.
 
+A fifth ending, Verda run 2026-12-08: the reply handed a decision back to the
+user and waited ("## What I need from you … Or should I write the best partial
+plan …? I will do this only on your say-so."), 5 min into 60, nothing written
+(production-planning 1/20; a music-harmony trial ended the same way, "What I
+need from you to finish properly"). `awaitsDecision` (last 1500 chars,
+`decisionRequestRE`: explicit waiting phrases — "what I need from you", "on your
+say-so / go-ahead", "awaiting your", "please confirm which", "après votre
+validation"…) catches it; checked against every TB4/GAIA/DABstep trial output
+in omnis-benches: these two match, nothing else.
+
 None of these is a reviewer problem: they are the model stopping. In an interactive
 session the user types "continue"; nobody does in an unattended run. So
 `runOneShot` ([internal/cli/cli.go](internal/cli/cli.go)), when
