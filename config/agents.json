@@ -72,7 +72,7 @@
     },
     {
       "name": "Skill Editor",
-      "description": "Skill editing focus: Skill editor plus the web agent for research and reference retrieval, and the Helper for sourcing existing skills and answering questions about omnis.",
+      "description": "Writes and edits omnis SKILLS (SKILL.md playbooks that agents load): the Skill editor, with the web agent for reference retrieval and the Helper for sourcing existing skills. Route here ONLY when the user asks to create, edit, review or improve an omnis skill. NOT for any other task, even a specialised one a skill might help with: doing the task itself goes to the squad that does that kind of work.",
       "leader": "skill_editor",
       "members": [
         "web_agent",
