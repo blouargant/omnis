@@ -2044,6 +2044,22 @@ sub-agents dominate and vary 2-3×). Report:
 `web/docs` does not document the single-model override, so the Helper answers
 that no such setting exists.
 
+### Few, larger tool calls (root contract, 2026-12-08)
+
+`agentkit.SystemPrompt` (the root contract, id `contract.root`) ends with
+`batchCallsRule`: each tool call re-sends the whole context, so make few,
+larger calls; compare variants in ONE script that prints a compact table, and
+keep printed output short. Measured as a harbor prompt arm (`PROMPT=batch` in
+omnis-benches): Verda TB4 production-planning k=10, tool calls 224 → 173,
+cost −17 %, same score on the trials that did not fail (14.5 vs 14.4); the
+score gap of the means was one fewer false "infeasible" trial, i.e. noise.
+squad-bench `tasks-prompt-ab.json` ×3 on every squad: same answers, same
+delegations, same cost. **Sub-agents do not get it** (`SubAgentSystemPrompt`
+is unchanged: not measured). Two other levers measured the same day did worse
+and were not shipped: an "exploration stop" rule (`PROMPT=explore`) and an
+earlier compaction (`auto_compact_window` 96k: the trials that compacted 2–3
+times scored 1/20).
+
 ### Per-message reminder (`turn_reminder`)
 
 An agent's `agent.json` may set **`turn_reminder`**: a short note appended, as a

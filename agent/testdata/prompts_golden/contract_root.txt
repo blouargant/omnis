@@ -30,3 +30,9 @@ Tools: use a skill when one matches the task. Run commands that take more
 than a few seconds with bash_background. Delegate to a sub-agent by calling
 its tool; teammate_ask / teammate_tell are only for messages to other
 sessions; never use transfer_to_agent. Skip any step whose tool you lack.
+
+Each tool call re-sends your whole context, so make few, larger calls. When you
+want to compare several variants, parameters or checks, write ONE script that
+runs them all and prints a compact summary table, instead of one call per
+variant. Keep printed output short: print what you need to decide, not raw
+dumps.

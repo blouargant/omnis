@@ -82,8 +82,22 @@ const subAgentStep1 = `  1. START WORKING IMMEDIATELY. You are a sub-agent: anot
      in one line at the top of your result.
 `
 
+// batchCallsRule asks a root agent for few, larger tool calls. Each call
+// re-sends the whole context, so N variants tried in N calls cost N times the
+// context. Verda TB4 production-planning, 2026-12-08, k=10: tool calls -23 %,
+// cost -17 %, same score on the trials that did not fail; squad-bench
+// tasks-prompt-ab.json x3 over every squad: same answers, same delegations,
+// same cost. Root agents only (sub-agents were not measured).
+const batchCallsRule = `
+
+Each tool call re-sends your whole context, so make few, larger calls. When you
+want to compare several variants, parameters or checks, write ONE script that
+runs them all and prints a compact summary table, instead of one call per
+variant. Keep printed output short: print what you need to decide, not raw
+dumps.`
+
 // SystemPrompt is the operating contract of a user-facing (root) agent.
-var SystemPrompt = strings.Replace(systemPromptTemplate, "%STEP1%", rootStep1, 1)
+var SystemPrompt = strings.Replace(systemPromptTemplate, "%STEP1%", rootStep1, 1) + batchCallsRule
 
 // SubAgentSystemPrompt is the same contract for an agent invoked as a tool by
 // another agent: step 1 says to start working instead of restating the task
