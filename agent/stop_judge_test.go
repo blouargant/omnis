@@ -38,6 +38,17 @@ func TestParseStopVerdict(t *testing.T) {
 	if s, r := parseStopVerdict("blah"); s || r != "" {
 		t.Fatalf("garbage: got %v %q", s, r)
 	}
+	if s, _ := parseStopVerdict("FINISHED: agent stopped on a missing credential"); s {
+		t.Fatal("FINISHED line mentioning stopped must be false")
+	}
+	if s, r := parseStopVerdict("**STOPPED**: asked to continue"); !s || r != "asked to continue" {
+		t.Fatalf("markdown: got %v %q", s, r)
+	}
+	for _, in := range []string{"Verdict: STOPPED: x", "The agent finished.\nSTOPPED: no", "UNSTOPPED"} {
+		if s, r := parseStopVerdict(in); s || r != "" {
+			t.Fatalf("%q: want no verdict, got %v %q", in, s, r)
+		}
+	}
 }
 
 func TestStopJudgeRequestHasNoReasoning(t *testing.T) {

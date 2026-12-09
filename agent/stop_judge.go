@@ -124,16 +124,26 @@ func buildStopJudgeRequest(task, text string) *model.LLMRequest {
 	}
 }
 
-// parseStopVerdict reads "STOPPED: reason" / "FINISHED: reason". Anything else
-// is (false, ""): no verdict means no relaunch.
+// parseStopVerdict reads "STOPPED: reason" / "FINISHED: reason" from the FIRST
+// non-empty line only, after stripping leading markdown. The token must be a
+// prefix followed by a word boundary. Anything else is (false, ""): no verdict
+// means no relaunch.
 func parseStopVerdict(out string) (stopped bool, reason string) {
-	t := strings.TrimSpace(out)
-	up := strings.ToUpper(t)
-	if i := strings.Index(up, "STOPPED"); i >= 0 {
-		return true, verdictReason(t, i+len("STOPPED"))
-	}
-	if i := strings.Index(up, "FINISHED"); i >= 0 {
-		return false, verdictReason(t, i+len("FINISHED"))
+	line := firstNonEmptyLine(strings.TrimSpace(out))
+	line = strings.TrimLeft(line, "*`-# \t_>")
+	up := strings.ToUpper(line)
+	for _, tok := range []string{"STOPPED", "FINISHED"} {
+		if !strings.HasPrefix(up, tok) {
+			continue
+		}
+		rest := line[len(tok):]
+		if rest != "" {
+			c := rest[0]
+			if !(c == ':' || c == ' ' || c == '\t' || c == '*' || c == '`' || c == '-') {
+				continue
+			}
+		}
+		return tok == "STOPPED", verdictReason(strings.TrimLeft(line[len(tok):], "*` "), 0)
 	}
 	return false, ""
 }
