@@ -194,7 +194,7 @@ func runOneShot(ctx context.Context, cfg Config, prompt string) error {
 	// Unattended: nobody will type "continue" after a turn that stopped
 	// half-way, so the CLI does it — at most maxContinuations times.
 	for i := 0; err == nil && askuser.NonInteractive() && i < maxContinuations; i++ {
-		why := prematureStop(text)
+		why := PrematureStop(text)
 		if why == "" {
 			break
 		}
@@ -207,7 +207,7 @@ func runOneShot(ctx context.Context, cfg Config, prompt string) error {
 // maxContinuations bounds the automatic continuations of one unattended turn.
 const maxContinuations = 2
 
-// prematureStop reports why a turn's text shows the agent stopped before the
+// PrematureStop reports why a turn's text shows the agent stopped before the
 // work was done, "" when it does not. Two endings were seen in the 2026-11-07
 // DeepSWE smokes, on 3 of 4 attempts at the longest task, each leaving the
 // work uncommitted:
@@ -225,7 +225,7 @@ const maxContinuations = 2
 //
 // Only the end of the text is inspected: a marker earlier in a turn that then
 // went on is not a stop.
-func prematureStop(text string) string {
+func PrematureStop(text string) string {
 	tail := text
 	if len(tail) > 4000 {
 		tail = tail[len(tail)-4000:]

@@ -61,8 +61,8 @@ func TestPrematureStop(t *testing.T) {
 		"J'ai écrit le fichier puis je l'ai vérifié : tout passe.":                             false,
 	}
 	for text, want := range cases {
-		if got := prematureStop(text) != ""; got != want {
-			t.Errorf("prematureStop(%.60q) = %v, want %v", text, got, want)
+		if got := PrematureStop(text) != ""; got != want {
+			t.Errorf("PrematureStop(%.60q) = %v, want %v", text, got, want)
 		}
 	}
 	if !strings.Contains(continuationPrompt("x"), "decide it yourself") {
