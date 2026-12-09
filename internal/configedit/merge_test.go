@@ -274,3 +274,23 @@ func TestClaudeModelMapMergesByKeyWithTombstone(t *testing.T) {
 	assertRoundTrip(t, "models.json", system, mustParse(t, `{"claude_model_map":{"opus":"premium"}}`))
 	assertRoundTrip(t, "models.json", system, mustParse(t, `{"claude_model_map":{}}`))
 }
+
+func TestProfilesMergeAcrossLayers(t *testing.T) {
+	lo := mustParse(t, `{"profiles":{"light":{"block.choice":"lo","memory.reminder":""}}}`)
+	hi := mustParse(t, `{"profiles":{"light":{"block.choice":"hi"}}}`)
+	got := MergeSection("prompt_overrides.json", []map[string]any{lo, hi})
+	want := map[string]any{"block.choice": "hi", "memory.reminder": ""}
+	profiles, _ := got["profiles"].(map[string]any)
+	if !reflect.DeepEqual(profiles["light"], want) {
+		t.Fatalf("light = %v, want %v", profiles["light"], want)
+	}
+	rm := mustParse(t, `{"profiles_removed":["light"]}`)
+	got = MergeSection("prompt_overrides.json", []map[string]any{lo, hi, rm})
+	profiles, _ = got["profiles"].(map[string]any)
+	if _, ok := profiles["light"]; ok {
+		t.Fatalf("light survived its tombstone: %v", got)
+	}
+	if _, ok := got["profiles_removed"]; ok {
+		t.Fatalf("tombstone key kept: %v", got)
+	}
+}

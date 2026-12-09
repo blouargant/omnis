@@ -226,10 +226,11 @@ func memoryRulesFor(runtime RuntimeSettings, agent string) string {
 	return usePrompt(runtime, "memory.rules", agent, collmem.Rules)
 }
 
-// memoryReminderText returns the memory.reminder override, nil when there is
-// none (use the default); a pointer to "" means "no reminder".
-func memoryReminderText(runtime RuntimeSettings) *string {
-	if t, ok := runtime.PromptOverrides["memory.reminder"]; ok {
+// memoryReminderText returns agent's memory.reminder override (profile, then
+// global), nil when there is none (use the default); a pointer to "" means
+// "no reminder".
+func memoryReminderText(runtime RuntimeSettings, agent string) *string {
+	if t, ok := promptOverride(runtime, "memory.reminder", agent); ok {
 		return &t
 	}
 	return nil

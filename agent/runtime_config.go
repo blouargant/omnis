@@ -443,6 +443,10 @@ type RuntimeSettings struct {
 	// PromptOverrides replaces shared prompt texts by id (prompt_overrides.json,
 	// see prompt_overrides.go). Nil when no layer has the file.
 	PromptOverrides map[string]string
+	// PromptProfiles holds, per prompt profile (a model's prompt_profile),
+	// the texts replacing the global ones for the agents on such a model
+	// (prompt_overrides.json "profiles"). Nil when none is declared.
+	PromptProfiles map[string]map[string]string
 	// reach records which agents each prompt text reaches while a generation
 	// is built (BuildInstance sets it; nil elsewhere, where recording is a no-op).
 	reach                 *promptReach

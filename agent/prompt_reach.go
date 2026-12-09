@@ -56,7 +56,7 @@ func (r *promptReach) snapshot() map[string][]string {
 // receives it.
 func usePrompt(runtime RuntimeSettings, id, agent, def string) string {
 	runtime.reach.add(id, agent)
-	return promptText(runtime, id, def)
+	return promptTextFor(runtime, id, agent, def)
 }
 
 // optionalPart is usePrompt for a scaffold an override may drop: false when the

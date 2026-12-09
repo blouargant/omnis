@@ -94,6 +94,7 @@ var sectionSpecs = map[string][]collectionSpec{
 	},
 	"prompt_overrides.json": {
 		{path: []string{"prompts"}, kind: mapColl},
+		{path: []string{"profiles"}, kind: mapColl},
 	},
 	// hooks.json is handled specially (event→array-of-matchers concat); see
 	// mergeHooks / diffHooks.

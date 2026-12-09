@@ -275,11 +275,11 @@ func TestBlockReachRecordsUsedParts(t *testing.T) {
 
 func TestMemoryReminderOverride(t *testing.T) {
 	contents := []*genai.Content{{Role: "user", Parts: []*genai.Part{{Text: "hello"}}}}
-	appendTurnReminder(contents, resolveReminder(memoryReminderText(overrides("memory.reminder", "REMEMBER-THIS"))))
+	appendTurnReminder(contents, resolveReminder(memoryReminderText(overrides("memory.reminder", "REMEMBER-THIS"), "x")))
 	if got := contents[0].Parts[len(contents[0].Parts)-1].Text; got != "REMEMBER-THIS" {
 		t.Errorf("reminder = %q", got)
 	}
-	if memoryReminderText(RuntimeSettings{}) != nil || resolveReminder(nil) != memoryTurnReminder {
+	if memoryReminderText(RuntimeSettings{}, "x") != nil || resolveReminder(nil) != memoryTurnReminder {
 		t.Errorf("default reminder changed")
 	}
 }

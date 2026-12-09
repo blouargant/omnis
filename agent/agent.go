@@ -232,7 +232,7 @@ func toolsForAgentConfig(ctx context.Context, cfg RuntimeAgentConfig, runtime Ru
 	// Always rebuilt per-agent so each agent sees exactly its declared skills,
 	// plus the skills of the MCP servers it mounts (agentSkillOptions).
 	resolvedSkillTS := skillTS // fallback if Toolset fails
-	if ts, err := skills.ToolsetFor(ctx, cfg.Skills, agentSkillOptions(cfg, keys, promptText(runtime, "skills.rules", skills.DefaultInstruction))); err == nil {
+	if ts, err := skills.ToolsetFor(ctx, cfg.Skills, agentSkillOptions(cfg, keys, promptTextFor(runtime, "skills.rules", cfg.Name, skills.DefaultInstruction))); err == nil {
 		resolvedSkillTS = ts
 	}
 	// Resolve the candidate MCP handle pool for this agent: by default the

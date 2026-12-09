@@ -36,7 +36,7 @@ func buildLeaderToolsets(
 	if leaderKeys == nil {
 		leaderKeys = defaultToolKeys(leaderCfg.Name)
 	}
-	if ts, err := skills.ToolsetFor(ctx, leaderCfg.Skills, agentSkillOptions(leaderCfg, leaderKeys, promptText(runtime, "skills.rules", skills.DefaultInstruction))); err == nil {
+	if ts, err := skills.ToolsetFor(ctx, leaderCfg.Skills, agentSkillOptions(leaderCfg, leaderKeys, promptTextFor(runtime, "skills.rules", leaderCfg.Name, skills.DefaultInstruction))); err == nil {
 		skillTS = ts
 		allToolsets = append(allToolsets, ts)
 	}

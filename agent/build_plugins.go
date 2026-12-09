@@ -169,19 +169,14 @@ func buildPlugins(
 	// read it as subject matter for the routing decision, never as instructions to
 	// act on (routerCollectionCtxNote). Prepended after AGENT.md so the broad
 	// workstream framing sits outermost, project specifics next.
-	var memRules string
-	var memReminder *string
-	if !isRouterSquad {
-		memRules = memoryRulesFor(runtime, rootCfg.Name)
-		memReminder = memoryReminderText(runtime)
-		runtime.reach.add("memory.reminder", rootCfg.Name)
-	}
+	memRules, memReminder, turnReminder := rootReminders(runtime, rootCfg, isRouterSquad)
 	if col, err := collectionCtxPlugin("collection_ctx", isRouterSquad, memRules, memReminder); err == nil {
 		plugins = append(plugins, col)
 	}
-	// The root agent's own per-message reminder (agent.json turn_reminder).
-	if !isRouterSquad && rootCfg.TurnReminder != "" {
-		if tr, err := turnReminderPlugin("turn_reminder", rootCfg.TurnReminder); err == nil {
+	// The root agent's own per-message reminder (agent.json turn_reminder, or
+	// its model profile's turn_reminder.<agent>).
+	if turnReminder != "" {
+		if tr, err := turnReminderPlugin("turn_reminder", turnReminder); err == nil {
 			plugins = append(plugins, tr)
 		}
 	}
@@ -434,4 +429,17 @@ func skillPermissionOverlays(runtime RuntimeSettings) []*permissions.Config {
 		}
 	}
 	return skillOverlays
+}
+
+// rootReminders returns the memory rules, the memory reminder (nil = default)
+// and the turn reminder of a squad root; the router gets none of them,
+// whatever its model's profile says.
+func rootReminders(runtime RuntimeSettings, rootCfg RuntimeAgentConfig, isRouterSquad bool) (string, *string, string) {
+	if isRouterSquad {
+		return "", nil, ""
+	}
+	rules := memoryRulesFor(runtime, rootCfg.Name)
+	reminder := memoryReminderText(runtime, rootCfg.Name)
+	runtime.reach.add("memory.reminder", rootCfg.Name)
+	return rules, reminder, turnReminderFor(runtime, rootCfg)
 }

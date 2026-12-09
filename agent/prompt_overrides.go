@@ -83,27 +83,34 @@ func knownPromptID(id string) bool {
 	return false
 }
 
+// turnReminderPrefix names an agent's turn_reminder inside a profile
+// ("turn_reminder.<agent>"); it is valid nowhere else.
+const turnReminderPrefix = "turn_reminder."
+
 // resolvePromptOverrides reads the merged prompt_overrides.json. An unknown id
 // or an empty text is left out and reported as a warning; it never fails.
 func resolvePromptOverrides() (map[string]string, []string) {
+	global, _, warns := resolvePromptFile()
+	return global, warns
+}
+
+// resolvePromptFile reads the merged file: the validated global prompts, the
+// raw profiles (validated later, against the resolved agents and models) and
+// the warnings about the global prompts.
+func resolvePromptFile() (map[string]string, map[string]any, []string) {
 	merged, _, err := configedit.LoadMergedSection(promptOverridesFile)
 	if err != nil {
-		return nil, []string{fmt.Sprintf("prompt overrides: %v", err)}
+		return nil, nil, []string{fmt.Sprintf("prompt overrides: %v", err)}
 	}
 	raw, _ := merged["prompts"].(map[string]any)
-	if len(raw) == 0 {
-		return nil, nil
-	}
-	ids := make([]string, 0, len(raw))
-	for id := range raw {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
+	profiles, _ := merged["profiles"].(map[string]any)
 	var out map[string]string
 	var warns []string
-	for _, id := range ids {
+	for _, id := range sortedKeys(raw) {
 		text, _ := raw[id].(string)
 		switch {
+		case strings.HasPrefix(id, turnReminderPrefix):
+			warns = append(warns, fmt.Sprintf("prompt override %q: only valid inside a profile", id))
 		case !knownPromptID(id):
 			warns = append(warns, fmt.Sprintf("prompt override %q: unknown id", id))
 		case strings.TrimSpace(text) == "" && optionalPromptID(id):
@@ -120,21 +127,124 @@ func resolvePromptOverrides() (map[string]string, []string) {
 			out[id] = text
 		}
 	}
+	return out, profiles, warns
+}
+
+func sortedKeys(m map[string]any) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// resolvePromptProfiles validates the raw profiles against the resolved agents
+// and model catalogue. Like the global prompts, a bad entry is left out with a
+// warning; nothing fails. turn_reminder.<agent> must name a known agent and
+// may be empty (drop); a profile no model uses is reported.
+func resolvePromptProfiles(raw map[string]any, agents []RuntimeAgentConfig, models map[string]RuntimeModelConfig) (map[string]map[string]string, []string) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	used := map[string]bool{defaultPromptProfile: true}
+	for _, m := range models {
+		used[m.PromptProfile] = true
+	}
+	for _, a := range agents {
+		used[a.PromptProfile] = true
+	}
+	known := map[string]bool{}
+	for _, a := range agents {
+		known[strings.ToLower(strings.TrimSpace(a.Name))] = true
+	}
+	var out map[string]map[string]string
+	var warns []string
+	for _, name := range sortedKeys(raw) {
+		if !validProfileName(name) {
+			warns = append(warns, fmt.Sprintf("prompt profile %q: not a valid name", name))
+			continue
+		}
+		if !used[name] {
+			warns = append(warns, fmt.Sprintf("prompt profile %q: no model uses it", name))
+		}
+		texts, _ := raw[name].(map[string]any)
+		for _, id := range sortedKeys(texts) {
+			text, _ := texts[id].(string)
+			empty := strings.TrimSpace(text) == ""
+			if agent, ok := strings.CutPrefix(id, turnReminderPrefix); ok {
+				if !known[strings.ToLower(agent)] {
+					warns = append(warns, fmt.Sprintf("prompt profile %q, %q: unknown agent", name, id))
+					continue
+				}
+			} else if !knownPromptID(id) {
+				warns = append(warns, fmt.Sprintf("prompt profile %q, %q: unknown id", name, id))
+				continue
+			} else if empty && !optionalPromptID(id) {
+				warns = append(warns, fmt.Sprintf("prompt profile %q, %q: empty text", name, id))
+				continue
+			}
+			if empty {
+				text = ""
+			}
+			if out == nil {
+				out = map[string]map[string]string{}
+			}
+			if out[name] == nil {
+				out[name] = map[string]string{}
+			}
+			out[name][id] = text
+		}
+	}
 	return out, warns
 }
 
-// promptText returns the override for id, else def.
+// promptOverride returns the text replacing id for agent: its model's profile
+// text when the profile lists id, else the global override.
+func promptOverride(runtime RuntimeSettings, id, agent string) (string, bool) {
+	if agent != "" && len(runtime.PromptProfiles) > 0 {
+		if cfg, ok := runtime.AgentConfig(agent); ok {
+			if t, ok := runtime.PromptProfiles[cfg.PromptProfile][id]; ok {
+				return t, true
+			}
+		}
+	}
+	t, ok := runtime.PromptOverrides[id]
+	return t, ok
+}
+
+// promptText returns the global override for id, else def.
 func promptText(runtime RuntimeSettings, id, def string) string {
-	if t, ok := runtime.PromptOverrides[id]; ok {
+	return promptTextFor(runtime, id, "", def)
+}
+
+// promptTextFor returns the text of id for agent: profile, then global
+// override, then def.
+func promptTextFor(runtime RuntimeSettings, id, agent, def string) string {
+	if t, ok := promptOverride(runtime, id, agent); ok {
 		return t
 	}
 	return def
 }
 
-// applyPromptOverrides resolves the file into out, logging each warning.
+// turnReminderFor returns the root reminder of an agent: its profile's
+// turn_reminder.<name> when listed ("" drops it), else agent.json's.
+func turnReminderFor(runtime RuntimeSettings, cfg RuntimeAgentConfig) string {
+	id := turnReminderPrefix + strings.ToLower(strings.TrimSpace(cfg.Name))
+	if t, ok := runtime.PromptProfiles[cfg.PromptProfile][id]; ok {
+		return strings.TrimSpace(t)
+	}
+	return cfg.TurnReminder
+}
+
+// applyPromptOverrides resolves the file into out, logging each warning. It
+// needs out's agents and models resolved (profiles are checked against them).
 func applyPromptOverrides(out *RuntimeSettings) {
-	var warns []string
-	out.PromptOverrides, warns = resolvePromptOverrides()
+	global, rawProfiles, warns := resolvePromptFile()
+	out.PromptOverrides = global
+	var pw []string
+	out.PromptProfiles, pw = resolvePromptProfiles(rawProfiles, out.Agents, out.Models)
+	warns = append(warns, pw...)
 	for _, w := range warns {
 		log.Printf("config: %s", w)
 	}

@@ -95,3 +95,119 @@ func TestValidProfileName(t *testing.T) {
 		}
 	}
 }
+
+// profiledSettings: leader runs a "light" model, investigator a guided one.
+func profiledSettings(global map[string]string, profiles map[string]map[string]string) RuntimeSettings {
+	return RuntimeSettings{
+		Agents: []RuntimeAgentConfig{
+			{Name: "leader", PromptProfile: "light", TurnReminder: "LEADER-REMIND"},
+			{Name: "investigator", PromptProfile: "guided"},
+			{Name: "coder", PromptProfile: "light"},
+			{Name: "omnis", PromptProfile: "light", TurnReminder: "ROUTER-REMIND"},
+		},
+		PromptOverrides: global,
+		PromptProfiles:  profiles,
+		reach:           newPromptReach(),
+	}
+}
+
+func TestProfileTextWinsForItsAgentsOnly(t *testing.T) {
+	rt := profiledSettings(map[string]string{"block.choice": "GLOBAL-CHOICE"},
+		map[string]map[string]string{"light": {"block.choice": "LIGHT-CHOICE", "skills.rules": "LIGHT-SKILLS"}})
+	if b := choicePolicyBlockFor(rt, "leader", false); !strings.Contains(b, "LIGHT-CHOICE") || strings.Contains(b, "GLOBAL-CHOICE") {
+		t.Errorf("leader block:\n%s", b)
+	}
+	if b := choicePolicyBlockFor(rt, "investigator", false); !strings.Contains(b, "GLOBAL-CHOICE") || strings.Contains(b, "LIGHT-CHOICE") {
+		t.Errorf("investigator block:\n%s", b)
+	}
+	if got := promptTextFor(rt, "skills.rules", "investigator", "DEF"); got != "DEF" {
+		t.Errorf("investigator skills.rules = %q", got)
+	}
+	if got := promptTextFor(rt, "skills.rules", "leader", "DEF"); got != "LIGHT-SKILLS" {
+		t.Errorf("leader skills.rules = %q", got)
+	}
+	// No agent ⇒ the global meaning.
+	if got := promptText(rt, "block.choice", "DEF"); got != "GLOBAL-CHOICE" {
+		t.Errorf("promptText = %q", got)
+	}
+	// memory.reminder dropped for the profile only.
+	rt.PromptProfiles["light"]["memory.reminder"] = ""
+	if r := memoryReminderText(rt, "leader"); r == nil || *r != "" {
+		t.Errorf("leader memory reminder = %v", r)
+	}
+	if r := memoryReminderText(rt, "investigator"); r != nil {
+		t.Errorf("investigator memory reminder = %q", *r)
+	}
+}
+
+func TestTurnReminderPerProfile(t *testing.T) {
+	rt := profiledSettings(nil, map[string]map[string]string{"light": {"turn_reminder.leader": "", "turn_reminder.coder": "X"}})
+	cfg := func(n string) RuntimeAgentConfig {
+		c, _ := rt.AgentConfig(n)
+		return c
+	}
+	if got := turnReminderFor(rt, cfg("leader")); got != "" {
+		t.Errorf("leader reminder = %q, want dropped", got)
+	}
+	if got := turnReminderFor(rt, cfg("coder")); got != "X" {
+		t.Errorf("coder reminder = %q, want X", got)
+	}
+	plain := profiledSettings(nil, nil)
+	c, _ := plain.AgentConfig("leader")
+	if got := turnReminderFor(plain, c); got != "LEADER-REMIND" {
+		t.Errorf("no profile reminder = %q", got)
+	}
+}
+
+func TestRouterGetsNoRemindersWhateverProfile(t *testing.T) {
+	rt := profiledSettings(nil, map[string]map[string]string{"light": {
+		"turn_reminder.omnis": "ROUTER-X", "memory.reminder": "MEM-X", "memory.rules": "RULES-X"}})
+	c, _ := rt.AgentConfig("omnis")
+	rules, mem, turn := rootReminders(rt, c, true)
+	if rules != "" || mem != nil || turn != "" {
+		t.Errorf("router got rules=%q mem=%v turn=%q", rules, mem, turn)
+	}
+	rules, mem, turn = rootReminders(rt, c, false)
+	if rules != "RULES-X" || mem == nil || *mem != "MEM-X" || turn != "ROUTER-X" {
+		t.Errorf("answering root got rules=%q mem=%v turn=%q", rules, mem, turn)
+	}
+}
+
+func TestProfileWarnings(t *testing.T) {
+	_, lo := promptLayers(t)
+	writeAgentDef(t, lo, "leader", `{"name": "leader", "enabled": true, "leader": true, "model_ref": "lite", "tools": []}`)
+	mustWrite(t, filepath.Join(lo, "agents.json"), []byte(`{"agents": ["leader"], "router_squad": "none"}`))
+	mustWrite(t, filepath.Join(lo, "models.json"), []byte(profileModels))
+	writePromptFile(t, lo, `{
+	  "prompts": {"turn_reminder.leader": "G"},
+	  "profiles": {
+	    "light": {"block.nope": "x", "turn_reminder.nobody": "y", "block.choice": "", "memory.reminder": "", "turn_reminder.leader": "Z"},
+	    "unused": {"block.choice": "u"}
+	  }
+	}`)
+	rt, err := ResolveRuntimeSettings(Options{})
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	joined := strings.Join(rt.ConfigWarnings, "\n")
+	for _, s := range []string{`"block.nope"`, `turn_reminder.nobody`, `"turn_reminder.leader": only valid inside a profile`, `"block.choice": empty text`, `"unused"`} {
+		if strings.Count(joined, s) != 1 {
+			t.Errorf("warnings lack exactly one %q:\n%s", s, joined)
+		}
+	}
+	light := rt.PromptProfiles["light"]
+	if light["turn_reminder.leader"] != "Z" {
+		t.Errorf("light = %v", light)
+	}
+	if v, ok := light["memory.reminder"]; !ok || v != "" {
+		t.Errorf("memory.reminder drop not kept: %v", light)
+	}
+	for _, id := range []string{"block.nope", "turn_reminder.nobody", "block.choice"} {
+		if _, ok := light[id]; ok {
+			t.Errorf("%s kept in profile", id)
+		}
+	}
+	if _, ok := rt.PromptOverrides["turn_reminder.leader"]; ok {
+		t.Errorf("global turn_reminder kept")
+	}
+}
