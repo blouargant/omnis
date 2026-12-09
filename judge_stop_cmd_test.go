@@ -73,3 +73,22 @@ func TestJudgeStopMissingFile(t *testing.T) {
 		t.Fatal("want error for missing --text")
 	}
 }
+
+func TestJudgeStopCarriesJudgeError(t *testing.T) {
+	task := writeTmp(t, "task", "t")
+	text := writeTmp(t, "text", "x")
+	fake := func(context.Context, string, string) (bool, string, bool, int64, int64) {
+		return false, "judge error: boom 503", false, 0, 0
+	}
+	var out bytes.Buffer
+	if err := judgeStop(context.Background(), []string{"--task", task, "--text", text}, fake, &out); err != nil {
+		t.Fatal(err)
+	}
+	var r map[string]any
+	if err := json.Unmarshal(out.Bytes(), &r); err != nil {
+		t.Fatal(err)
+	}
+	if r["ok"] != false || r["reason"] != "judge error: boom 503" {
+		t.Errorf("bad record: %v", r)
+	}
+}

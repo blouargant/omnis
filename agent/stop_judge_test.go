@@ -2,7 +2,9 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"iter"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -85,9 +87,9 @@ func stopTestManager(t *testing.T, mdl model.LLM) (*Manager, *[]map[string]any) 
 		mu.Unlock()
 	})
 	m := NewManager(&Infrastructure{Bus: bus}, newTestInstance(1))
-	old := stopJudgeModel
-	stopJudgeModel = func(context.Context, *Manager, *Instance) (model.LLM, error) { return mdl, nil }
-	t.Cleanup(func() { stopJudgeModel = old })
+	old := stopJudgeModelFn
+	stopJudgeModelFn = func(context.Context, *Manager, *Instance) (model.LLM, error) { return mdl, nil }
+	t.Cleanup(func() { stopJudgeModelFn = old })
 	return m, &got
 }
 
@@ -114,5 +116,81 @@ func TestJudgeStopDoesNotPin(t *testing.T) {
 	}
 	if after := m.Generations()[1]; after != before {
 		t.Fatalf("refcount changed %d -> %d", before, after)
+	}
+}
+
+type errStopLLM struct{}
+
+func (errStopLLM) Name() string { return "err-stop" }
+func (errStopLLM) GenerateContent(context.Context, *model.LLMRequest, bool) iter.Seq2[*model.LLMResponse, error] {
+	return func(yield func(*model.LLMResponse, error) bool) { yield(nil, errors.New("boom 503")) }
+}
+
+func TestJudgeStopSurfacesModelErrors(t *testing.T) {
+	m, _ := stopTestManager(t, errStopLLM{})
+	_, reason, ok := m.JudgeStop(context.Background(), "s1", "task", "text")
+	if ok || !strings.Contains(reason, "boom 503") {
+		t.Fatalf("want ok=false with the error, got ok=%v reason=%q", ok, reason)
+	}
+	old := stopJudgeModelFn
+	stopJudgeModelFn = func(context.Context, *Manager, *Instance) (model.LLM, error) { return nil, errors.New("no key") }
+	t.Cleanup(func() { stopJudgeModelFn = old })
+	_, reason, ok = m.JudgeStop(context.Background(), "s1", "task", "text")
+	if ok || !strings.Contains(reason, "no key") {
+		t.Fatalf("build error: ok=%v reason=%q", ok, reason)
+	}
+}
+
+func TestStopJudgeModelRefResolution(t *testing.T) {
+	dir := t.TempDir()
+	setupAgentsRegistry(t, dir, []AgentEntry{{Name: "leader", ModelRef: "default"}})
+	path := filepath.Join(dir, "agent.json")
+	write := func(agents string) { mustWrite(t, path, []byte(agents)) }
+	mustWrite(t, filepath.Join(dir, "models.json"), []byte(`{
+  "providers": {"compat": {"kind": "openai_compat", "base_url": "http://x/v1"}},
+  "models": {"default": {"provider_ref": "compat", "model": "m"}, "premium": {"provider_ref": "compat", "model": "p"}},
+  "stop_judge_model_ref": "Premium"
+}`))
+	resolve := func() RuntimeSettings {
+		s, err := ResolveRuntimeSettings(Options{ConfigPath: path, ConfigPathStrict: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	t.Setenv("OMNIS_STOP_JUDGE_MODEL_REF", "")
+	write(`{"agents": ["leader"]}`)
+	if got := resolve().StopJudgeModelRef; got != "premium" {
+		t.Fatalf("models.json: got %q", got)
+	}
+	write(`{"agents": ["leader"], "stop_judge_model_ref": "default"}`)
+	if got := resolve().StopJudgeModelRef; got != "default" {
+		t.Fatalf("agents.json: got %q", got)
+	}
+	t.Setenv("OMNIS_STOP_JUDGE_MODEL_REF", "premium")
+	if got := resolve().StopJudgeModelRef; got != "premium" {
+		t.Fatalf("env: got %q", got)
+	}
+	t.Setenv("OMNIS_STOP_JUDGE_MODEL_REF", "nope")
+	s := resolve()
+	warned := false
+	for _, w := range s.ConfigWarnings {
+		if strings.Contains(w, "stop_judge_model_ref") && strings.Contains(w, "nope") {
+			warned = true
+		}
+	}
+	if !warned {
+		t.Fatalf("unknown ref must warn, got %v", s.ConfigWarnings)
+	}
+}
+
+func TestManagerStopJudgeModelUsesNamedRef(t *testing.T) {
+	m := NewManager(&Infrastructure{}, newTestInstance(1))
+	inst := &Instance{Settings: RuntimeSettings{StopJudgeModelRef: "ghost"}}
+	// An unknown ref must not error out of the resolver itself: it falls back
+	// to evalModel (which here fails on the empty leader config, not on "ghost").
+	_, err := m.stopJudgeModel(context.Background(), inst)
+	if err != nil && strings.Contains(err.Error(), "ghost") {
+		t.Fatalf("unknown ref must fall back, got %v", err)
 	}
 }

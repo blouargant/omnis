@@ -225,6 +225,10 @@ type modelsConfigFile struct {
 	// works out-of-the-box. An agents.json `eval_model_ref` or the
 	// OMNIS_GOAL_MODEL_REF env override it. Mirrors EmbedModelRef precisely.
 	EvalModelRef string `json:"eval_model_ref,omitempty"`
+	// StopJudgeModelRef names the model of the unattended stop judge; unset or
+	// unresolvable falls back to EvalModelRef. agents.json `stop_judge_model_ref`
+	// and OMNIS_STOP_JUDGE_MODEL_REF override it.
+	StopJudgeModelRef string `json:"stop_judge_model_ref,omitempty"`
 	// OverrideModelRef names a single model that, when OverrideModelEnabled is
 	// true, is forced onto EVERY agent — a temporary "run the whole fleet on one
 	// model" switch (see applyModelOverride). The chosen ref is kept even while
@@ -258,9 +262,11 @@ type runtimeConfigFile struct {
 	EmbedModelRef string `json:"embed_model_ref,omitempty"`
 	// EvalModelRef overrides models.json `eval_model_ref` (the /goal evaluator
 	// model). OMNIS_GOAL_MODEL_REF overrides this in turn.
-	EvalModelRef string       `json:"eval_model_ref,omitempty"`
-	Agents       []string     `json:"agents"`
-	Squads       []SquadEntry `json:"squads"`
+	EvalModelRef string `json:"eval_model_ref,omitempty"`
+	// StopJudgeModelRef overrides models.json `stop_judge_model_ref`.
+	StopJudgeModelRef string       `json:"stop_judge_model_ref,omitempty"`
+	Agents            []string     `json:"agents"`
+	Squads            []SquadEntry `json:"squads"`
 	// RouterSquad names the squad that acts as the Omnis router — the default
 	// agent for new chats, which routes each request to the best-suited squad.
 	// A pointer so we can distinguish absent (nil → default to "omnis") from an
@@ -479,6 +485,9 @@ type RuntimeSettings struct {
 	// calls (the /goal completion judge). Empty means the evaluator falls back to
 	// the session's leader model. See modelsConfigFile.EvalModelRef.
 	EvalModelRef string
+	// StopJudgeModelRef names the model in Models used by the unattended stop
+	// judge; empty or unresolvable falls back to the evaluator model.
+	StopJudgeModelRef string
 	// OverrideModelRef / OverrideModelEnabled implement the "single model for all
 	// agents" switch: when enabled and the ref resolves in Models, every agent's
 	// model connection + pricing fields are overwritten with that model
@@ -1589,6 +1598,9 @@ func ResolveRuntimeSettings(opts Options) (RuntimeSettings, error) {
 	if strings.TrimSpace(modelsCfg.EvalModelRef) != "" {
 		out.EvalModelRef = strings.ToLower(strings.TrimSpace(modelsCfg.EvalModelRef))
 	}
+	if strings.TrimSpace(modelsCfg.StopJudgeModelRef) != "" {
+		out.StopJudgeModelRef = strings.ToLower(strings.TrimSpace(modelsCfg.StopJudgeModelRef))
+	}
 	// Single-model override ("run the whole fleet on one model"). The ref is kept
 	// even while disabled, so the toggle flips cleanly between the single model
 	// and the per-agent config; applyModelOverride (below) is what enforces it.
@@ -1641,6 +1653,9 @@ func ResolveRuntimeSettings(opts Options) (RuntimeSettings, error) {
 	}
 	if strings.TrimSpace(cfg.EvalModelRef) != "" {
 		out.EvalModelRef = strings.ToLower(strings.TrimSpace(cfg.EvalModelRef))
+	}
+	if strings.TrimSpace(cfg.StopJudgeModelRef) != "" {
+		out.StopJudgeModelRef = strings.ToLower(strings.TrimSpace(cfg.StopJudgeModelRef))
 	}
 	logRemovedAgents(dropRemovedAgents(&cfg))
 	if len(cfg.Agents) > 0 {
@@ -1703,6 +1718,9 @@ func ResolveRuntimeSettings(opts Options) (RuntimeSettings, error) {
 	if raw := strings.TrimSpace(os.Getenv("OMNIS_GOAL_MODEL_REF")); raw != "" {
 		out.EvalModelRef = strings.ToLower(raw)
 	}
+	if raw := strings.TrimSpace(os.Getenv("OMNIS_STOP_JUDGE_MODEL_REF")); raw != "" {
+		out.StopJudgeModelRef = strings.ToLower(raw)
+	}
 	// OMNIS_OVERRIDE_MODEL_REF sets the single-model-override ref and, when
 	// non-empty, enables the override; OMNIS_OVERRIDE_MODEL_ENABLED then has the
 	// final say on the flag (so the env can force it on/off independently).
@@ -1739,6 +1757,11 @@ func ResolveRuntimeSettings(opts Options) (RuntimeSettings, error) {
 		out.Agents[i].PromptProfile = resolvedProfile(out.Agents[i].PromptProfile)
 	}
 	out.ConfigWarnings = append(out.ConfigWarnings, profileWarnings(modelsCfg.Models)...)
+	if ref := out.StopJudgeModelRef; ref != "" {
+		if _, ok := out.Models[ref]; !ok {
+			out.ConfigWarnings = append(out.ConfigWarnings, fmt.Sprintf("stop_judge_model_ref %q is not in the model catalogue; the stop judge uses the evaluator model", ref))
+		}
+	}
 
 	// Nested delegation (`subagents`) is validated against the final agent
 	// catalogue: an unknown/disabled target or a cycle can never be built, so it

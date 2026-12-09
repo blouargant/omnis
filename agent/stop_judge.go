@@ -15,6 +15,7 @@ import (
 	"google.golang.org/genai"
 
 	"github.com/blouargant/omnis/core/events"
+	"github.com/blouargant/omnis/core/llm"
 )
 
 // StopJudgeAgent is the agent name the judge's model calls are reported under
@@ -35,9 +36,32 @@ const stopJudgeSystemPrompt = "You judge whether an autonomous agent running UNA
 	"a file marked not to touch, access withheld) is FINISHED too.\n" +
 	"Reply with exactly one line: STOPPED: <short reason> or FINISHED: <short reason>. No other text."
 
-// stopJudgeModel resolves the judge's LLM; a variable so tests can fake it.
-var stopJudgeModel = func(ctx context.Context, m *Manager, inst *Instance) (model.LLM, error) {
+// stopJudgeModelFn resolves the judge's LLM; a variable so tests can fake it.
+var stopJudgeModelFn = func(ctx context.Context, m *Manager, inst *Instance) (model.LLM, error) {
+	return m.stopJudgeModel(ctx, inst)
+}
+
+// stopJudgeModel resolves the judge's LLM: the catalogue model named by
+// stop_judge_model_ref when set and buildable, else evalModel (eval_model_ref,
+// then the leader). Like evalModel it ignores the single-model override.
+func (m *Manager) stopJudgeModel(ctx context.Context, inst *Instance) (model.LLM, error) {
+	if ref := strings.ToLower(strings.TrimSpace(inst.Settings.StopJudgeModelRef)); ref != "" {
+		if mc, ok := inst.Settings.Models[ref]; ok {
+			if mdl, err := llm.NewWithSelection(ctx, selectionFromModelConfig(mc)); err == nil {
+				return mdl, nil
+			}
+		}
+	}
 	return m.evalModel(ctx, inst)
+}
+
+// judgeErrReason shortens an error to one line for the verdict's reason.
+func judgeErrReason(err error) string {
+	s := strings.Join(strings.Fields(err.Error()), " ")
+	if r := []rune(s); len(r) > 200 {
+		s = string(r[:200]) + "…"
+	}
+	return "judge error: " + s
 }
 
 // JudgeStop returns (stopped, reason, ok); ok is false when the judgement could
@@ -54,9 +78,12 @@ func (m *Manager) JudgeStop(ctx context.Context, sessionID, task, text string) (
 	if inst == nil {
 		return false, "", false
 	}
-	mdl, err := stopJudgeModel(ctx, m, inst)
-	if err != nil || mdl == nil {
-		return false, "", false
+	mdl, err := stopJudgeModelFn(ctx, m, inst)
+	if err != nil {
+		return false, judgeErrReason(err), false
+	}
+	if mdl == nil {
+		return false, "judge error: no model", false
 	}
 	req := buildStopJudgeRequest(task, text)
 	start := time.Now()
@@ -64,7 +91,7 @@ func (m *Manager) JudgeStop(ctx context.Context, sessionID, task, text string) (
 	var last *model.LLMResponse
 	for resp, gerr := range mdl.GenerateContent(ctx, req, false) {
 		if gerr != nil {
-			return false, "", false
+			return false, judgeErrReason(gerr), false
 		}
 		if resp == nil {
 			continue
