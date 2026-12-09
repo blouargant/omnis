@@ -96,6 +96,21 @@ runs them all and prints a compact summary table, instead of one call per
 variant. Keep printed output short: print what you need to decide, not raw
 dumps.`
 
+// UnattendedStopsRule names the four ways an unattended run ends its turn
+// before the work is done. Appended to the root contract only when nobody can
+// answer (OMNIS_NON_INTERACTIVE): an interactive user may well be asked.
+// Verda TB4 (4 tasks, k=3, 2026-12-09), measured twice: turns ended unfinished
+// 0/12 with it against 2/12 without, checks not worse, cost unchanged
+// (omnis-benches reports/stop-judge-step0-2026-12.md, steps 1-2).
+const UnattendedStopsRule = `
+
+Nobody will answer during this run. Do not end your turn in any of these four
+ways: asking permission to continue; stopping at a milestone or summarising
+instead of doing the next step; waiting on a decision that does not block the
+work (pick the most reasonable option, state it, and go on); announcing an
+action without taking it. End only when the task is done or a real blocker
+(access or data you cannot obtain) stops you.`
+
 // SystemPrompt is the operating contract of a user-facing (root) agent.
 var SystemPrompt = strings.Replace(systemPromptTemplate, "%STEP1%", rootStep1, 1) + batchCallsRule
 

@@ -28,6 +28,7 @@ import (
 	"github.com/blouargant/omnis/core/events"
 	"github.com/blouargant/omnis/core/llm"
 	fstools "github.com/blouargant/omnis/core/tools"
+	"github.com/blouargant/omnis/internal/askuser"
 	"github.com/blouargant/omnis/internal/lsp"
 	mcpcfg "github.com/blouargant/omnis/internal/mcp"
 	"github.com/blouargant/omnis/internal/sessindex"
@@ -426,10 +427,7 @@ func buildSquadInstance(
 
 	// The operating contract (prompt_overrides.json contract.root). The router
 	// gets none (NoContract), so it is neither overridden nor recorded there.
-	var rootContract string
-	if !isRouter {
-		rootContract = usePrompt(runtime, "contract.root", rootCfg.Name, agentkit.SystemPrompt)
-	}
+	rootContract := rootContractFor(runtime, rootCfg.Name, isRouter, askuser.NonInteractive())
 
 	lead, err := agentkit.New(agentkit.AgentConfig{
 		Name:        rootCfg.Name,
@@ -542,4 +540,18 @@ func buildSquadInstance(
 		MCPHandles:    allMCPHandles,
 		SubAgentNames: subAgentNames,
 	}, nil
+}
+
+// rootContractFor is the operating contract of a squad root: the
+// contract.root text (default or override), plus UnattendedStopsRule when
+// nobody can answer. The router gets none.
+func rootContractFor(runtime RuntimeSettings, name string, isRouter, unattended bool) string {
+	if isRouter {
+		return ""
+	}
+	c := usePrompt(runtime, "contract.root", name, agentkit.SystemPrompt)
+	if unattended {
+		c += agentkit.UnattendedStopsRule
+	}
+	return c
 }
