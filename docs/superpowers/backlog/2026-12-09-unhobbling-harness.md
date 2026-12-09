@@ -36,7 +36,7 @@ attempts, empty replies never accepted as done, stable compaction prefix.
 
 | # | Idea | Status | Notes / result |
 |---|---|---|---|
-| 1 | Structure per model tier | benched | Step 0 (2026-12-09, omnis-benches `reports/prompt-profiles-step0-2026-12.md`): light texts on premium = same quality, −54 % cost on leader turns, −3 % pooled (memory benches unchanged), no more unprompted delegation on a small task; on balanced clearly worse (leader-real 12→9, memory 15→13, fake gate 28→21) ⇒ profiles needed. Rule says go (narrowly). Spec: `docs/superpowers/specs/2026-12-09-prompt-profiles-design.md` |
+| 1 | Structure per model tier | shipped (branch `feat/prompt-profiles`) | `prompt_profile` on models + `profiles` in `prompt_overrides.json`; premium = `light`. Step 0: premium light same quality, leader turns −54 %; balanced light clearly worse ⇒ profiles. After build (tiered fleet): same quality, real benches −12.7 % (leader turns −46 %, memory −27 %); premium no longer delegates a small read-only task unprompted. Report: omnis-benches `reports/prompt-profiles-step0-2026-12.md`. Spec: `docs/superpowers/specs/2026-12-09-prompt-profiles-design.md` |
 | 2 | `/goal` evaluator for unattended early stops | open | |
 | 3 | `report_problem` tool for unattended runs | open | |
 | 4 | Continuous elapsed-time signal | open | |
