@@ -282,6 +282,9 @@ func TestGlobalOverrideShadowedByProfileWarns(t *testing.T) {
 // only config layer: the shipped light profile must resolve with no warning,
 // hold exactly the ids it was benched with, and premium must use it.
 func TestShippedPromptProfiles(t *testing.T) {
+	// The developer profile exports OMNIS_CONFIG_PATH, which bypasses the merge.
+	t.Setenv("OMNIS_CONFIG_PATH", "")
+	os.Unsetenv("OMNIS_CONFIG_PATH")
 	_, lo := promptLayers(t)
 	entries, err := os.ReadDir("../config")
 	if err != nil {
