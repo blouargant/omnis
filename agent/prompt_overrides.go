@@ -165,6 +165,10 @@ func resolvePromptProfiles(raw map[string]any, agents []RuntimeAgentConfig, mode
 			warns = append(warns, fmt.Sprintf("prompt profile %q: not a valid name", name))
 			continue
 		}
+		if name == defaultPromptProfile {
+			warns = append(warns, fmt.Sprintf("prompt profile %q: not applied; use prompts for guided agents", name))
+			continue
+		}
 		if !used[name] {
 			warns = append(warns, fmt.Sprintf("prompt profile %q: no model uses it", name))
 		}
@@ -173,10 +177,15 @@ func resolvePromptProfiles(raw map[string]any, agents []RuntimeAgentConfig, mode
 			text, _ := texts[id].(string)
 			empty := strings.TrimSpace(text) == ""
 			if agent, ok := strings.CutPrefix(id, turnReminderPrefix); ok {
-				if !known[strings.ToLower(agent)] {
+				agent = strings.ToLower(strings.TrimSpace(agent))
+				if !known[agent] {
 					warns = append(warns, fmt.Sprintf("prompt profile %q, %q: unknown agent", name, id))
 					continue
 				}
+				id = turnReminderPrefix + agent
+			} else if strings.HasPrefix(id, "tool.") {
+				warns = append(warns, fmt.Sprintf("prompt profile %q, %q: tool descriptions are global; use prompts", name, id))
+				continue
 			} else if !knownPromptID(id) {
 				warns = append(warns, fmt.Sprintf("prompt profile %q, %q: unknown id", name, id))
 				continue
@@ -210,6 +219,13 @@ func promptOverride(runtime RuntimeSettings, id, agent string) (string, bool) {
 		}
 	}
 	t, ok := runtime.PromptOverrides[id]
+	return t, ok
+}
+
+// toolOverride returns the global tool.<name> description override. Tool
+// descriptions are not per profile (v1).
+func toolOverride(runtime RuntimeSettings, name string) (string, bool) {
+	t, ok := runtime.PromptOverrides["tool."+name]
 	return t, ok
 }
 

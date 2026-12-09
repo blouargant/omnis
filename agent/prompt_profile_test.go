@@ -211,3 +211,39 @@ func TestProfileWarnings(t *testing.T) {
 		t.Errorf("global turn_reminder kept")
 	}
 }
+
+func TestProfileReviewRules(t *testing.T) {
+	_, lo := promptLayers(t)
+	writeAgentDef(t, lo, "leader", `{"name": "leader", "enabled": true, "leader": true, "model_ref": "lite", "tools": []}`)
+	mustWrite(t, filepath.Join(lo, "agents.json"), []byte(`{"agents": ["leader"], "router_squad": "none"}`))
+	mustWrite(t, filepath.Join(lo, "models.json"), []byte(profileModels))
+	writePromptFile(t, lo, `{"profiles": {
+	  "light": {"tool.Read": "R", "turn_reminder.Leader": "MIXED"},
+	  "guided": {"block.choice": "G"}
+	}}`)
+	rt, err := ResolveRuntimeSettings(Options{})
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	joined := strings.Join(rt.ConfigWarnings, "\n")
+	for _, s := range []string{"tool descriptions are global", "use prompts for guided agents"} {
+		if strings.Count(joined, s) != 1 {
+			t.Errorf("warnings lack exactly one %q:\n%s", s, joined)
+		}
+	}
+	if _, ok := rt.PromptProfiles["guided"]; ok {
+		t.Errorf("guided profile kept: %v", rt.PromptProfiles)
+	}
+	if _, ok := rt.PromptProfiles["light"]["tool.Read"]; ok {
+		t.Errorf("tool.Read kept in profile")
+	}
+	cfg, _ := rt.AgentConfig("leader")
+	if got := turnReminderFor(rt, cfg); got != "MIXED" {
+		t.Errorf("turn_reminder.Leader not applied: %q", got)
+	}
+	// A profile tool text never reaches the tool description.
+	rt.PromptProfiles["light"]["tool.Read"] = "PROFILE"
+	if _, ok := toolOverride(rt, "Read"); ok {
+		t.Errorf("profile tool text used")
+	}
+}

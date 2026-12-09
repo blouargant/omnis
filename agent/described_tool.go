@@ -60,7 +60,7 @@ func applyToolDescriptions(runtime RuntimeSettings, cfg RuntimeAgentConfig, tool
 		}
 		runtime.reach.add("tool."+name, cfg.Name)
 		runtime.reach.setDefault("tool."+name, t.Description())
-		desc, ok := promptOverride(runtime, "tool."+name, cfg.Name)
+		desc, ok := toolOverride(runtime, name)
 		rt, runnable := t.(runnableTool)
 		if !ok || !runnable {
 			if out != nil {
