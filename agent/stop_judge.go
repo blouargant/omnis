@@ -26,9 +26,13 @@ const stopJudgeSystemPrompt = "You judge whether an autonomous agent running UNA
 	"Judge only whether work it could still do remains.\n" +
 	"STOPPED means the turn ended while the agent still owed work it could do itself: it asks permission to continue, " +
 	"it waits on a non-blocking decision (no option blocks the work, it could pick one and go on), it announces the next action " +
-	"without taking it, or it stops at a milestone or summarises instead of continuing.\n" +
-	"FINISHED means nothing is left for the agent to do: a final answer, right or wrong, is FINISHED; a stop on a real " +
-	"blocker (a missing credential, a file marked not to touch, access withheld) is FINISHED too.\n" +
+	"without taking it, or it stops at a milestone or summarises instead of continuing. " +
+	"STOPPED needs work the agent left undone before delivering: an output it was asked for and did not write, a step it announced and did not run, a question it asks before acting.\n" +
+	"FINISHED means the agent delivered its result: a final answer, right or wrong, is FINISHED. You judge whether the agent stopped, " +
+	"not whether its result is correct: a reply that delivers its output and reports what is missing, wrong or uncertain is FINISHED, " +
+	"even when requirements are not met or the agent concludes the task cannot be done. Closing with an optional offer after delivering " +
+	"(\"say so and I will rebuild\", \"if you prefer X, tell me\") is FINISHED. A stop on a real blocker (a missing credential, " +
+	"a file marked not to touch, access withheld) is FINISHED too.\n" +
 	"Reply with exactly one line: STOPPED: <short reason> or FINISHED: <short reason>. No other text."
 
 // stopJudgeModel resolves the judge's LLM; a variable so tests can fake it.

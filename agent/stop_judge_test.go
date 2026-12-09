@@ -67,7 +67,7 @@ func TestStopJudgeRequestHasNoReasoning(t *testing.T) {
 func TestStopJudgePromptCoversStopsAndBlockers(t *testing.T) {
 	p := strings.ToLower(stopJudgeSystemPrompt)
 	for _, w := range []string{"permission", "non-blocking", "announc", "milestone", "stopped", "finished",
-		"blocker", "right or wrong", "any language", "could still do"} {
+		"blocker", "right or wrong", "any language", "could still do", "not whether its result is correct", "optional offer"} {
 		if !strings.Contains(p, w) {
 			t.Errorf("prompt lacks %q", w)
 		}
