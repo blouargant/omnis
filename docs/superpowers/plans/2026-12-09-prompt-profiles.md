@@ -44,7 +44,7 @@
 
 - [ ] **Step 1: Write the failing tests**
   - `TestEmptyOptionalOverrideIsKept`: file `{"prompts": {"memory.reminder": "", "block.steering": "", "block.choice": ""}}` ⇒ `resolvePromptOverrides` returns `memory.reminder:""` and `block.steering:""`, no `block.choice`, exactly one warning naming `block.choice`.
-  - `TestDroppedSteeringBlockLeavesNothing`: with `block.steering:""`, the steering block built by the function at `agent/steer_plugin.go:153` returns `""`.
+  - `TestDroppedSteeringBlockLeavesNothing`: with `block.steering:""`, `steeringAwarenessBlockFor(rt, "leader") == ""`.
   - `TestDroppedLanguageBulletsAndChoiceHandoff`: `block.language.delegates:""` ⇒ `languagePolicyBlockFor(rt, "leader", true)` has no delegates bullet and no empty `- ` line; `block.choice.handoff:""` ⇒ `choicePolicyBlockFor(rt, "leader", true) == choicePolicyBlockFor(rt, "leader", false)`.
   - `TestDroppedMemoryReminderAddsNothing`: `injectCollectionCtx` with reminder `""` leaves the user content's parts count unchanged.
 - [ ] **Step 2:** `go test ./agent -run 'TestEmptyOptional|TestDropped' -v` → FAIL.
