@@ -3,12 +3,12 @@ package cli
 import (
 	"bytes"
 	"context"
-	"github.com/blouargant/omnis/internal/budget"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/blouargant/omnis/core/llm"
+	"github.com/blouargant/omnis/internal/budget"
 )
 
 func TestPrematureStop(t *testing.T) {
@@ -150,5 +150,24 @@ func TestContinuationForOffOrNoManager(t *testing.T) {
 	cfg, _ = judgeCfg(nil)
 	if _, ok := continuationFor(context.Background(), cfg, "t", "Tell me to continue and I'll run it."); !ok {
 		t.Error("no manager: regex path expected")
+	}
+}
+
+func TestContinuationForBoundsTheJudgeCall(t *testing.T) {
+	t.Setenv("OMNIS_STOP_JUDGE", "1")
+	old := stopJudgeTimeout
+	stopJudgeTimeout = 50 * time.Millisecond
+	defer func() { stopJudgeTimeout = old }()
+	cfg, errb := judgeCfg(func(ctx context.Context, _, _, _ string) (bool, string, bool) {
+		<-ctx.Done()
+		return false, "judge error: " + ctx.Err().Error(), false
+	})
+	start := time.Now()
+	p, ok := continuationFor(context.Background(), cfg, "t", "x")
+	if time.Since(start) > 2*time.Second {
+		t.Fatal("judge call was not bounded")
+	}
+	if ok || p != "" || !strings.Contains(errb.String(), "stop judge unavailable") {
+		t.Errorf("ok=%v p=%q err=%q", ok, p, errb.String())
 	}
 }

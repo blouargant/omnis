@@ -240,7 +240,15 @@ func continuationFor(ctx context.Context, cfg Config, task, text string) (string
 		fmt.Fprintf(cfg.Stderr, "omnis: the turn stopped before finishing (%s); continuing\n", why)
 		return continuationPrompt(why), true
 	}
-	stopped, reason, ok := judge(ctx, cfg.SessionID, task, text)
+	bound := stopJudgeTimeout
+	if cfg.Budget != nil {
+		if left, _, ok := cfg.Budget.TimeLeft(cfg.SessionID); ok && left < bound {
+			bound = left
+		}
+	}
+	jctx, cancel := context.WithTimeout(ctx, bound)
+	defer cancel()
+	stopped, reason, ok := judge(jctx, cfg.SessionID, task, text)
 	if !ok {
 		fmt.Fprintf(cfg.Stderr, "omnis: stop judge unavailable (%s); not continuing\n", reason)
 		return "", false
@@ -251,6 +259,10 @@ func continuationFor(ctx context.Context, cfg Config, task, text string) (string
 	fmt.Fprintf(cfg.Stderr, "omnis: the turn stopped before finishing (%s); continuing\n", reason)
 	return judgedContinuationPrompt(reason), true
 }
+
+// stopJudgeTimeout bounds one judge call (shortened further to the time left
+// in the turn); a var so tests need not wait.
+var stopJudgeTimeout = 60 * time.Second
 
 // judgedContinuationPrompt is the continuation prompt for a stop the judge
 // found; its reason is model output, so it is fenced as data.
