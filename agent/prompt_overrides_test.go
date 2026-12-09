@@ -341,20 +341,13 @@ func TestDroppedSteeringBlockLeavesNothing(t *testing.T) {
 
 func TestDroppedLanguageBulletsAndChoiceHandoff(t *testing.T) {
 	rt := overrides("block.language.delegates", "", "block.choice.handoff", "")
-	got := languagePolicyBlockFor(rt, "leader", true)
-	if strings.Contains(got, "sub-agents") {
-		t.Errorf("delegates bullet remains:\n%s", got)
+	// Dropping the delegates bullet must leave exactly the block a
+	// non-delegating root gets: no empty bullet, no stray blank line.
+	if got, want := languagePolicyBlockFor(rt, "leader", true), languagePolicyBlockFor(rt, "leader", false); got != want {
+		t.Errorf("dropped delegates bullet:\n%q\nwant\n%q", got, want)
 	}
-	for _, l := range strings.Split(got, "\n") {
-		if strings.TrimSpace(l) == "-" {
-			t.Errorf("empty bullet in:\n%s", got)
-		}
-	}
-	if strings.Contains(got, "\n\n\n") && !strings.HasPrefix(got, "\n\n") {
-		t.Errorf("extra blank lines:\n%q", got)
-	}
-	if choicePolicyBlockFor(rt, "leader", true) != choicePolicyBlockFor(rt, "leader", false) {
-		t.Errorf("choice handoff not dropped")
+	if got, want := choicePolicyBlockFor(rt, "leader", true), choicePolicyBlockFor(rt, "leader", false); got != want {
+		t.Errorf("dropped choice handoff:\n%q\nwant\n%q", got, want)
 	}
 }
 

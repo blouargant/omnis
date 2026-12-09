@@ -1,7 +1,10 @@
 package agent
 
 import (
+	"os"
 	"path/filepath"
+	"reflect"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -245,5 +248,74 @@ func TestProfileReviewRules(t *testing.T) {
 	rt.PromptProfiles["light"]["tool.Read"] = "PROFILE"
 	if _, ok := toolOverride(rt, "Read"); ok {
 		t.Errorf("profile tool text used")
+	}
+}
+
+func TestGlobalOverrideShadowedByProfileWarns(t *testing.T) {
+	_, lo := promptLayers(t)
+	writeAgentDef(t, lo, "leader", `{"name": "leader", "enabled": true, "leader": true, "model_ref": "lite", "tools": []}`)
+	mustWrite(t, filepath.Join(lo, "agents.json"), []byte(`{"agents": ["leader"], "router_squad": "none"}`))
+	mustWrite(t, filepath.Join(lo, "models.json"), []byte(profileModels))
+	writePromptFile(t, lo, `{
+	  "prompts": {"memory.rules": "MINE", "block.choice": "MY-CHOICE"},
+	  "profiles": {
+	    "light": {"memory.rules": "LIGHT"},
+	    "unused": {"block.choice": "U"}
+	  }
+	}`)
+	rt, err := ResolveRuntimeSettings(Options{})
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	joined := strings.Join(rt.ConfigWarnings, "\n")
+	want := `prompt override "memory.rules": replaced by profile "light" for agents on that profile`
+	if strings.Count(joined, want) != 1 {
+		t.Errorf("warnings lack exactly one %q:\n%s", want, joined)
+	}
+	// A profile no model or agent uses shadows nothing.
+	if strings.Contains(joined, `"block.choice": replaced`) {
+		t.Errorf("unused profile reported as shadowing:\n%s", joined)
+	}
+}
+
+// TestShippedPromptProfiles loads the repo's config/ (and registry/) as the
+// only config layer: the shipped light profile must resolve with no warning,
+// hold exactly the ids it was benched with, and premium must use it.
+func TestShippedPromptProfiles(t *testing.T) {
+	_, lo := promptLayers(t)
+	entries, err := os.ReadDir("../config")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		abs, _ := filepath.Abs(filepath.Join("../config", e.Name()))
+		if err := os.Symlink(abs, filepath.Join(lo, e.Name())); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reg, _ := filepath.Abs("../registry")
+	if err := os.Symlink(reg, filepath.Join(lo, "registry")); err != nil {
+		t.Fatal(err)
+	}
+	rt, err := ResolveRuntimeSettings(Options{})
+	if err != nil {
+		t.Fatalf("resolve shipped config: %v", err)
+	}
+	for _, w := range rt.ConfigWarnings {
+		if strings.Contains(w, "prompt profile") || strings.Contains(w, "prompt override") || strings.Contains(w, "prompt_profile") {
+			t.Errorf("shipped config warning: %s", w)
+		}
+	}
+	var got []string
+	for id := range rt.PromptProfiles["light"] {
+		got = append(got, id)
+	}
+	sort.Strings(got)
+	want := []string{"block.choice", "block.subagents", "memory.reminder", "memory.rules", "turn_reminder.leader"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("light profile ids = %v, want %v", got, want)
+	}
+	if p := rt.Models["premium"].PromptProfile; p != "light" {
+		t.Errorf("premium profile = %q, want light", p)
 	}
 }

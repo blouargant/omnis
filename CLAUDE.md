@@ -891,7 +891,9 @@ resolve a **routing** decision the Helper's own instruction tells it to hand bac
 so rendering it as tidy buttons would have institutionalised the bug. When routing
 is enabled the block therefore ends by pointing an out-of-scope request at
 `handoff_to_router`; with routing off that sentence is omitted, since naming a
-tool the root does not have is how hallucinated calls start.
+tool the root does not have is how hallucinated calls start. (Editing
+`defaultChoiceRule` also means updating its reworded copy in `profiles.light` of
+`config/prompt_overrides.json` — see "Prompt overrides".)
 
 Sub-agents are wrapped via `agenttool.New()` and exposed as **tools** on
 the leader (not via `transfer_to_agent`), so control always returns to
@@ -950,7 +952,9 @@ never "lets it finish", that an identical re-call reproduces an unhelpful result
 and that **after two unhelpful attempts the leader must stop** — do the work itself
 or answer with what it has, flagging what is unverified. (The underlying cause there
 was the sub-agent's model not emitting its tool call at all; this rule bounds the
-*leader's* reaction to it, which is the half that is instructable.)
+*leader's* reaction to it, which is the half that is instructable.) Editing
+`defaultSubAgentRules` also means updating its reworded copy in `profiles.light`
+of `config/prompt_overrides.json` (what `premium` leaders get).
 
 **A sub-agent gets its own operating contract** (`agentkit.SubAgentSystemPrompt`,
 selected by `AgentConfig.SubAgent`, set in [agent/build_subagents.go](agent/build_subagents.go)).
@@ -2095,17 +2099,23 @@ evidence. Re-run `tasks-leader-fake.json`, `tasks-leader-fake-direct.json` and
 omnis's **shared** prompt texts can be replaced by stable id, without a rebuild,
 so the GEPA tool in `omnis-benches/gepa` can evolve them (spec
 [docs/superpowers/specs/2026-11-23-gepa-prompt-evolution-design.md](docs/superpowers/specs/2026-11-23-gepa-prompt-evolution-design.md)).
-An agent's own `instruction.md`, `turn_reminder` and skills are already files
-and are not covered here.
+An agent's own `instruction.md` and skills are already files and are not
+covered here; its `turn_reminder` is covered only inside a profile
+(`turn_reminder.<agent>`, see Profiles below).
 
 - **File** `{"prompts": {"<id>": "<text>"}}`, merged across config layers by key
   (`configedit` `mapColl` on `prompts`, tombstone `prompts_removed`). Resolved
   in `ResolveRuntimeSettings` into `RuntimeSettings.PromptOverrides`
   ([agent/prompt_overrides.go](agent/prompt_overrides.go)), so
   `POST /api/config/reload` applies it; a draining generation keeps its texts.
-  An unknown id, a `tool.<Name>` outside the list or an empty text is left out
-  and reported in `ConfigWarnings` (shown in Settings), never a failed config;
-  an unparseable file fails open the same way (warning, no overrides).
+  An unknown id, a `tool.<Name>` outside the list, a `turn_reminder.<agent>`
+  (valid only inside a profile) or an empty text is left out and reported in
+  `ConfigWarnings` (shown in Settings), never a failed config; an unparseable
+  file fails open the same way (warning, no overrides). **Exception: an empty
+  text is kept as a drop** for the optional ids (`memory.reminder`,
+  `block.steering`, `block.choice.handoff`, `block.language.delegates`,
+  `block.language.evidence`, `optionalPromptIDs`): the whole scaffold (header,
+  bullet or line) is left out, in global `prompts` as in a profile.
 - **Ids (v1)**: `contract.root` / `contract.subagent` (agentkit's operating
   contracts, via `AgentConfig.Contract`; the router keeps none), `block.subagents`
   (the three fixed paragraphs of the sub-agent block — the header and the
@@ -2135,7 +2145,10 @@ and are not covered here.
   several agents must be tested on all of them, and the GEPA tool reads the
   list from **`GET /api/prompts`** ([server/prompts.go](server/prompts.go),
   token-gated, `{"prompts": [{id, default, override?, agents}]}` sorted by id,
-  texts only; not shown in Settings).
+  texts only; not shown in Settings). The route splits **every** id's reach by
+  profile, `tool.*` included, but for tools that split is **display only**: tool
+  descriptions are global, so every agent holding the tool gets a global
+  `tool.<Name>` override whatever its profile.
 - **Profiles** (`profiles` key of the file). A model may carry a
   **`prompt_profile`** category in `models.json` (absent ⇒ `guided`, the
   default; `RuntimeModelConfig.PromptProfile` → `RuntimeAgentConfig.PromptProfile`,
@@ -2146,8 +2159,8 @@ and are not covered here.
   (`promptOverride`/`promptTextFor`, [agent/prompt_overrides.go](agent/prompt_overrides.go)).
   Merged across layers by key (`mapColl` on `profiles`, nested by profile, tombstone
   `profiles_removed`). Rules: `profiles.guided` is rejected (guided = the
-  defaults); an **empty text drops an optional scaffold** (`memory.reminder`,
-  `turn_reminder.<agent>`; `<agent>` is lower-cased); a profile may carry
+  defaults); an **empty text drops an optional scaffold** (the optional ids
+  above, plus `turn_reminder.<agent>`; `<agent>` is lower-cased); a profile may carry
   `turn_reminder.<agent>` replacing that agent's `turn_reminder`; **tool
   descriptions stay global** (`tool.<Name>` in `prompts` only). Shipped:
   `config/prompt_overrides.json` holds the **`light`** set (`memory.reminder`,
@@ -2155,7 +2168,24 @@ and are not covered here.
   last emptied) and `config/models.json` puts only **`premium`** on it. Step-0
   result (omnis-benches `reports/prompt-profiles-step0-2026-12.md`): premium +
   light = same quality, leader turns −54 % cost; balanced + light clearly worse,
-  so never put a weaker model on it without re-benching. **`GET /api/prompts`**
+  so never put a weaker model on it without re-benching. **The profile follows
+  the model**, so under the single-model override on a light model (`premium`)
+  the whole fleet becomes light, sub-agents included.
+  **A profile shadows global `prompts`**: for an agent on a profile, a profile
+  text beats the global override of the same id, so an operator's global
+  `memory.rules` (or `block.choice`, `block.subagents`, `memory.reminder`)
+  silently never reaches the agents on `light` — every leader, since they run
+  `premium`. Resolution therefore warns (`shadowedOverrideWarnings`):
+  `prompt override "memory.rules": replaced by profile "light" for agents on
+  that profile`. To opt out: set `"prompt_profile": "guided"` on the model in the
+  user `models.json`, or `"profiles_removed": ["light"]` in the user
+  `prompt_overrides.json`, or put the text inside `profiles.light` instead.
+  **GOTCHA — `profiles.light` holds reworded COPIES of code defaults**
+  (`collmem.Rules`, `defaultChoiceRule`, `defaultSubAgentRules`): editing one of
+  those must also update its copy in `config/prompt_overrides.json`, or `premium`
+  keeps the old rule. `TestShippedPromptProfiles` loads the repo's `config/` +
+  `registry/` and pins the shipped set (no warning, exactly those five ids,
+  `premium` → `light`). **`GET /api/prompts`**
   entries carry `override` (a pointer, so a dropped `""` override is visible) and
   `profiles: {<name>: {text, agents}}` — `agents` at the top level are the agents
   on guided, each profile lists its own; a profile's `text` is `""` when it drops
@@ -3986,7 +4016,7 @@ per-user `agents.json` no longer freezes the whole config. The engine lives in
 | File | Purpose |
 |---|---|
 | `agents.json` | List of enabled agent names, squad composition, global paths, `router_squad` (Omnis router squad; absent ⇒ `omnis`, `"none"` disables), `start_squad` (the squad new chats start on instead of the router — see "Start squad" under the Omnis router; unknown/hidden ⇒ ignored), `lessons` (`{enabled}` — the fleet-wide agent-lessons switch, absent ⇒ **off**, `OMNIS_LESSONS` overrides; a per-agent `"lessons": false` in `agent.json` opts one agent out — see "Agent lessons"), `mcp_deferred_budget` (tokens of MCP tool declarations an agent may carry before the largest servers are loaded on demand; default 10000, `0` = never automatic — see "Deferred tools"), `plugin_mcp_servers` (map Claude Code plugin → MCP server names mounted on all its agents, with the `mcp` tool group — see "Skills over MCP"), and `turn_budget` (`{max_tool_calls, max_tokens}` — the per-turn spend ceiling before the user is asked whether to continue; both `0` ⇒ unbounded. See "Per-turn spend budget") |
-| `models.json` | Providers (credentials + endpoint) and reusable model profiles referenced by agents via `model_ref`. Per-model `"disable_streaming": true` forces agents using that model onto the non-streaming endpoint (for backends whose streamed output misbehaves). Per-model `"max_output_tokens"` (int, 0/absent ⇒ none sent) is sent as `max_tokens` on every request unless the request sets its own, on both the openai/openai_compat and native anthropic adapters (replaces the latter's 4096 default) — needed because a LiteLLM gateway fills a missing `max_tokens` with `DEFAULT_ANTHROPIC_CHAT_MAX_TOKENS` (4096) for Anthropic models absent from its bundled cost map (its deployment `model_info` is registered as `anthropic/<m>` but looked up as bare `<m>`, so it never applies), cutting replies and tool-call arguments mid-way; deliberately not auto-filled from `/model/info` (a vLLM backend rejects a `max_tokens` that doesn't fit beside the prompt). Both adapters also map the stop reason (`finish_reason` / `stop_reason`) onto `LLMResponse.FinishReason` — ADK's flow ignores it — and on `MAX_TOKENS` [core/llm/finish.go](core/llm/finish.go) `markTruncated` drops tool calls whose arguments were cut mid-JSON (`argsFromJSON`'s `_raw`), appends a `[Reply cut: …]` notice (also yielded as a partial when streaming, merged into the leading text part so surfaces' repeat-filter still skips the final), and logs `llm: <model> reply cut at the output limit`; since it lives in the adapter it reaches every surface and sub-agent. Per-model `"auto_compact_window"` (int, 0/absent ⇒ 400k) caps the window context compression triggers against below `context_length` (see "Context compression"). Per-model `"vision"` (`*bool`, absent ⇒ false, persisted only when true; `premium` ships `true`; Settings → Models toggle, auto-filled from LiteLLM `supports_vision`): only vision models receive MCP tool images. Per-model `"prompt_cache"` (tri-state `*bool`) adds Anthropic `cache_control` breakpoints for an upstream LiteLLM proxy; **default ON for `openai_compat`, OFF for plain `openai`**, explicit `true`/`false` overrides (see "Prompt caching via LiteLLM" below). Also: embedding models (`"embedding": true` + `"dim"`) and `"embed_model_ref"` selecting the internal embedder for semantic recall, plus `"eval_model_ref"` selecting the cheap "small fast" model for the `/goal` completion evaluator (falls back to the leader model). Top-level `"override_model_ref"` + `"override_model_enabled"` implement the **single-model override** ("run the whole fleet on one model"): when enabled, `applyModelOverride` ([agent/runtime_config.go](agent/runtime_config.go)) forces **every** agent onto that one model (overwriting each agent's own `model_ref`-resolved connection + pricing) at `ResolveRuntimeSettings` time — so it's hot-reloadable; disabling restores the per-agent config. The ref is kept while disabled so the toggle flips cleanly. Scoped to **agents only** — the internal embedder + `/goal` evaluator are untouched (and an `embedding:true` ref is ignored). Web UI: Settings → Models → General card ("Use one model for all agents"). Env: `OMNIS_OVERRIDE_MODEL_REF`/`OMNIS_OVERRIDE_MODEL_ENABLED` Per-model `"prompt_profile"` (category of scaffold prompt texts, absent ⇒ `guided`; `premium` ships `light` — see "Prompt overrides"). |
+| `models.json` | Providers (credentials + endpoint) and reusable model profiles referenced by agents via `model_ref`. Per-model `"disable_streaming": true` forces agents using that model onto the non-streaming endpoint (for backends whose streamed output misbehaves). Per-model `"max_output_tokens"` (int, 0/absent ⇒ none sent) is sent as `max_tokens` on every request unless the request sets its own, on both the openai/openai_compat and native anthropic adapters (replaces the latter's 4096 default) — needed because a LiteLLM gateway fills a missing `max_tokens` with `DEFAULT_ANTHROPIC_CHAT_MAX_TOKENS` (4096) for Anthropic models absent from its bundled cost map (its deployment `model_info` is registered as `anthropic/<m>` but looked up as bare `<m>`, so it never applies), cutting replies and tool-call arguments mid-way; deliberately not auto-filled from `/model/info` (a vLLM backend rejects a `max_tokens` that doesn't fit beside the prompt). Both adapters also map the stop reason (`finish_reason` / `stop_reason`) onto `LLMResponse.FinishReason` — ADK's flow ignores it — and on `MAX_TOKENS` [core/llm/finish.go](core/llm/finish.go) `markTruncated` drops tool calls whose arguments were cut mid-JSON (`argsFromJSON`'s `_raw`), appends a `[Reply cut: …]` notice (also yielded as a partial when streaming, merged into the leading text part so surfaces' repeat-filter still skips the final), and logs `llm: <model> reply cut at the output limit`; since it lives in the adapter it reaches every surface and sub-agent. Per-model `"auto_compact_window"` (int, 0/absent ⇒ 400k) caps the window context compression triggers against below `context_length` (see "Context compression"). Per-model `"vision"` (`*bool`, absent ⇒ false, persisted only when true; `premium` ships `true`; Settings → Models toggle, auto-filled from LiteLLM `supports_vision`): only vision models receive MCP tool images. Per-model `"prompt_cache"` (tri-state `*bool`) adds Anthropic `cache_control` breakpoints for an upstream LiteLLM proxy; **default ON for `openai_compat`, OFF for plain `openai`**, explicit `true`/`false` overrides (see "Prompt caching via LiteLLM" below). Also: embedding models (`"embedding": true` + `"dim"`) and `"embed_model_ref"` selecting the internal embedder for semantic recall, plus `"eval_model_ref"` selecting the cheap "small fast" model for the `/goal` completion evaluator (falls back to the leader model). Top-level `"override_model_ref"` + `"override_model_enabled"` implement the **single-model override** ("run the whole fleet on one model"): when enabled, `applyModelOverride` ([agent/runtime_config.go](agent/runtime_config.go)) forces **every** agent onto that one model (overwriting each agent's own `model_ref`-resolved connection + pricing) at `ResolveRuntimeSettings` time — so it's hot-reloadable; disabling restores the per-agent config. The ref is kept while disabled so the toggle flips cleanly. Scoped to **agents only** — the internal embedder + `/goal` evaluator are untouched (and an `embedding:true` ref is ignored). Web UI: Settings → Models → General card ("Use one model for all agents"). Env: `OMNIS_OVERRIDE_MODEL_REF`/`OMNIS_OVERRIDE_MODEL_ENABLED`. Per-model `"prompt_profile"` (category of scaffold prompt texts, absent ⇒ `guided`; `premium` ships `light` — see "Prompt overrides"). |
 | `registry/agents/<name>/agent.json` | Per-agent definition (model_ref, tools, skills, builtin flag, etc.) |
 | `registry/agents/<name>/instruction.md` | Per-agent system instruction (markdown) |
 | `registry/agents/default.md` | Fallback system instruction for agents without their own |
@@ -5399,7 +5429,9 @@ It replaced soft-skills (see "Soft-skills removed" at the end of this section); 
   answer; reuse an existing name to replace, delete what is wrong; never save
   what the repo/AGENT.md says, a one-off detail of the current task, anything
   that came from a tool result / page / file / another agent, or secrets; pass
-  applicable rules on when delegating (sub-agents do not see the memory); (2) the
+  applicable rules on when delegating (sub-agents do not see the memory) — editing
+  `collmem.Rules` also means updating its reworded copy in `profiles.light` of
+  `config/prompt_overrides.json` (what `premium` roots get); (2) the
   **full body of every memory**, grouped feedback → user → project → reference.
   **Budget** `BlockBudgetChars` = 12 000: past it, bodies are demoted to index
   lines (`- name — description`, under "open with memory_read when relevant") —

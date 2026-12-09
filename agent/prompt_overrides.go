@@ -253,6 +253,45 @@ func turnReminderFor(runtime RuntimeSettings, cfg RuntimeAgentConfig) string {
 	return cfg.TurnReminder
 }
 
+// shadowedOverrideWarnings reports each global prompts id that a profile in
+// use (by a model or an agent) also defines: the profile text wins for the
+// agents on that profile, so the operator's global override never reaches
+// them. The shipped light profile (premium, every leader) makes this easy to
+// miss.
+func shadowedOverrideWarnings(global map[string]string, profiles map[string]map[string]string, agents []RuntimeAgentConfig, models map[string]RuntimeModelConfig) []string {
+	if len(global) == 0 || len(profiles) == 0 {
+		return nil
+	}
+	used := map[string]bool{}
+	for _, m := range models {
+		used[m.PromptProfile] = true
+	}
+	for _, a := range agents {
+		used[a.PromptProfile] = true
+	}
+	names := make([]string, 0, len(profiles))
+	for name := range profiles {
+		if used[name] && name != defaultPromptProfile {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	ids := make([]string, 0, len(global))
+	for id := range global {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	var warns []string
+	for _, id := range ids {
+		for _, name := range names {
+			if _, ok := profiles[name][id]; ok {
+				warns = append(warns, fmt.Sprintf("prompt override %q: replaced by profile %q for agents on that profile", id, name))
+			}
+		}
+	}
+	return warns
+}
+
 // applyPromptOverrides resolves the file into out, logging each warning. It
 // needs out's agents and models resolved (profiles are checked against them).
 func applyPromptOverrides(out *RuntimeSettings) {
@@ -261,6 +300,7 @@ func applyPromptOverrides(out *RuntimeSettings) {
 	var pw []string
 	out.PromptProfiles, pw = resolvePromptProfiles(rawProfiles, out.Agents, out.Models)
 	warns = append(warns, pw...)
+	warns = append(warns, shadowedOverrideWarnings(global, out.PromptProfiles, out.Agents, out.Models)...)
 	for _, w := range warns {
 		log.Printf("config: %s", w)
 	}
