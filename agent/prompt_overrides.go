@@ -48,6 +48,25 @@ var OverridableTools = []string{
 	"todo_write", "todo_update", "todo_read",
 }
 
+// optionalPromptIDs are the texts an override may set to "" to drop the whole
+// scaffold (header, bullet or line) instead of replacing it.
+var optionalPromptIDs = []string{
+	"memory.reminder",
+	"block.steering",
+	"block.choice.handoff",
+	"block.language.delegates",
+	"block.language.evidence",
+}
+
+func optionalPromptID(id string) bool {
+	for _, p := range optionalPromptIDs {
+		if p == id {
+			return true
+		}
+	}
+	return false
+}
+
 func knownPromptID(id string) bool {
 	for _, p := range PromptIDs {
 		if p == id {
@@ -87,6 +106,11 @@ func resolvePromptOverrides() (map[string]string, []string) {
 		switch {
 		case !knownPromptID(id):
 			warns = append(warns, fmt.Sprintf("prompt override %q: unknown id", id))
+		case strings.TrimSpace(text) == "" && optionalPromptID(id):
+			if out == nil {
+				out = map[string]string{}
+			}
+			out[id] = ""
 		case strings.TrimSpace(text) == "":
 			warns = append(warns, fmt.Sprintf("prompt override %q: empty text", id))
 		default:

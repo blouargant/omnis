@@ -38,8 +38,12 @@ func languagePolicyBlockFor(runtime RuntimeSettings, agent string, delegates boo
 	b := "\n\n## Language\n\n" +
 		"- " + blockPart(runtime, "block.language", agent, defaultLanguageReply) + "\n"
 	if delegates {
-		b += "- " + blockPart(runtime, "block.language.delegates", agent, defaultLanguageDelegates) + "\n"
+		if t, ok := optionalPart(runtime, "block.language.delegates", agent, defaultLanguageDelegates); ok {
+			b += "- " + t + "\n"
+		}
 	}
-	b += "- " + blockPart(runtime, "block.language.evidence", agent, defaultLanguageEvidence) + "\n"
+	if t, ok := optionalPart(runtime, "block.language.evidence", agent, defaultLanguageEvidence); ok {
+		b += "- " + t + "\n"
+	}
 	return b
 }

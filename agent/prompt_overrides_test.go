@@ -275,11 +275,11 @@ func TestBlockReachRecordsUsedParts(t *testing.T) {
 
 func TestMemoryReminderOverride(t *testing.T) {
 	contents := []*genai.Content{{Role: "user", Parts: []*genai.Part{{Text: "hello"}}}}
-	appendTurnReminder(contents, memoryReminderText(overrides("memory.reminder", "REMEMBER-THIS")))
+	appendTurnReminder(contents, resolveReminder(memoryReminderText(overrides("memory.reminder", "REMEMBER-THIS"))))
 	if got := contents[0].Parts[len(contents[0].Parts)-1].Text; got != "REMEMBER-THIS" {
 		t.Errorf("reminder = %q", got)
 	}
-	if memoryReminderText(RuntimeSettings{}) != memoryTurnReminder {
+	if memoryReminderText(RuntimeSettings{}) != nil || resolveReminder(nil) != memoryTurnReminder {
 		t.Errorf("default reminder changed")
 	}
 }
@@ -307,5 +307,62 @@ func TestWebSearchIsNotOverridable(t *testing.T) {
 	got, warns := resolvePromptOverrides()
 	if len(got) != 0 || len(warns) != 1 {
 		t.Errorf("tool.WebSearch accepted: %v %v", got, warns)
+	}
+}
+
+func TestEmptyOptionalOverrideIsKept(t *testing.T) {
+	hi, _ := promptLayers(t)
+	writePromptFile(t, hi, `{"prompts": {"memory.reminder": "", "block.steering": "", "block.choice": ""}}`)
+	got, warns := resolvePromptOverrides()
+	if v, ok := got["memory.reminder"]; !ok || v != "" {
+		t.Errorf("memory.reminder not kept empty: %v", got)
+	}
+	if v, ok := got["block.steering"]; !ok || v != "" {
+		t.Errorf("block.steering not kept empty: %v", got)
+	}
+	if _, ok := got["block.choice"]; ok {
+		t.Errorf("block.choice should be refused: %v", got)
+	}
+	if len(warns) != 1 || !strings.Contains(warns[0], "block.choice") {
+		t.Errorf("warnings = %v", warns)
+	}
+}
+
+func TestDroppedSteeringBlockLeavesNothing(t *testing.T) {
+	rt := overrides("block.steering", "")
+	rt.reach = newPromptReach()
+	if got := steeringAwarenessBlockFor(rt, "leader"); got != "" {
+		t.Errorf("steering block = %q", got)
+	}
+	if !reflect.DeepEqual(rt.reach.snapshot()["block.steering"], []string{"leader"}) {
+		t.Errorf("reach not recorded: %v", rt.reach.snapshot())
+	}
+}
+
+func TestDroppedLanguageBulletsAndChoiceHandoff(t *testing.T) {
+	rt := overrides("block.language.delegates", "", "block.choice.handoff", "")
+	got := languagePolicyBlockFor(rt, "leader", true)
+	if strings.Contains(got, "sub-agents") {
+		t.Errorf("delegates bullet remains:\n%s", got)
+	}
+	for _, l := range strings.Split(got, "\n") {
+		if strings.TrimSpace(l) == "-" {
+			t.Errorf("empty bullet in:\n%s", got)
+		}
+	}
+	if strings.Contains(got, "\n\n\n") && !strings.HasPrefix(got, "\n\n") {
+		t.Errorf("extra blank lines:\n%q", got)
+	}
+	if choicePolicyBlockFor(rt, "leader", true) != choicePolicyBlockFor(rt, "leader", false) {
+		t.Errorf("choice handoff not dropped")
+	}
+}
+
+func TestDroppedMemoryReminderAddsNothing(t *testing.T) {
+	contents := []*genai.Content{{Role: "user", Parts: []*genai.Part{{Text: "hello"}}}}
+	empty := ""
+	appendTurnReminder(contents, resolveReminder(&empty))
+	if len(contents[0].Parts) != 1 {
+		t.Errorf("parts = %d", len(contents[0].Parts))
 	}
 }

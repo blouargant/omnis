@@ -208,15 +208,13 @@ func collectionCtxBlockWith(sessionID string, forRouter bool, rules string) stri
 //
 // rules and reminder are the generation's memory.rules / memory.reminder texts
 // (empty means the defaults).
-func collectionCtxPlugin(name string, forRouter bool, rules, reminder string) (*plugin.Plugin, error) {
-	if reminder == "" {
-		reminder = memoryTurnReminder
-	}
+func collectionCtxPlugin(name string, forRouter bool, rules string, reminder *string) (*plugin.Plugin, error) {
+	reminderText := resolveReminder(reminder)
 	return plugin.New(plugin.Config{
 		Name: name,
 		BeforeModelCallback: llmagent.BeforeModelCallback(
 			func(ctx adk.CallbackContext, req *model.LLMRequest) (*model.LLMResponse, error) {
-				return injectCollectionCtx(ctx, req, forRouter, rules, reminder)
+				return injectCollectionCtx(ctx, req, forRouter, rules, reminderText)
 			},
 		),
 	})
@@ -228,8 +226,21 @@ func memoryRulesFor(runtime RuntimeSettings, agent string) string {
 	return usePrompt(runtime, "memory.rules", agent, collmem.Rules)
 }
 
-func memoryReminderText(runtime RuntimeSettings) string {
-	return promptText(runtime, "memory.reminder", memoryTurnReminder)
+// memoryReminderText returns the memory.reminder override, nil when there is
+// none (use the default); a pointer to "" means "no reminder".
+func memoryReminderText(runtime RuntimeSettings) *string {
+	if t, ok := runtime.PromptOverrides["memory.reminder"]; ok {
+		return &t
+	}
+	return nil
+}
+
+// resolveReminder turns memoryReminderText's result into the text to append.
+func resolveReminder(r *string) string {
+	if r == nil {
+		return memoryTurnReminder
+	}
+	return *r
 }
 
 func injectCollectionCtx(ctx adk.CallbackContext, req *model.LLMRequest, forRouter bool, rules, reminder string) (*model.LLMResponse, error) {

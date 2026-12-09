@@ -169,7 +169,8 @@ func buildPlugins(
 	// read it as subject matter for the routing decision, never as instructions to
 	// act on (routerCollectionCtxNote). Prepended after AGENT.md so the broad
 	// workstream framing sits outermost, project specifics next.
-	var memRules, memReminder string
+	var memRules string
+	var memReminder *string
 	if !isRouterSquad {
 		memRules = memoryRulesFor(runtime, rootCfg.Name)
 		memReminder = memoryReminderText(runtime)

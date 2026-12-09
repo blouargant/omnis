@@ -150,7 +150,11 @@ const defaultSteeringRule = "A user message beginning \"[The user sent the follo
 // steeringAwarenessBlockFor is steeringAwarenessBlock with the overrides
 // (block.steering).
 func steeringAwarenessBlockFor(runtime RuntimeSettings, agent string) string {
-	return "\n\n## Mid-turn steering\n\n" + blockPart(runtime, "block.steering", agent, defaultSteeringRule) + "\n"
+	t, ok := optionalPart(runtime, "block.steering", agent, defaultSteeringRule)
+	if !ok {
+		return ""
+	}
+	return "\n\n## Mid-turn steering\n\n" + t + "\n"
 }
 
 // injectSteering appends the steering notes to req as a user message so the model

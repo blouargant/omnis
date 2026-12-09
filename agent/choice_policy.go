@@ -51,7 +51,9 @@ func choicePolicyBlockFor(runtime RuntimeSettings, agent string, handsBack bool)
 	b := "\n\n## Putting a choice to the user\n\n" +
 		blockPart(runtime, "block.choice", agent, defaultChoiceRule) + "\n"
 	if handsBack {
-		b += blockPart(runtime, "block.choice.handoff", agent, defaultChoiceHandoff) + "\n"
+		if t, ok := optionalPart(runtime, "block.choice.handoff", agent, defaultChoiceHandoff); ok {
+			b += t + "\n"
+		}
 	}
 	return b
 }

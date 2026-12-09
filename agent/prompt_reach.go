@@ -59,6 +59,13 @@ func usePrompt(runtime RuntimeSettings, id, agent, def string) string {
 	return promptText(runtime, id, def)
 }
 
+// optionalPart is usePrompt for a scaffold an override may drop: false when the
+// resolved text is empty. Reach is recorded either way.
+func optionalPart(runtime RuntimeSettings, id, agent, def string) (string, bool) {
+	t := strings.TrimRight(usePrompt(runtime, id, agent, def), "\n")
+	return t, strings.TrimSpace(t) != ""
+}
+
 // blockPart is usePrompt for a part written without its trailing newlines
 // (the caller adds them): an override's own trailing newlines are dropped so a
 // block keeps its spacing whatever the override ends with.
