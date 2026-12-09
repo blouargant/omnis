@@ -37,7 +37,7 @@ attempts, empty replies never accepted as done, stable compaction prefix.
 | # | Idea | Status | Notes / result |
 |---|---|---|---|
 | 1 | Structure per model tier | shipped (branch `feat/prompt-profiles`) | `prompt_profile` on models + `profiles` in `prompt_overrides.json`; premium = `light`. Step 0: premium light same quality, leader turns −54 %; balanced light clearly worse ⇒ profiles. After build (tiered fleet): same quality, real benches −12.7 % (leader turns −46 %, memory −27 %); premium no longer delegates a small read-only task unprompted. Report: omnis-benches `reports/prompt-profiles-step0-2026-12.md`. Spec: `docs/superpowers/specs/2026-12-09-prompt-profiles-design.md` |
-| 2 | `/goal` evaluator for unattended early stops | spec | Scope A (unattended CLI) first; scope B (server turns nobody watches) only if A is conclusive. Stop judge = goal evaluator's machinery with a stop-focused prompt. Spec: `docs/superpowers/specs/2026-12-09-unattended-stop-judge-design.md` |
+| 2 | `/goal` evaluator for unattended early stops | measured, not shipped | Step 0 (189 Harbor endings): only a Premium judge beats the regexes (15/15 vs 10/15 caught, 1 vs 2 false). Step 1 TB4 k=3: judge alone worse on checks (180 vs 196/273), judge + named-stops prompt removes unfinished endings (2 → 0) at equal checks but +66 % cost (rule ≤ +30 %). `OMNIS_STOP_JUDGE` off by default, `stop_judge_model_ref` (premium) kept. Next lead: the named-stops prompt alone. Report: omnis-benches `reports/stop-judge-step0-2026-12.md`. Scope B not started. |
 | 3 | `report_problem` tool for unattended runs | open | |
 | 4 | Continuous elapsed-time signal | open | |
 | 5 | Progress reminder after silent tool calls | open | |

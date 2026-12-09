@@ -8,6 +8,7 @@
   },
   "embed_model_ref": "",
   "eval_model_ref": "hosted",
+  "stop_judge_model_ref": "premium",
   "models": {
     "embedder": {
       "provider_ref": "openai-compat",

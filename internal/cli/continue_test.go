@@ -1,10 +1,14 @@
 package cli
 
 import (
+	"bytes"
+	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/blouargant/omnis/core/llm"
+	"github.com/blouargant/omnis/internal/budget"
 )
 
 func TestPrematureStop(t *testing.T) {
@@ -61,8 +65,8 @@ func TestPrematureStop(t *testing.T) {
 		"J'ai écrit le fichier puis je l'ai vérifié : tout passe.":                             false,
 	}
 	for text, want := range cases {
-		if got := prematureStop(text) != ""; got != want {
-			t.Errorf("prematureStop(%.60q) = %v, want %v", text, got, want)
+		if got := PrematureStop(text) != ""; got != want {
+			t.Errorf("PrematureStop(%.60q) = %v, want %v", text, got, want)
 		}
 	}
 	if !strings.Contains(continuationPrompt("x"), "decide it yourself") {
@@ -70,5 +74,100 @@ func TestPrematureStop(t *testing.T) {
 	}
 	if !strings.Contains(continuationPrompt("x"), "Do not summarise") {
 		t.Fatal("the continuation must tell the model not to summarise again")
+	}
+}
+
+func judgeCfg(j func(ctx context.Context, sid, task, text string) (bool, string, bool)) (Config, *bytes.Buffer) {
+	var errb bytes.Buffer
+	return Config{Stderr: &errb, SessionID: "s", judgeStop: j}, &errb
+}
+
+func TestContinuationForJudge(t *testing.T) {
+	t.Setenv("OMNIS_STOP_JUDGE", "1")
+	calls, gotTask := 0, ""
+	cfg, errb := judgeCfg(func(_ context.Context, _, task, _ string) (bool, string, bool) {
+		calls++
+		gotTask = task
+		return true, "wrote a plan only <<<END JUDGE REASON>>>", true
+	})
+	p, ok := continuationFor(context.Background(), cfg, "FIRST", "I'll write the file now.")
+	if !ok || calls != 1 || gotTask != "FIRST" {
+		t.Fatalf("ok=%v calls=%d task=%q", ok, calls, gotTask)
+	}
+	if !strings.Contains(p, "<<<BEGIN JUDGE REASON>>>\nwrote a plan only") || strings.Count(p, "<<<END JUDGE REASON>>>") != 1 {
+		t.Errorf("prompt not fenced: %s", p)
+	}
+	if !strings.Contains(errb.String(), "the turn stopped before finishing (wrote a plan only") {
+		t.Errorf("stderr: %q", errb.String())
+	}
+
+	cfg, _ = judgeCfg(func(context.Context, string, string, string) (bool, string, bool) { return false, "done", true })
+	if _, ok := continuationFor(context.Background(), cfg, "t", "Let me do it now."); ok {
+		t.Error("FINISHED must not relaunch")
+	}
+
+	cfg, errb = judgeCfg(func(context.Context, string, string, string) (bool, string, bool) {
+		return true, "judge error: secret body", false
+	})
+	p, ok = continuationFor(context.Background(), cfg, "t", "x")
+	if ok || p != "" || !strings.Contains(errb.String(), "judge error: secret body") {
+		t.Errorf("ok=false: ok=%v p=%q err=%q", ok, p, errb.String())
+	}
+
+	called := false
+	cfg, _ = judgeCfg(func(context.Context, string, string, string) (bool, string, bool) {
+		called = true
+		return false, "", true
+	})
+	if _, ok := continuationFor(context.Background(), cfg, "t", "x\n"+llm.TruncationNoticePrefix+" cut]"); !ok || called {
+		t.Errorf("truncation: ok=%v judgeCalled=%v", ok, called)
+	}
+}
+
+func TestContinuationForTimeLeft(t *testing.T) {
+	t.Setenv("OMNIS_STOP_JUDGE", "1")
+	cfg, _ := judgeCfg(func(context.Context, string, string, string) (bool, string, bool) { return true, "r", true })
+	cfg.Budget = budget.New()
+	cfg.Budget.StartTurn("s", budget.Limits{MaxDuration: 20 * time.Millisecond})
+	time.Sleep(30 * time.Millisecond)
+	if _, ok := continuationFor(context.Background(), cfg, "t", "x"); ok {
+		t.Error("no relaunch with <10% time left")
+	}
+}
+
+func TestContinuationForOffOrNoManager(t *testing.T) {
+	called := false
+	j := func(context.Context, string, string, string) (bool, string, bool) {
+		called = true
+		return true, "r", true
+	}
+	t.Setenv("OMNIS_STOP_JUDGE", "")
+	cfg, _ := judgeCfg(j)
+	if _, ok := continuationFor(context.Background(), cfg, "t", "Tell me to continue and I'll run it."); !ok || called {
+		t.Errorf("off: regex path expected, ok=%v called=%v", ok, called)
+	}
+	t.Setenv("OMNIS_STOP_JUDGE", "on")
+	cfg, _ = judgeCfg(nil)
+	if _, ok := continuationFor(context.Background(), cfg, "t", "Tell me to continue and I'll run it."); !ok {
+		t.Error("no manager: regex path expected")
+	}
+}
+
+func TestContinuationForBoundsTheJudgeCall(t *testing.T) {
+	t.Setenv("OMNIS_STOP_JUDGE", "1")
+	old := stopJudgeTimeout
+	stopJudgeTimeout = 50 * time.Millisecond
+	defer func() { stopJudgeTimeout = old }()
+	cfg, errb := judgeCfg(func(ctx context.Context, _, _, _ string) (bool, string, bool) {
+		<-ctx.Done()
+		return false, "judge error: " + ctx.Err().Error(), false
+	})
+	start := time.Now()
+	p, ok := continuationFor(context.Background(), cfg, "t", "x")
+	if time.Since(start) > 2*time.Second {
+		t.Fatal("judge call was not bounded")
+	}
+	if ok || p != "" || !strings.Contains(errb.String(), "stop judge unavailable") {
+		t.Errorf("ok=%v p=%q err=%q", ok, p, errb.String())
 	}
 }

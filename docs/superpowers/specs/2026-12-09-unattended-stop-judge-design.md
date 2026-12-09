@@ -147,3 +147,21 @@ window. Ship if reward is not worse, unfinished endings drop, cost rises
 - The step-0 labelling prompt (it must ask about stopping, not correctness).
 - Whether step 0's harness lives in `harbor/` or a new `stop-judge/` dir in
   omnis-benches (stdlib only).
+
+## Revision after step 0 (2026-12-09, decided by the user)
+
+Step 0 (omnis-benches `reports/stop-judge-step0-2026-12.md`): with the
+corrected prompt, DeepSeek and High fail the rule on the held-out half,
+Premium passes (15/15 caught, 1 finished flagged vs the regex's 10 and 2;
+about 0.6 cent per call). So the judge needs its **own model setting**:
+
+- `stop_judge_model_ref` (top-level in `models.json`, overridable in
+  `agents.json` and by `OMNIS_STOP_JUDGE_MODEL_REF`, resolved like
+  `eval_model_ref`); unset ⇒ `eval_model_ref`, then the leader's model.
+  Shipped `config/models.json`: `stop_judge_model_ref: "premium"`.
+- A judge call that fails returns its error in `reason` (`ok:false` with the
+  cause), and `judge-stop` prints it — a model rejecting the request (seen:
+  `max_tokens` above High's cap) used to fail silently.
+- Harbor arms set the judge model separately from the bench model
+  (`make_sysconf --judge-model`), so step 1 measures a Premium judge over a
+  DeepSeek agent.

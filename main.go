@@ -146,6 +146,8 @@ func run(ctx context.Context, opts options, args []string) error {
 			return runReindexSessions(ctx, opts, args[1:])
 		case "embed-test":
 			return runEmbedTest(ctx, opts, args[1:])
+		case "judge-stop": // hidden: offline replay for omnis-benches
+			return runJudgeStop(ctx, opts, args[1:])
 		case "tui":
 			return runTUI(ctx, opts)
 		case "run":
