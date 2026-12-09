@@ -37,7 +37,7 @@ attempts, empty replies never accepted as done, stable compaction prefix.
 | # | Idea | Status | Notes / result |
 |---|---|---|---|
 | 1 | Structure per model tier | shipped (branch `feat/prompt-profiles`) | `prompt_profile` on models + `profiles` in `prompt_overrides.json`; premium = `light`. Step 0: premium light same quality, leader turns −54 %; balanced light clearly worse ⇒ profiles. After build (tiered fleet): same quality, real benches −12.7 % (leader turns −46 %, memory −27 %); premium no longer delegates a small read-only task unprompted. Report: omnis-benches `reports/prompt-profiles-step0-2026-12.md`. Spec: `docs/superpowers/specs/2026-12-09-prompt-profiles-design.md` |
-| 2 | `/goal` evaluator for unattended early stops | open | |
+| 2 | `/goal` evaluator for unattended early stops | spec | Scope A (unattended CLI) first; scope B (server turns nobody watches) only if A is conclusive. Stop judge = goal evaluator's machinery with a stop-focused prompt. Spec: `docs/superpowers/specs/2026-12-09-unattended-stop-judge-design.md` |
 | 3 | `report_problem` tool for unattended runs | open | |
 | 4 | Continuous elapsed-time signal | open | |
 | 5 | Progress reminder after silent tool calls | open | |
