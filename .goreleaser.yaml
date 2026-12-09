@@ -189,6 +189,11 @@ nfpms:
         type: "config|noreplace"
         file_info:
           mode: 0644
+      - src: config/prompt_overrides.json
+        dst: /etc/omnis/prompt_overrides.json
+        type: "config|noreplace"
+        file_info:
+          mode: 0644
       # The hook script is executable code, not user configuration: it must
       # be REPLACED on upgrade (no "config|noreplace") so a validation bug
       # fix actually reaches an installed machine instead of freezing at

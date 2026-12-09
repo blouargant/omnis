@@ -49,6 +49,7 @@ CONFIG_FILES = [
     "remote_registries.json",
     "a2a_config.json",
     "hooks.json",
+    "prompt_overrides.json",
     "server.yaml",
 ]
 

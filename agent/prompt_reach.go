@@ -104,10 +104,22 @@ func (r *promptReach) defaultsSnapshot() map[string]string {
 
 // PromptEntry is one overridable text of a generation (GET /api/prompts).
 type PromptEntry struct {
-	ID       string   `json:"id"`
-	Default  string   `json:"default"`
-	Override string   `json:"override,omitempty"`
-	Agents   []string `json:"agents"`
+	ID      string `json:"id"`
+	Default string `json:"default"`
+	// Override is the global override; a pointer so a dropped text (an empty
+	// override) is visible rather than omitted.
+	Override *string `json:"override,omitempty"`
+	// Agents are the agents on the default ("guided") profile; the others are
+	// listed under Profiles.
+	Agents   []string                      `json:"agents"`
+	Profiles map[string]PromptProfileEntry `json:"profiles,omitempty"`
+}
+
+// PromptProfileEntry is a prompt id as seen by one prompt profile: its text
+// there (nil = none, "" = dropped) and the agents on that profile reaching it.
+type PromptProfileEntry struct {
+	Text   *string  `json:"text,omitempty"`
+	Agents []string `json:"agents"`
 }
 
 // fixedPromptDefaults are the default texts of PromptIDs.
@@ -145,13 +157,50 @@ func (inst *Instance) Prompts() []PromptEntry {
 		ids = append(ids, id)
 	}
 	sort.Strings(ids)
+	profileOf := map[string]string{}
+	for _, a := range inst.Settings.Agents {
+		profileOf[a.Name] = a.PromptProfile
+	}
 	out := make([]PromptEntry, 0, len(ids))
 	for _, id := range ids {
-		agents := inst.PromptReach[id]
-		if agents == nil {
-			agents = []string{}
+		e := PromptEntry{ID: id, Default: defaults[id], Agents: []string{}}
+		if t, ok := inst.Settings.PromptOverrides[id]; ok {
+			t := t
+			e.Override = &t
 		}
-		out = append(out, PromptEntry{ID: id, Default: defaults[id], Override: inst.Settings.PromptOverrides[id], Agents: agents})
+		for _, a := range inst.PromptReach[id] {
+			prof := profileOf[a]
+			if prof == "" || prof == "guided" {
+				e.Agents = append(e.Agents, a)
+				continue
+			}
+			if e.Profiles == nil {
+				e.Profiles = map[string]PromptProfileEntry{}
+			}
+			pe := e.Profiles[prof]
+			pe.Agents = append(pe.Agents, a)
+			e.Profiles[prof] = pe
+		}
+		for prof, texts := range inst.Settings.PromptProfiles {
+			t, ok := texts[id]
+			if !ok {
+				continue
+			}
+			if e.Profiles == nil {
+				e.Profiles = map[string]PromptProfileEntry{}
+			}
+			pe := e.Profiles[prof]
+			tc := t
+			pe.Text = &tc
+			e.Profiles[prof] = pe
+		}
+		for prof, pe := range e.Profiles {
+			if pe.Agents == nil {
+				pe.Agents = []string{}
+				e.Profiles[prof] = pe
+			}
+		}
+		out = append(out, e)
 	}
 	return out
 }

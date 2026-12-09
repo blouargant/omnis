@@ -52,6 +52,7 @@
     "premium": {
       "provider_ref": "openai-compat",
       "model": "claude-sonnet-5-5",
+      "prompt_profile": "light",
       "context_length": 1000000,
       "max_output_tokens": 64000,
       "input_token_price_per_million": 2.1,
