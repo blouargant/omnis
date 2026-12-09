@@ -85,6 +85,15 @@
 
 ## Phase B — CLI + Harbor (only on go)
 
+### Task 4c: Dedicated judge model + visible judge errors
+
+**Files:**
+- Modify: `agent/stop_judge.go`, `agent/runtime_config.go` (resolve `StopJudgeModelRef` like `EvalModelRef`: models.json → agents.json → `OMNIS_STOP_JUDGE_MODEL_REF`), `config/models.json` (`"stop_judge_model_ref": "premium"`), `judge_stop_cmd.go` (print the error), `server/config.go` only if the models/agents GET/PUT drops unknown top-level keys, CLAUDE.md (models.json row + env table), tests beside each.
+
+**Interfaces:**
+- Produces: `RuntimeSettings.StopJudgeModelRef string`; `Manager.stopJudgeModel(ctx, inst) (model.LLM, error)` = stop_judge_model_ref, else `evalModel`; `JudgeStop` returns `ok=false` with `reason` = the error text on any model/build error.
+- [ ] **Step 1:** Tests: ref resolution order (env > agents.json > models.json > eval_model_ref > leader); an unknown ref falls back to eval with a config warning; a fake model returning an error ⇒ `ok=false`, `reason` contains it; `judge-stop` JSON carries it; models.json round-trip keeps the key. **Step 2:** FAIL. **Step 3:** implement. **Step 4:** `go test ./...` PASS. **Step 5:** Commit `feat(agent): dedicated stop-judge model, visible judge errors`.
+
 ### Task 5: CLI uses the judge
 
 **Files:**
@@ -99,7 +108,7 @@
 ### Task 6: Harbor arms
 
 **Files:**
-- Modify: `../omnis-benches/harbor/omnis_harbor/agent.py` (pass `OMNIS_STOP_JUDGE` when the run sets `STOP_JUDGE=1`), `../omnis-benches/harbor/run.sh` (document `STOP_JUDGE=1`), `../omnis-benches/harbor/make_sysconf.py` (`PROMPT_ARMS` gains `stops`: `contract.root` + the Fable named-stops paragraph), tests in `harbor/test_harbor_adapter.py`.
+- Modify: `../omnis-benches/harbor/omnis_harbor/agent.py` (pass `OMNIS_STOP_JUDGE` when the run sets `STOP_JUDGE=1`), `../omnis-benches/harbor/make_sysconf.py` (`--judge-model ID` [+ `--judge-max-output-tokens`] adds a `judge` model entry on the same provider and sets `stop_judge_model_ref: judge`; run.sh `JUDGE_MODEL=`), `../omnis-benches/harbor/run.sh` (document `STOP_JUDGE=1`), `../omnis-benches/harbor/make_sysconf.py` (`PROMPT_ARMS` gains `stops`: `contract.root` + the Fable named-stops paragraph), tests in `harbor/test_harbor_adapter.py`.
 - [ ] **Step 1:** Tests: env passed only when set; `stops` arm writes `prompt_overrides.json` whose `contract.root` ends with the named-stops text. **Step 2:** FAIL. **Step 3:** implement. **Step 4:** `python3 -m unittest discover -s harbor` PASS. **Step 5:** Commit `feat(harbor): stop-judge and named-stops arms`.
 
 ### Task 7: Run step 1, decide, ship or roll back
