@@ -36,7 +36,7 @@ attempts, empty replies never accepted as done, stable compaction prefix.
 
 | # | Idea | Status | Notes / result |
 |---|---|---|---|
-| 1 | Structure per model tier | open | |
+| 1 | Structure per model tier | spec | Category declared on the model (`prompt_profile`), per-profile sets in `prompt_overrides.json`; step 0 measurement gates the build. Spec: `docs/superpowers/specs/2026-12-09-prompt-profiles-design.md` |
 | 2 | `/goal` evaluator for unattended early stops | open | |
 | 3 | `report_problem` tool for unattended runs | open | |
 | 4 | Continuous elapsed-time signal | open | |
