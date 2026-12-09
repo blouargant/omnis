@@ -204,6 +204,9 @@ type ModelEntry struct {
 	// are then sent to it (absent ⇒ false: the model only sees the text line
 	// naming each image).
 	Vision *bool `json:"vision,omitempty"`
+	// PromptProfile names the category of scaffold prompt texts the agents
+	// running this model get (absent ⇒ "guided"). See validProfileName.
+	PromptProfile string `json:"prompt_profile,omitempty"`
 }
 
 // modelsConfigFile is the on-disk shape of models.json.
@@ -334,6 +337,7 @@ type RuntimeModelConfig struct {
 	MaxOutputTokens                   int
 	AutoCompactWindow                 int
 	Vision                            bool
+	PromptProfile                     string
 }
 
 // RuntimeAgentConfig is one fully-resolved agent configuration entry.
@@ -358,6 +362,7 @@ type RuntimeAgentConfig struct {
 	MaxOutputTokens                   int
 	AutoCompactWindow                 int
 	Vision                            bool
+	PromptProfile                     string
 	Description                       string
 	Instruction                       string
 	Enabled                           bool
@@ -783,6 +788,7 @@ func normalizeModelCatalog(models map[string]ModelEntry, providers map[string]Ru
 			MaxOutputTokens:                   max(m.MaxOutputTokens, 0),
 			AutoCompactWindow:                 max(m.AutoCompactWindow, 0),
 			Vision:                            m.Vision != nil && *m.Vision,
+			PromptProfile:                     resolvedProfile(m.PromptProfile),
 		}
 	}
 	return out, nil
@@ -850,6 +856,7 @@ func resolveAgentEntries(entries []AgentEntry, modelCatalog map[string]RuntimeMo
 			MaxOutputTokens:                   refModel.MaxOutputTokens,
 			AutoCompactWindow:                 refModel.AutoCompactWindow,
 			Vision:                            refModel.Vision,
+			PromptProfile:                     refModel.PromptProfile,
 			Description:                       strings.TrimSpace(e.Description),
 			Instruction:                       strings.TrimSpace(e.Instruction),
 			Enabled:                           enabled,
@@ -893,6 +900,9 @@ func inheritAgentModelFromLeader(in RuntimeAgentConfig, leader RuntimeAgentConfi
 	if out.ContextLength == 0 {
 		out.ContextLength = leader.ContextLength
 		out.AutoCompactWindow = leader.AutoCompactWindow
+	}
+	if out.ModelRef == "" && out.PromptProfile == "" {
+		out.PromptProfile = leader.PromptProfile
 	}
 	if out.InputTokenPricePerMillion == 0 {
 		out.InputTokenPricePerMillion = leader.InputTokenPricePerMillion
@@ -960,6 +970,7 @@ func normalizedAgentConfig(in RuntimeAgentConfig) RuntimeAgentConfig {
 		MaxOutputTokens:                   in.MaxOutputTokens,
 		AutoCompactWindow:                 in.AutoCompactWindow,
 		Vision:                            in.Vision,
+		PromptProfile:                     in.PromptProfile,
 		Description:                       strings.TrimSpace(in.Description),
 		Instruction:                       strings.TrimSpace(in.Instruction),
 		Enabled:                           in.Enabled,
@@ -1720,6 +1731,10 @@ func ResolveRuntimeSettings(opts Options) (RuntimeSettings, error) {
 	if err != nil {
 		return RuntimeSettings{}, err
 	}
+	for i := range out.Agents {
+		out.Agents[i].PromptProfile = resolvedProfile(out.Agents[i].PromptProfile)
+	}
+	out.ConfigWarnings = append(out.ConfigWarnings, profileWarnings(modelsCfg.Models)...)
 
 	// Nested delegation (`subagents`) is validated against the final agent
 	// catalogue: an unknown/disabled target or a cycle can never be built, so it
@@ -1812,6 +1827,7 @@ func applyModelOverride(rs *RuntimeSettings) {
 		rs.Agents[i].MaxOutputTokens = m.MaxOutputTokens
 		rs.Agents[i].AutoCompactWindow = m.AutoCompactWindow
 		rs.Agents[i].Vision = m.Vision
+		rs.Agents[i].PromptProfile = m.PromptProfile
 	}
 }
 
@@ -1967,3 +1983,34 @@ func firstNonEmpty(values ...string) string {
 // defaultMCPDeferredBudget is the default token budget for eagerly declared
 // MCP tool declarations; beyond it tools are loaded on demand.
 const defaultMCPDeferredBudget = 10000
+
+// defaultPromptProfile is the profile of a model that declares none.
+const defaultPromptProfile = "guided"
+
+var profileNameRE = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
+
+// validProfileName reports whether s may name a prompt profile.
+func validProfileName(s string) bool { return profileNameRE.MatchString(s) }
+
+// resolvedProfile maps an absent or invalid profile name to "guided".
+func resolvedProfile(s string) string {
+	s = strings.TrimSpace(s)
+	if validProfileName(s) {
+		return s
+	}
+	return defaultPromptProfile
+}
+
+// profileWarnings reports models naming an invalid prompt_profile (they run
+// as "guided"), sorted by model name.
+func profileWarnings(models map[string]ModelEntry) []string {
+	var warns []string
+	for name, m := range models {
+		p := strings.TrimSpace(m.PromptProfile)
+		if p != "" && !validProfileName(p) {
+			warns = append(warns, fmt.Sprintf("model %q: prompt_profile %q is not a valid name (a-z, 0-9, _ and -, up to 32 characters); using %q", strings.ToLower(strings.TrimSpace(name)), p, defaultPromptProfile))
+		}
+	}
+	sort.Strings(warns)
+	return warns
+}
