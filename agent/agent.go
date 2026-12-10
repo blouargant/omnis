@@ -944,8 +944,14 @@ func buildSubAgentCapabilitiesBlockFor(runtimeAgents []RuntimeAgentConfig, runti
 			sb.WriteString(fmt.Sprintf("  - Use: %s\n", guidance))
 		}
 
-		if len(cfg.Tools) > 0 {
-			sb.WriteString(fmt.Sprintf("  - Tools: %s\n", strings.Join(cfg.Tools, ", ")))
+		if tools := catalogueTools(cfg); len(tools) > 0 {
+			sb.WriteString(fmt.Sprintf("  - Tools: %s\n", strings.Join(tools, ", ")))
+		}
+		// A read-only agent listed with Write/Edit/Bash looked able to write:
+		// in the 2026-12-09 TB4 runs 14 of 34 investigator calls asked it to
+		// write or run code under /app, which its sandbox refuses.
+		if cfg.ReadOnly {
+			sb.WriteString(readOnlyCatalogueNote)
 		}
 
 		// Surface mounted MCP servers so the leader can route by domain

@@ -1966,6 +1966,8 @@ execution and the network are untouched, so `go test`, `pytest`, `npx jest`,
 `.git` and are refused** — the reviewer instruction points at
 `git archive HEAD | tar -x -C /tmp/review-base` and `git show HEAD:<path>`.
 
+**The caller is told.** In a leader's sub-agent catalogue (`buildSubAgentCapabilitiesBlock`), a read-only agent's tools are listed without the ones it never gets (`readOnlyDropped`, plus the `worktree`/`tests`/`spawn` groups) and with `Write`/`Edit`/`MultiEdit` marked "(/tmp only)", followed by `readOnlyCatalogueNote` (do not ask it to write or run code that writes in the project; give it a /tmp directory). Before, the list showed `Write, Edit, revert` next to a "read-only" description, and in the 2026-12-09 TB4 runs 14 of 34 investigator calls asked it to write or run code under /app. Pinned by `TestCatalogueSaysReadOnlySubAgentCannotWrite`.
+
 **Shipped read-only agents:** `reviewer`, `agentmd_reviewer`, `code_scout`,
 `investigator`, `k8s_investigator`, `k8s_auditor`, `k8s_validator`.
 `TestShippedReadOnlyClaimsAreEnforced` fails when a shipped agent's first

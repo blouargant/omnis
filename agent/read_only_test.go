@@ -129,3 +129,25 @@ func TestShippedReadOnlyClaimsAreEnforced(t *testing.T) {
 		}
 	}
 }
+
+// TestCatalogueSaysReadOnlySubAgentCannotWrite pins the catalogue entry of a
+// read-only sub-agent: in the 2026-12-09 TB4 runs a leader that saw
+// "Tools: Bash, Read, Write, Edit, …, revert" for the investigator asked it
+// to write and run code under /app in 14 of 34 calls.
+func TestCatalogueSaysReadOnlySubAgentCannotWrite(t *testing.T) {
+	tools := []string{"Bash", "Read", "Write", "Edit", "revert", "worktree", "mcp"}
+	block := buildSubAgentCapabilitiesBlock([]RuntimeAgentConfig{
+		{Name: "investigator", Enabled: true, ReadOnly: true, Tools: tools},
+		{Name: "coder2", Enabled: true, Tools: tools},
+	}, RuntimeSettings{})
+	inv, other, _ := strings.Cut(block, "**coder2**")
+	if !strings.Contains(inv, "  - Tools: Bash, Read, Write (/tmp only), Edit (/tmp only), mcp\n") {
+		t.Errorf("read-only tools line wrong:\n%s", inv)
+	}
+	if !strings.Contains(inv, "  - Read-only: it cannot create, change or delete files outside /tmp") {
+		t.Errorf("read-only note missing:\n%s", inv)
+	}
+	if strings.Contains(other, "Read-only") || !strings.Contains(other, "  - Tools: Bash, Read, Write, Edit, revert, worktree, mcp\n") {
+		t.Errorf("writable agent's entry changed:\n%s", other)
+	}
+}

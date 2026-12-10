@@ -36,6 +36,10 @@ var readOnlyDropped = []string{
 	"install_remote_item", "install_remote_skill", "link_skill_to_agent",
 }
 
+// readOnlyDroppedGroups are tool groups whose every tool readOnlyDropped
+// removes; the catalogue does not list them for a read-only agent.
+var readOnlyDroppedGroups = map[string]bool{"worktree": true, "tests": true, "spawn": true}
+
 // scratchOnlyTools may run, but only on paths under the scratch directories.
 var scratchOnlyTools = map[string]bool{"Write": true, "Edit": true, "MultiEdit": true}
 
@@ -123,6 +127,31 @@ func writeTargets(args any) []string {
 	}
 	if len(out) == 0 {
 		out = []string{""}
+	}
+	return out
+}
+
+// readOnlyCatalogueNote tells a delegating agent what a read-only sub-agent
+// cannot do, next to its entry in the sub-agent catalogue.
+const readOnlyCatalogueNote = "  - Read-only: it cannot create, change or delete files outside /tmp, and its commands cannot write elsewhere. Do not ask it to write, edit or run code that writes in the project; do that yourself, or give it a /tmp directory for scratch files.\n"
+
+// catalogueTools is the tool list shown for an agent in the sub-agent
+// catalogue: for a read-only agent, without the tools it never gets and with
+// the scratch-only file tools marked.
+func catalogueTools(cfg RuntimeAgentConfig) []string {
+	if !cfg.ReadOnly {
+		return cfg.Tools
+	}
+	out := make([]string, 0, len(cfg.Tools))
+	for _, t := range cfg.Tools {
+		switch {
+		case matchesDeferred(readOnlyDropped, t), readOnlyDroppedGroups[t]:
+			continue
+		case scratchOnlyTools[t]:
+			out = append(out, t+" (/tmp only)")
+		default:
+			out = append(out, t)
+		}
 	}
 	return out
 }
