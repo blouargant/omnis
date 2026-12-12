@@ -29,7 +29,7 @@ The **sidebar** holds, top to bottom:
   collection's header to fold or unfold it; Omnis remembers your choice in this
   browser. A long collection shows its 10 most recent chats, then **Show more**.
 - Your **account button** at the very bottom, showing your name — its menu
-  opens your **Archived sessions**, **Settings** (`Ctrl+,`), **Preferences**,
+  opens your **Archive**, **Settings** (`Ctrl+,`), **Preferences**,
   **Language** and **Documentation**.
 
 The **Collections** entry under **Search** and **Import** opens a menu with
@@ -93,14 +93,21 @@ chats under their collection like any other. An archived chat keeps its pin and
 reappears in Pinned once restored. The pin is saved with the conversation and
 syncs live across open browsers.
 
-### Archived sessions
+### Archive
 
 **Archive** a chat from its **⋯** menu (or several at once with **Select** →
 **Actions** → **Archive**): it leaves the sidebar and becomes read-only. Open the
-**account menu → Archived sessions** to find them — the item shows how many
-there are. In that window you can search, click a title to read a chat
-(read-only), **Restore** it to its collection so you can continue it, or
-export or delete it.
+**account menu → Archive** to find it. The **Conversations** tab lets you search,
+filter by archived collection, read a chat (read-only), **Restore** it so you can
+continue it, or export or delete it. If its collection was archived meanwhile, you
+choose to restore the collection or file the chat under Miscellaneous.
+
+You can also archive a whole collection (its **⋯** menu, or **Manage collections** →
+**Archive…**). Its chats, instructions and memory are archived with it; the action is
+refused while one of its chats is running, waiting for an answer or has a background
+task. The **Collections** tab lists archived collections: **Restore** brings back the
+number of most recent chats you choose, **Show conversations** lists them, **Delete**
+removes the collection for good. A deleted collection's name stays on its archived chats.
 
 ### Collection context (instructions, memory, defaults)
 

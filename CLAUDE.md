@@ -4308,6 +4308,7 @@ Two roots, resolved by [internal/paths/paths.go](internal/paths/paths.go):
   ├── schedules.json    # durable /schedule routines (scheduler; loops not persisted)
   ├── event_subscriptions.json  # MCP event subscriptions of the owner (internal/eventsub; users/<login>/ in cookie mode)
   ├── cache/mcp-skills/ # skills of HTTP MCP servers, <server>/<server>-<name>/ (internal/mcpskills; shared by all users, not in the skill search chain)
+  ├── archive/          # archived collections: archive.json (name, archived_at, color, icon, squad, cwd — no session index) + collections/<name>/ (instructions + memory moved here)
   ├── collections.json  # ordered user-created session collections + colours + per-collection {squad,cwd} profiles (General is virtual)
   ├── collections/      # per collection: <name>/instructions.md (internal/collectionctx)
   │                    #   + <name>/memory/<mem>.md, one file per memory (internal/collmem)
@@ -4315,6 +4316,7 @@ Two roots, resolved by [internal/paths/paths.go](internal/paths/paths.go):
   ├── lessons/          # per agent: <agent>/<id>.md, lessons learned from tool errors (internal/lessons)
   ├── logs/             # agent_tasks_*, agent_todo_*, agent_memory_*,
   │   │                 #   agent_statelog_*, agent_events_*, conversation_*
+  │   ├── archive/      #   conversation_<id>.json of ARCHIVED sessions (location is authoritative)
   │   └── uploads/      # web UI file uploads (per-session)
   ├── mailboxes/        # JSONL inter-agent mailboxes
   ├── index/            # semantic vector indexes (paths.IndexDir())
@@ -4944,12 +4946,31 @@ still pinned, watched, retained, and gets ask-user delivered.
 GC ([server/gc.go](server/gc.go) `activeFromRegistry`) treats them as live and
 retains their files — keeping them available for semantic-recall indexing.
 
-The Web UI lists archived sessions in an **Archived sessions dialog** opened from
-the account menu (see "Account menu"; [web/app.js](web/app.js)
-`openArchivedDialog`/`buildArchivedRow`, styles `.archived-modal*` in
-[web/css/features/dialogs.css](web/css/features/dialogs.css)): its own search box,
-and per row a title that opens the session read-only (closing the dialog),
-**Restore** (`unarchiveSession`, toast on success), Export and Delete. The TUI
+**Archive layout.** An archived session's conversation file lives in
+`$OMNIS_HOME/logs/archive/conversation_<id>.json` (`internal/sessions/archive_conv.go`):
+**the location is authoritative**, the `archived` flag is kept in step, and
+`ConversationPath` resolves either place. GC sweeps only top-level `logs/` files, so
+it never touches `logs/archive/`. Archived sessions stay in the in-memory registry
+(there is no session index on disk). `archived_with_collection` (on
+`ConversationFile`/`SessionMeta`) marks a session archived as part of its collection's
+archive. Boot repair (`repairArchives` in server: `RepairConversationLocations` +
+`RepairArchive` per owner root) fixes inconsistencies and **never deletes**.
+**`POST /api/sessions/:id/unarchive {collection_action: restore|general}`**: 409 when
+the session's collection is archived and no action is given; `restore` brings the
+collection back, `general` files the session under General; when the collection was
+deleted the session is restored to General (`moved_to_general`). Deleting an active
+collection keeps its name on its archived sessions.
+
+The Web UI lists archives in the **Archive dialog** opened from the account menu (see
+"Account menu"; [web/app.js](web/app.js) `openArchivedDialog`/`buildArchivedRow`,
+pure model [web/archive-model.js](web/archive-model.js), styles `.archived-modal*` in
+[web/css/features/dialogs.css](web/css/features/dialogs.css)). **Conversations** tab:
+its own search box, an archived-collection filter (the listing's `collection` filter
+on the raw name, plus `collection_status`), per row an origin + status badge, a title
+that opens the session read-only (closing the dialog), **Restore**
+(`unarchiveSession`, toast on success), Export and Delete. **Collections** tab: each
+archived collection with **Restore N** (the N most recent sessions marked
+`archived_with_collection`), **Show conversations** and **Delete**. The TUI
 keeps an `archivedPane` in the left column
 ([internal/tui/tui.go](internal/tui/tui.go), toggled with **Ctrl-A**; `a` archives
 the highlighted session, `u` unarchives, `d` deletes). Viewing an archived session
@@ -4973,7 +4994,7 @@ The web UI is a **two-column layout** like Claude Desktop
   **Sort by** submenu), the Pinned section, the bulk-select bar
   (`#tree-select-bar`, hidden), the **collection tree** (`ul#collection-tree`, the
   column's scroll region) and the **account button** (see "Account menu"; its
-  menu opens the archived sessions). The **Files** browser moved to the
+  menu opens the **Archive** dialog). The **Files** browser moved to the
   environment panel. `#sidebar`
   keeps its collapse-to-rail + resize machinery.
 - **Right** = `#chat-area` — the chat panes. (Settings open in a modal over it;
@@ -5161,6 +5182,24 @@ exactly one** ("move" semantics, flat — no nesting).
   are unchanged, so the `collection` code never collides with the `folders` code.
 - **No-op contract**: no `collections.json` ⇒ only General exists and every
   session shows under it.
+
+### Archiving collections
+
+A whole collection can be archived (collection ⋯ menu and Manage collections →
+**Archive…**) and later restored from the account menu's Archive dialog (Collections
+tab). Store: [internal/sessions/archive_collections.go](internal/sessions/archive_collections.go),
+`<root>/archive/archive.json` (archived collections only: name, `archived_at`, color,
+icon, squad, cwd) with the instructions and memory moved to
+`<root>/archive/collections/<name>/`. Routes ([server/collection_archive.go](server/collection_archive.go)):
+`POST /api/collections/:name/archive` (409 + a busy list when a session has a turn, a
+pending question or a running task; returns `archived_sessions` + `session_ids`),
+`GET /api/archive/collections`, `POST /api/archive/collections/:name/restore
+{sessions:N}` (only marked sessions, N clamped, most recent first; returns `restored`
++ `session_ids`), `DELETE /api/archive/collections/:name`,
+`GET /api/archive/session-collections`. Rules: an archived name cannot be created or
+renamed to; the agent collection resolver returns `""` (General) for a non-active
+collection; open chats of the collection close on archive and revive on restore
+(web). User docs: [web/docs/03-sessions.md](web/docs/03-sessions.md).
 
 ### Pinned sessions (sidebar "Pinned" section)
 

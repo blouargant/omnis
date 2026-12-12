@@ -25,6 +25,7 @@
 - **General is now Miscellaneous** — the collection for chats filed nowhere else is called Miscellaneous (Divers in French) and shows a double chat bubble.
 - **Full 1M window on Premium, cheaper long chats** — Premium (Claude Sonnet 5.5) now uses its 1M-token window, and long chats are summarised near 370k tokens to keep each call affordable; set `auto_compact_window` on a model in models.json to use more of it.
 - **Permission mode icon** — the composer shows the chat's permission mode as an icon; its menu lists the modes by name ("Bypass permissions", "Plan mode"…), with a tooltip describing each.
+- **Archive collections** — archive a whole collection with its chats, instructions and memory, then restore it (or only its latest chats) from the new Archive dialog, which also lists archived chats with their collection.
 
 ## 2.3 (in development) — Agents learn from their tool errors
 
