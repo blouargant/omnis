@@ -7765,6 +7765,7 @@ const ICON_COPY = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" s
 const ICON_RENAME = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>`;
 const ICON_ARCHIVE = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/></svg>`;
 const ICON_UNARCHIVE = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><path d="M12 16V9"/><polyline points="9 12 12 9 15 12"/></svg>`;
+const ICON_LIST_CHATS = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8"/><path d="M8 13h5"/></svg>`;
 const ICON_DELETE = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 011-1h4a1 1 0 011 1v2"/></svg>`;
 const ICON_EXPORT = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 9 12 4 17 9"/><line x1="12" y1="4" x2="12" y2="16"/></svg>`;
 const ICON_PIN = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76V6h6v4.76a2 2 0 0 0 1.11 1.79l1.78.9A2 2 0 0 1 19 15.24V17H5v-1.76a2 2 0 0 1 1.11-1.79l1.78-.9A2 2 0 0 0 9 10.76z"/><path d="M8 2h8"/></svg>`;
@@ -7984,14 +7985,15 @@ function rememberSessionMeta(s) {
   else archivedSessions.delete(s.id);
 }
 
-// sessionsQuery builds a paginated GET /api/sessions URL across ALL collections
-// (no `collection` filter): the tree's search over active sessions (current
-// sort), or the Archived sessions dialog (its own search, always recent order).
+// sessionsQuery builds a paginated GET /api/sessions URL: the tree's search
+// over active sessions of every collection (current sort), or the Archive
+// dialog's conversations (its own search and collection filter, recent order).
 function sessionsQuery(archived, offset, limit) {
   const p = new URLSearchParams();
   p.set("archived", archived ? "true" : "false");
   const q = (archived ? archivedSearch : sessionSearch).trim();
   if (q) p.set("q", q);
+  if (archived && archivedFilter) p.set("collection", archivedFilter);
   p.set("sort", archived ? "recent" : sessionSort);
   p.set("offset", String(offset));
   p.set("limit", String(limit));
@@ -8392,6 +8394,8 @@ if (els.pinnedSection) {
 // so archivedSessions knows those ids for the read-only guard.
 let archivedListEl = null;      // the open dialog's <ul>; null while closed
 let archivedSearch = "";        // the dialog's search query (q=)
+let archivedFilter = "";        // the dialog's collection filter (collection=, raw name)
+let archiveDialog = null;       // the open dialog's { showSessions(filter), refresh() }
 let archivedCount = 0;          // unfiltered archived total (account menu)
 let archivedDialogClose = null; // closes the open dialog
 
@@ -8406,11 +8410,12 @@ function appendArchivedRows(rows, { reset } = {}) {
 // updateArchivedChrome records the archived total for the account menu and
 // shows the open dialog's empty state.
 function updateArchivedChrome() {
-  if (!archivedSearch.trim()) archivedCount = archivedView.total;
+  const narrowed = !!archivedSearch.trim() || !!archivedFilter;
+  if (!narrowed) archivedCount = archivedView.total;
   if (!archivedListEl) return;
   const empty = archivedListEl.nextElementSibling;
   empty.hidden = archivedView.total > 0;
-  empty.textContent = archivedSearch.trim() ? tr("archived.noMatch") : tr("archived.empty");
+  empty.textContent = narrowed ? tr("archived.noMatch") : tr("archived.empty");
 }
 
 let archivedSentinel = null, archivedObserver = null;
@@ -8492,7 +8497,9 @@ function buildArchivedRow(s) {
   li.className = "archived-row";
   li.dataset.id = s.id;
   const name = s.title || s.id;
-  const meta = [collectionLabel(effectiveCollection(s))];
+  // The collection the session came from, as stored: it may be archived or
+  // deleted since (badge), so it is not folded into General like the tree does.
+  const meta = [collectionLabel(String(s.collection || "").trim() || GENERAL_COLLECTION)];
   const when = new Date(s.last_used_at);
   if (!isNaN(when.getTime())) meta.push(when.toLocaleString(I18N.locale, { dateStyle: "medium", timeStyle: "short" }));
   meta.push(trN("archived.turns", s.turns || 0));
@@ -8507,7 +8514,15 @@ function buildArchivedRow(s) {
       <button type="button" class="archived-icon-btn archived-delete">${ICON_DELETE}</button>
     </div>`;
   li.querySelector(".archived-row-title").textContent = name;
-  li.querySelector(".archived-row-meta").textContent = meta.join(" · ");
+  const metaEl = li.querySelector(".archived-row-meta");
+  metaEl.textContent = meta.join(" · ");
+  const badgeKey = window.ArchiveModel ? ArchiveModel.statusBadgeKey(s.collection_status) : null;
+  if (badgeKey) {
+    const badge = document.createElement("span");
+    badge.className = "archived-badge" + (s.collection_status === "deleted" ? " is-deleted" : "");
+    badge.textContent = tr(badgeKey);
+    metaEl.prepend(badge);
+  }
   const open = li.querySelector(".archived-row-open");
   open.setAttribute("data-tip", tr("archived.openTip"));
   open.addEventListener("click", () => {
@@ -8519,8 +8534,14 @@ function buildArchivedRow(s) {
   restore.setAttribute("data-tip", tr("archived.restoreTip"));
   restore.addEventListener("click", async () => {
     restore.disabled = true;
-    if (await unarchiveSession(s.id)) showToast(tr("archived.restored", { name }));
-    else { restore.disabled = false; showToast(tr("archived.restoreFailed"), "err"); }
+    const done = await unarchiveSession(s.id);
+    if (done === true) {
+      showToast(tr("archived.restored", { name }));
+      if (archiveDialog) archiveDialog.refresh();
+    } else {
+      restore.disabled = false;
+      if (done === false) showToast(tr("archived.restoreFailed"), "err");
+    }
   });
   const exp = li.querySelector(".archived-export");
   exp.setAttribute("data-tip", tr("menu.export"));
@@ -8542,27 +8563,106 @@ function buildArchivedRow(s) {
   return li;
 }
 
-// openArchivedDialog shows the archived sessions (account menu).
+// openArchivedDialog shows the Archive (account menu): a Conversations tab
+// (archived sessions, with a search and a collection filter) and a Collections
+// tab (archived collections: restore, show their conversations, delete).
 function openArchivedDialog() {
   if (archivedDialogClose) return;
-  const overlay = uiModalShell(tr("archived.title"));
+  const overlay = uiModalShell(tr("archive.title"));
   overlay.querySelector(".ui-modal").classList.add("archived-modal");
   const body = overlay.querySelector(".user-cmd-modal-body");
   body.innerHTML =
-    `<input type="search" class="archived-search" autocomplete="off" spellcheck="false" />` +
-    `<ul class="archived-modal-list"></ul>` +
-    `<div class="archived-modal-empty" hidden></div>`;
+    `<div class="archive-tabs" role="tablist">` +
+      `<button type="button" class="archive-tab" role="tab" data-tab="sessions"></button>` +
+      `<button type="button" class="archive-tab" role="tab" data-tab="collections"></button>` +
+    `</div>` +
+    `<div class="archive-pane" data-pane="sessions">` +
+      `<div class="archive-toolbar">` +
+        `<input type="search" class="archived-search" autocomplete="off" spellcheck="false" />` +
+        `<select class="select archive-filter"></select>` +
+      `</div>` +
+      `<ul class="archived-modal-list"></ul>` +
+      `<div class="archived-modal-empty" hidden></div>` +
+    `</div>` +
+    `<div class="archive-pane" data-pane="collections" hidden>` +
+      `<ul class="archive-coll-list"></ul>` +
+      `<div class="archived-modal-empty archive-coll-empty" hidden></div>` +
+    `</div>`;
+  const tabs = body.querySelectorAll(".archive-tab");
+  tabs[0].textContent = tr("archive.tab.conversations");
+  tabs[1].textContent = tr("archive.tab.collections");
   const search = body.querySelector(".archived-search");
   search.placeholder = tr("archived.search");
   search.setAttribute("aria-label", tr("archived.search"));
-  body.querySelector(".archived-modal-list").setAttribute("aria-label", tr("archived.title"));
+  const filter = body.querySelector(".archive-filter");
+  filter.setAttribute("aria-label", tr("archive.filter.label"));
+  body.querySelector(".archived-modal-list").setAttribute("aria-label", tr("archive.tab.conversations"));
+  const collList = body.querySelector(".archive-coll-list");
+  collList.setAttribute("aria-label", tr("archive.tab.collections"));
+  const collEmpty = body.querySelector(".archive-coll-empty");
   overlay.querySelector(".ui-modal-cancel").hidden = true;
   const ok = overlay.querySelector(".ui-modal-ok");
   ok.textContent = tr("common.close");
 
   archivedListEl = body.querySelector(".archived-modal-list");
   archivedSearch = "";
+  archivedFilter = "";
   resetArchivedView();
+
+  let tab = "sessions";
+  const showTab = (name) => {
+    tab = name;
+    for (const b of tabs) {
+      const on = b.dataset.tab === name;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-selected", on ? "true" : "false");
+    }
+    for (const pane of body.querySelectorAll(".archive-pane")) pane.hidden = pane.dataset.pane !== name;
+    if (name === "collections") loadCollectionsTab();
+    else setTimeout(() => search.focus(), 0);
+  };
+  for (const b of tabs) b.addEventListener("click", () => showTab(b.dataset.tab));
+
+  // The filter lists every collection an archived conversation came from.
+  const loadFilter = async () => {
+    let rows = [];
+    try {
+      const res = await apiFetch("/api/archive/session-collections", { cache: "no-store" });
+      if (res.ok) rows = (await res.json()).collections || [];
+    } catch (e) { console.error("archive filter:", e); }
+    if (archivedDialogClose !== close) return;
+    const opts = ArchiveModel.filterOptions(rows, tr);
+    if (archivedFilter && !opts.some((o) => o.value.toLowerCase() === archivedFilter.toLowerCase())) {
+      opts.push({ value: archivedFilter, label: archivedFilter, status: "" });
+    }
+    filter.innerHTML = "";
+    for (const o of opts) {
+      const opt = document.createElement("option");
+      opt.value = o.value;
+      const badge = ArchiveModel.statusBadgeKey(o.status);
+      opt.textContent = badge ? `${o.label} — ${tr(badge)}` : o.label;
+      filter.appendChild(opt);
+    }
+    const hit = opts.find((o) => o.value.toLowerCase() === archivedFilter.toLowerCase());
+    filter.value = hit ? hit.value : "";
+  };
+  filter.addEventListener("change", () => { archivedFilter = filter.value; resetArchivedView(); });
+
+  // The Collections tab: one row per archived collection.
+  let collSeq = 0;
+  const loadCollectionsTab = async () => {
+    const mySeq = ++collSeq;
+    let rows = [];
+    try {
+      const res = await apiFetch("/api/archive/collections", { cache: "no-store" });
+      if (res.ok) rows = (await res.json()).collections || [];
+    } catch (e) { console.error("archived collections:", e); }
+    if (mySeq !== collSeq || archivedDialogClose !== close) return;
+    collList.innerHTML = "";
+    for (const c of rows) collList.appendChild(buildArchivedCollectionRow(c));
+    collEmpty.hidden = rows.length > 0;
+    collEmpty.textContent = tr("archive.collectionsEmpty");
+  };
 
   let timer = null;
   search.addEventListener("input", () => {
@@ -8573,16 +8673,35 @@ function openArchivedDialog() {
   const close = () => {
     if (archivedDialogClose !== close) return;
     archivedDialogClose = null;
+    archiveDialog = null;
     clearTimeout(timer);
     overlay.remove();
     document.removeEventListener("keydown", onKey, true);
     if (archivedObserver) { archivedObserver.disconnect(); archivedObserver = null; }
     archivedSentinel = null;
     archivedListEl = null;
-    // A search narrowed archivedView: reload it unfiltered so the count holds.
-    if (archivedSearch.trim()) { archivedSearch = ""; reloadArchivedPrefix(); }
+    // A search or a filter narrowed archivedView: reload it unfiltered so the
+    // count holds.
+    if (archivedSearch.trim() || archivedFilter) { archivedSearch = ""; archivedFilter = ""; reloadArchivedPrefix(); }
   };
   archivedDialogClose = close;
+  archiveDialog = {
+    // showSessions opens the Conversations tab filtered on one collection.
+    showSessions(name) {
+      archivedFilter = name || "";
+      search.value = "";
+      archivedSearch = "";
+      loadFilter();
+      resetArchivedView();
+      showTab("sessions");
+    },
+    // refresh re-reads what an archive/restore/delete may have changed (the
+    // conversation rows are reloaded by loadSessions).
+    refresh() {
+      loadFilter();
+      if (tab === "collections") loadCollectionsTab();
+    },
+  };
   // Escape closes the dialog unless a confirm opened over it (Delete) — that
   // one handles its own keys.
   const onKey = (e) => {
@@ -8596,7 +8715,164 @@ function openArchivedDialog() {
   overlay.querySelector(".ui-modal-close").addEventListener("click", close);
   overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(); });
   document.addEventListener("keydown", onKey, true);
-  setTimeout(() => search.focus(), 0);
+  showTab("sessions");
+  loadFilter();
+}
+
+// buildArchivedCollectionRow renders one archived collection in the Archive
+// dialog: Restore (with some of its chats), Show conversations, Delete.
+function buildArchivedCollectionRow(c) {
+  const li = document.createElement("li");
+  li.className = "archived-row archive-coll-row";
+  const accent = collectionAccentVar(c.color);
+  if (accent) li.style.setProperty("--col-accent", accent);
+  li.innerHTML = `
+    <span class="archive-coll-glyph${c.color ? " tinted" : ""}" aria-hidden="true">${collectionGlyph(c)}</span>
+    <div class="archive-coll-info">
+      <span class="archived-row-title"></span>
+      <span class="archived-row-meta"></span>
+    </div>
+    <div class="archived-row-actions">
+      <button type="button" class="archived-restore">${ICON_UNARCHIVE}<span></span></button>
+      <button type="button" class="archived-icon-btn archive-coll-show">${ICON_LIST_CHATS}</button>
+      <button type="button" class="archived-icon-btn archived-delete">${ICON_DELETE}</button>
+    </div>`;
+  li.querySelector(".archived-row-title").textContent = c.name;
+  const meta = [];
+  const when = new Date(c.archived_at);
+  if (!isNaN(when.getTime()) && when.getFullYear() > 1) {
+    meta.push(tr("archive.archivedOn", { date: when.toLocaleDateString(I18N.locale, { dateStyle: "medium" }) }));
+  }
+  meta.push(trN("archive.sessions", c.archived_sessions || 0));
+  li.querySelector(".archived-row-meta").textContent = meta.join(" · ");
+  const restore = li.querySelector(".archived-restore");
+  restore.querySelector("span").textContent = tr("archived.restore");
+  restore.setAttribute("data-tip", tr("archive.restoreTip"));
+  restore.addEventListener("click", async () => {
+    const n = await promptRestoreCount(c);
+    if (n == null) return;
+    restore.disabled = true;
+    try {
+      const res = await apiFetch(`/api/archive/collections/${encodeURIComponent(c.name)}/restore`, {
+        method: "POST",
+        body: JSON.stringify({ sessions: n }),
+      });
+      const b = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        restore.disabled = false;
+        showToast(b.error || tr("archive.restoreFailed"), "err");
+        return;
+      }
+      showToast(trN("archive.restored", b.restored || 0, { name: c.name }));
+      await afterArchiveChange();
+    } catch (e) {
+      console.error(e);
+      restore.disabled = false;
+      showToast(tr("archive.restoreFailed"), "err");
+    }
+  });
+  const show = li.querySelector(".archive-coll-show");
+  show.setAttribute("data-tip", tr("archive.showConversations"));
+  show.setAttribute("aria-label", tr("archive.showConversations"));
+  show.addEventListener("click", () => { if (archiveDialog) archiveDialog.showSessions(c.name); });
+  const del = li.querySelector(".archived-delete");
+  del.setAttribute("data-tip", tr("menu.delete"));
+  del.setAttribute("aria-label", tr("menu.delete"));
+  del.addEventListener("click", async () => {
+    const ok = await uiConfirm({
+      title: tr("archive.deleteTitle"),
+      message: tr("archive.deleteMsg", { name: c.name }),
+      confirmText: tr("common.delete"),
+      cancelText: tr("common.cancel"),
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      const res = await apiFetch(`/api/archive/collections/${encodeURIComponent(c.name)}`, { method: "DELETE" });
+      if (!res.ok) {
+        const b = await res.json().catch(() => ({}));
+        showToast(b.error || tr("archive.deleteFailed"), "err");
+        return;
+      }
+      showToast(tr("archive.deleted", { name: c.name }));
+      await afterArchiveChange();
+    } catch (e) { console.error(e); }
+  });
+  return li;
+}
+
+// promptRestoreCount asks how many of an archived collection's chats come back
+// with it (the most recent first). Resolves the count, or null when cancelled.
+function promptRestoreCount(c) {
+  const restorable = Math.max(0, Number(c.restorable) || 0);
+  return new Promise((resolve) => {
+    const overlay = uiModalShell(tr("archive.restoreTitle", { name: c.name }));
+    const body = overlay.querySelector(".user-cmd-modal-body");
+    body.innerHTML = `<div class="ui-modal-message"></div>` +
+      `<label class="user-cmd-field"><span class="user-cmd-field-label"></span><input type="number" min="0" step="1" /></label>`;
+    body.querySelector(".ui-modal-message").textContent = restorable > 0
+      ? trN("archive.restorePrompt", restorable, { name: c.name })
+      : tr("archive.restoreNone", { name: c.name });
+    const field = body.querySelector(".user-cmd-field");
+    field.querySelector(".user-cmd-field-label").textContent = tr("archive.restoreCount");
+    const input = field.querySelector("input");
+    input.max = String(restorable);
+    input.value = String(ArchiveModel.defaultRestoreCount(restorable));
+    field.hidden = restorable === 0;
+    const ok = overlay.querySelector(".ui-modal-ok");
+    ok.textContent = tr("archived.restore");
+    overlay.querySelector(".ui-modal-cancel").textContent = tr("common.cancel");
+    let done = false;
+    const close = (val) => { if (done) return; done = true; overlay.remove(); document.removeEventListener("keydown", onKey, true); resolve(val); };
+    const submit = () => close(ArchiveModel.clampRestore(input.value, restorable));
+    ok.addEventListener("click", submit);
+    overlay.querySelector(".ui-modal-cancel").addEventListener("click", () => close(null));
+    overlay.querySelector(".ui-modal-close").addEventListener("click", () => close(null));
+    overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(null); });
+    const onKey = (e) => {
+      if (e.key === "Escape") { e.preventDefault(); close(null); }
+      else if (e.key === "Enter") { e.preventDefault(); submit(); }
+    };
+    document.addEventListener("keydown", onKey, true);
+    setTimeout(() => { if (restorable > 0) { input.focus(); input.select(); } else ok.focus(); }, 0);
+  });
+}
+
+// afterArchiveChange refreshes the tree, the archived conversations and the
+// open Archive dialog after a collection was archived, restored or deleted.
+async function afterArchiveChange() {
+  await loadSessions();
+  if (archiveDialog) archiveDialog.refresh();
+}
+
+// archiveCollection archives a collection with its chats (collection menu,
+// Manage collections). A chat still running a turn, waiting on a question or
+// running a background task blocks it: the server names them.
+async function archiveCollection(c) {
+  const n = c.active ?? c.count ?? 0;
+  const ok = await uiConfirm({
+    title: tr("archive.archiveTitle"),
+    message: trN("archive.archiveMsg", n, { name: c.name }),
+    confirmText: tr("archive.archiveConfirm"),
+    cancelText: tr("common.cancel"),
+  });
+  if (!ok) return;
+  try {
+    const res = await apiFetch(`/api/collections/${encodeURIComponent(c.name)}/archive`, { method: "POST" });
+    const b = await res.json().catch(() => ({}));
+    if (res.status === 409 && Array.isArray(b.busy)) {
+      const names = b.busy.map((x) => x.title || x.id).join(", ");
+      showToast(tr("archive.busy", { names }), "err");
+      return;
+    }
+    if (!res.ok) {
+      showToast(b.error || tr("archive.archiveFailed"), "err");
+      return;
+    }
+    forgetGroupKey(c.name);
+    showToast(trN("archive.archived", b.archived_sessions || 0, { name: c.name }));
+    await afterArchiveChange();
+  } catch (e) { console.error(e); }
 }
 
 function setSessionBusy(sessionId, busy) {
@@ -8897,8 +9173,8 @@ async function fetchSessionMeta(id) {
   return null;
 }
 
-// openCollectionCtxMenu offers Edit context / Rename / Change colour / Delete
-// for a user collection, reusing the themed context-menu renderer shared with
+// openCollectionCtxMenu offers Edit context / Rename / Change colour / Archive /
+// Delete for a user collection, reusing the themed context-menu renderer shared with
 // the Folders/session menus. General offers its memories and Select.
 function openCollectionCtxMenu(ev, c) {
   // "Select" enters bulk select on this group; it is unavailable while searching
@@ -8916,6 +9192,7 @@ function openCollectionCtxMenu(ev, c) {
     SEP,
     select,
     SEP,
+    [tr("archive.archiveMenu"), () => archiveCollection(c), { icon: ICON_ARCHIVE }],
     [tr("common.delete"), () => deleteCollection(c.name), { icon: ICON_DELETE }],
   ]);
 }
@@ -10287,6 +10564,7 @@ function openManageCollections() {
           iconBtn(ICON_FOLDER, tr("collections.editContext"), () => editCollectionContext(c)),
           iconBtn(ICON_RENAME, tr("common.rename"), () => renameCollection(c.name)),
           iconBtn(ICON_SWATCH, tr("collections.changeIconColor"), () => changeCollectionColor(c)),
+          iconBtn(ICON_ARCHIVE, tr("archive.archiveMenu"), () => archiveCollection(c)),
           iconBtn(ICON_DELETE, tr("common.delete"), () => deleteCollection(c.name)),
         );
         acts.lastChild.classList.add("danger");
@@ -10562,12 +10840,28 @@ async function archiveSession(id) {
 }
 
 // unarchiveSession restores an archived session to active and re-enables chat.
-// Resolves to whether it worked.
-async function unarchiveSession(id) {
+// When its collection is archived the user chooses: restore the collection
+// too, or file the session under General. Resolves true when it worked, false
+// on an error, null when the user dismissed that choice.
+async function unarchiveSession(id, collectionAction) {
   try {
-    const res = await apiFetch(`/api/sessions/${id}/unarchive`, { method: "POST" });
+    const opts = { method: "POST" };
+    if (collectionAction) opts.body = JSON.stringify({ collection_action: collectionAction });
+    const res = await apiFetch(`/api/sessions/${id}/unarchive`, opts);
+    if (res.status === 409 && !collectionAction) {
+      const b = await res.json().catch(() => ({}));
+      if (b.collection_status === "archived") {
+        const action = await askCollectionAction(b.collection || "");
+        if (!action) return null;
+        return unarchiveSession(id, action);
+      }
+      throw new Error(b.error || "HTTP 409");
+    }
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const meta = await res.json().catch(() => ({}));
+    if (meta.moved_to_general) showToast(tr("archive.movedToGeneral"));
     await loadSessions();
+    if (archiveDialog && collectionAction === "restore") archiveDialog.refresh();
     if (panelsWithTab(id).length) {
       subscribeSessionEvents(id);
       applySessionUI(id);
@@ -10577,6 +10871,33 @@ async function unarchiveSession(id) {
     console.error("failed to unarchive session:", e);
     return false;
   }
+}
+
+// askCollectionAction asks what to do with a restored session whose collection
+// is archived: "restore" the collection too (confirm), or "general" (the other
+// button). Closing the dialog resolves null: nothing is restored.
+function askCollectionAction(name) {
+  return new Promise((resolve) => {
+    const overlay = uiModalShell(tr("archive.collectionArchivedTitle"));
+    overlay.querySelector(".user-cmd-modal-body").innerHTML = `<div class="ui-modal-message"></div>`;
+    overlay.querySelector(".ui-modal-message").textContent = tr("archive.restoreCollectionToo", { name });
+    const ok = overlay.querySelector(".ui-modal-ok");
+    ok.textContent = tr("archive.restoreCollection");
+    const general = overlay.querySelector(".ui-modal-cancel");
+    general.textContent = tr("archive.moveToGeneral");
+    let done = false;
+    const close = (val) => { if (done) return; done = true; overlay.remove(); document.removeEventListener("keydown", onKey, true); resolve(val); };
+    ok.addEventListener("click", () => close("restore"));
+    general.addEventListener("click", () => close("general"));
+    overlay.querySelector(".ui-modal-close").addEventListener("click", () => close(null));
+    overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) close(null); });
+    const onKey = (e) => {
+      if (e.key === "Escape") { e.preventDefault(); close(null); }
+      else if (e.key === "Enter") { e.preventDefault(); close("restore"); }
+    };
+    document.addEventListener("keydown", onKey, true);
+    setTimeout(() => ok.focus(), 0);
+  });
 }
 
 function startRename(li, id, currentTitle) {
@@ -11617,7 +11938,7 @@ function openAccountMenu() {
     sep.className = "folder-ctx-sep";
     m.appendChild(sep);
   }
-  m.appendChild(accountMenuItem(ICON_ARCHIVE, tr("archived.title"), openArchivedDialog, archivedCount ? String(archivedCount) : ""));
+  m.appendChild(accountMenuItem(ICON_ARCHIVE, tr("archive.title"), openArchivedDialog, archivedCount ? String(archivedCount) : ""));
   const sepArchived = document.createElement("div");
   sepArchived.className = "folder-ctx-sep";
   m.appendChild(sepArchived);
