@@ -407,6 +407,11 @@ func (c *Collections) AddCollection(name string) ([]string, bool, error) {
 	if indexOfFold(f.Collections, name) >= 0 {
 		return f.Collections, false, nil // already present — idempotent
 	}
+	if archived, err := c.isArchivedLocked(name); err != nil {
+		return nil, false, err
+	} else if archived {
+		return nil, false, ErrArchivedName
+	}
 	f.Collections = append(f.Collections, name)
 	if err := c.saveFileLocked(f); err != nil {
 		return nil, false, err
@@ -474,6 +479,11 @@ func (c *Collections) RenameCollection(old, newName string) ([]string, bool, err
 	// stored casing. A collision with a *different* existing entry is rejected.
 	if j := indexOfFold(names, newName); j >= 0 && j != i {
 		return names, false, fmt.Errorf("collection %q already exists", newName)
+	}
+	if archived, err := c.isArchivedLocked(newName); err != nil {
+		return nil, false, err
+	} else if archived {
+		return nil, false, ErrArchivedName
 	}
 	oldCanon := names[i]
 	renamed := !strings.EqualFold(oldCanon, newName)
