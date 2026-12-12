@@ -79,6 +79,9 @@ type SessionMeta struct {
 	// indexes) and are surfaced in a separate panel by the UI surfaces. The flag
 	// is persisted in the conversation file so it survives server restarts.
 	Archived bool `json:"archived,omitempty"`
+	// ArchivedWithCollection is set when the session was archived as part of
+	// archiving its whole collection.
+	ArchivedWithCollection bool `json:"archived_with_collection,omitempty"`
 	// Hidden marks a utility session that should not appear in the sidebar
 	// session list (e.g. the in-Settings "Settings assistant" Helper session).
 	// Hidden sessions are otherwise fully functional and persisted — they stay
@@ -290,25 +293,41 @@ func (r *Registry) MarkIndexed(id string) {
 	}
 }
 
-// SetArchived sets (or clears) the archived flag on a session. The flag is
-// persisted to disk asynchronously so it survives server restarts. Returns
-// true when a session was found. Archived sessions remain in the registry so
-// the GC keeps their files (see server/gc.go activeFromRegistry).
+// SetArchived sets (or clears) the archived flag on a session and persists it
+// synchronously by moving the conversation file between logs/ and
+// logs/archive/. Returns true when a session was found. Archived sessions
+// remain in the registry so the GC keeps their files (see server/gc.go
+// activeFromRegistry).
 func (r *Registry) SetArchived(id string, v bool) bool {
+	return r.setArchived(id, v, false)
+}
+
+// ArchiveWithCollection archives a session as part of archiving its whole
+// collection (the conversation file carries the marker).
+func (r *Registry) ArchiveWithCollection(id string) bool {
+	return r.setArchived(id, true, true)
+}
+
+func (r *Registry) setArchived(id string, v, withCollection bool) bool {
 	r.mu.Lock()
 	m, ok := r.items[id]
 	if ok {
 		m.Archived = v
+		m.ArchivedWithCollection = v && withCollection
 	}
 	r.mu.Unlock()
 	if !ok {
 		return false
 	}
-	go func() {
-		if err := SetConversationArchived(id, v); err != nil {
-			log.Printf("sessions: failed to persist archived flag for session %s: %v", id, err)
-		}
-	}()
+	var err error
+	if v {
+		err = ArchiveConversation(id, withCollection)
+	} else {
+		err = UnarchiveConversation(id)
+	}
+	if err != nil {
+		log.Printf("sessions: failed to persist archived state for session %s: %v", id, err)
+	}
 	return true
 }
 

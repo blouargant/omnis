@@ -362,6 +362,10 @@ func ConfigLayerCandidates(name string) []string {
 // statelog, and the global event log all land here.
 func LogsDir() string { return filepath.Join(Home(), "logs") }
 
+// ArchiveLogsDir returns LogsDir()/archive — where archived conversation files
+// live (moved there by sessions.ArchiveConversation).
+func ArchiveLogsDir() string { return filepath.Join(LogsDir(), "archive") }
+
 // UploadsDir returns Home()/logs/uploads — per-session web UI uploads.
 func UploadsDir() string { return filepath.Join(LogsDir(), "uploads") }
 

@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -48,23 +49,40 @@ func (c *conv) LastAt() time.Time {
 
 // convPath is the on-disk path of a session's conversation file.
 func convPath(id string) string {
-	return filepath.Join(paths.LogsDir(), "conversation_"+id+".json")
+	name := "conversation_" + id + ".json"
+	active := filepath.Join(paths.LogsDir(), name)
+	if _, err := os.Stat(active); err == nil {
+		return active
+	}
+	arch := filepath.Join(paths.ArchiveLogsDir(), name)
+	if _, err := os.Stat(arch); err == nil {
+		return arch
+	}
+	return active
 }
 
 // listSessionIDs returns the ids of every persisted conversation, sorted.
 func listSessionIDs() []string {
-	entries, err := os.ReadDir(paths.LogsDir())
-	if err != nil {
-		return nil
-	}
 	var out []string
-	for _, e := range entries {
-		name := e.Name()
-		if !strings.HasPrefix(name, "conversation_") || !strings.HasSuffix(name, ".json") {
+	seen := map[string]bool{}
+	for _, dir := range []string{paths.LogsDir(), paths.ArchiveLogsDir()} {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
 			continue
 		}
-		out = append(out, strings.TrimSuffix(strings.TrimPrefix(name, "conversation_"), ".json"))
+		for _, e := range entries {
+			name := e.Name()
+			if !strings.HasPrefix(name, "conversation_") || !strings.HasSuffix(name, ".json") {
+				continue
+			}
+			id := strings.TrimSuffix(strings.TrimPrefix(name, "conversation_"), ".json")
+			if !seen[id] {
+				seen[id] = true
+				out = append(out, id)
+			}
+		}
 	}
+	sort.Strings(out)
 	return out
 }
 

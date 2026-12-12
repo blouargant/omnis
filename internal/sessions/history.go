@@ -156,6 +156,9 @@ type ConversationFile struct {
 	UserID   string `json:"user_id,omitempty"`
 	Squad    string `json:"squad,omitempty"`
 	Archived bool   `json:"archived,omitempty"`
+	// ArchivedWithCollection marks a session archived as part of archiving its
+	// whole collection (as opposed to individually).
+	ArchivedWithCollection bool `json:"archived_with_collection,omitempty"`
 	// Hidden marks a utility session kept out of the sidebar list (see
 	// SessionMeta.Hidden). Persisted so the flag survives a server restart.
 	Hidden bool `json:"hidden,omitempty"`
@@ -195,9 +198,20 @@ type ConversationFile struct {
 	Turns    []ConversationTurn `json:"turns"`
 }
 
-// ConversationPath returns the on-disk path for a session's conversation file.
+// ConversationPath returns the on-disk path for a session's conversation file:
+// the active path if it exists, else the archive path if it exists, else the
+// active path (where a new file would be created).
 func ConversationPath(sessionID string) string {
-	return filepath.Join(logsDir(), fmt.Sprintf("conversation_%s.json", sessionID))
+	name := fmt.Sprintf("conversation_%s.json", sessionID)
+	active := filepath.Join(logsDir(), name)
+	if _, err := os.Stat(active); err == nil {
+		return active
+	}
+	arch := filepath.Join(paths.ArchiveLogsDir(), name)
+	if _, err := os.Stat(arch); err == nil {
+		return arch
+	}
+	return active
 }
 
 // LoadConversationFile reads a session's conversation file, transparently
@@ -242,7 +256,8 @@ func SaveConversationFile(sessionID string, f *ConversationFile) error {
 	if f.UserID == "" {
 		f.UserID = UserID()
 	}
-	dir := logsDir()
+	target := ConversationPath(sessionID)
+	dir := filepath.Dir(target)
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return err
 	}
@@ -272,7 +287,7 @@ func SaveConversationFile(sessionID string, f *ConversationFile) error {
 		_ = os.Remove(tmpName)
 		return err
 	}
-	if err := os.Rename(tmpName, ConversationPath(sessionID)); err != nil {
+	if err := os.Rename(tmpName, target); err != nil {
 		_ = os.Remove(tmpName)
 		return err
 	}
@@ -528,8 +543,11 @@ func DeleteConversationFile(sessionID string) {
 	mu := convLock(sessionID)
 	mu.Lock()
 	defer mu.Unlock()
-	if err := os.Remove(ConversationPath(sessionID)); err != nil && !os.IsNotExist(err) {
-		log.Printf("history: failed to delete conversation %s: %v", sessionID, err)
+	name := fmt.Sprintf("conversation_%s.json", sessionID)
+	for _, dir := range []string{logsDir(), paths.ArchiveLogsDir()} {
+		if err := os.Remove(filepath.Join(dir, name)); err != nil && !os.IsNotExist(err) {
+			log.Printf("history: failed to delete conversation %s: %v", sessionID, err)
+		}
 	}
 }
 
@@ -557,46 +575,60 @@ func DeleteSessionLogs(userID, sessionID string) {
 // LoadPersistedSessions scans logs/ for conversation_*.json files and returns
 // a SessionMeta for each, so the sidebar populates after a process restart.
 func LoadPersistedSessions() []*SessionMeta {
-	entries, err := os.ReadDir(logsDir())
-	if err != nil {
-		return nil
-	}
 	var out []*SessionMeta
-	for _, e := range entries {
-		name := e.Name()
-		if !strings.HasPrefix(name, "conversation_") || !strings.HasSuffix(name, ".json") {
+	seen := map[string]bool{}
+	for _, dir := range []string{logsDir(), paths.ArchiveLogsDir()} {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
 			continue
 		}
-		id := strings.TrimSuffix(strings.TrimPrefix(name, "conversation_"), ".json")
-		f, err := LoadConversationFile(id)
-		if err != nil || f == nil || (len(f.Turns) == 0 && len(f.PendingQuestions) == 0) {
-			continue
+		for _, e := range entries {
+			name := e.Name()
+			if !strings.HasPrefix(name, "conversation_") || !strings.HasSuffix(name, ".json") {
+				continue
+			}
+			id := strings.TrimSuffix(strings.TrimPrefix(name, "conversation_"), ".json")
+			if seen[id] {
+				continue
+			}
+			seen[id] = true
+			if m := persistedMeta(id); m != nil {
+				out = append(out, m)
+			}
 		}
-		created, lastUsed := sessionTimes(f)
-		uid := f.UserID
-		if uid == "" {
-			uid = UserID()
-		}
-		out = append(out, &SessionMeta{
-			ID:               id,
-			Title:            f.Title,
-			Squad:            f.Squad,
-			Archived:         f.Archived,
-			Hidden:           f.Hidden,
-			Pinned:           f.Pinned,
-			PermissionMode:   f.PermissionMode,
-			Goal:             f.Goal,
-			Cwd:              f.Cwd,
-			Collection:       f.Collection,
-			ParentID:         f.ParentID,
-			PendingQuestions: f.PendingQuestions,
-			UserID:           uid,
-			CreatedAt:        created,
-			LastUsedAt:       lastUsed,
-			Turns:            len(f.Turns),
-		})
 	}
 	return out
+}
+
+func persistedMeta(id string) *SessionMeta {
+	f, err := LoadConversationFile(id)
+	if err != nil || f == nil || (len(f.Turns) == 0 && len(f.PendingQuestions) == 0) {
+		return nil
+	}
+	created, lastUsed := sessionTimes(f)
+	uid := f.UserID
+	if uid == "" {
+		uid = UserID()
+	}
+	return &SessionMeta{
+		ID:                     id,
+		Title:                  f.Title,
+		Squad:                  f.Squad,
+		Archived:               f.Archived,
+		ArchivedWithCollection: f.ArchivedWithCollection,
+		Hidden:                 f.Hidden,
+		Pinned:                 f.Pinned,
+		PermissionMode:         f.PermissionMode,
+		Goal:                   f.Goal,
+		Cwd:                    f.Cwd,
+		Collection:             f.Collection,
+		ParentID:               f.ParentID,
+		PendingQuestions:       f.PendingQuestions,
+		UserID:                 uid,
+		CreatedAt:              created,
+		LastUsedAt:             lastUsed,
+		Turns:                  len(f.Turns),
+	}
 }
 
 // sessionTimes derives a session's created/last-used times from its turns, or
