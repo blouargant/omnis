@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"net/http"
 	"os"
 	"strings"
@@ -157,6 +158,10 @@ func handleCreateCollection(d serverDeps) gin.HandlerFunc {
 		}
 		cols := collectionsFor(c)
 		if _, _, err := cols.AddCollection(name); err != nil {
+			if errors.Is(err, sessions.ErrArchivedName) {
+				c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+				return
+			}
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
@@ -216,6 +221,10 @@ func handleUpdateCollection(d serverDeps) gin.HandlerFunc {
 				return
 			}
 			_, ok, err := cols.RenameCollection(old, newName)
+			if errors.Is(err, sessions.ErrArchivedName) {
+				c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+				return
+			}
 			if err != nil {
 				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 				return

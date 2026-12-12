@@ -810,21 +810,18 @@ func newEngine(d serverDeps) *gin.Engine {
 	// POST /api/sessions/:id/unarchive — restore an archived session to active.
 	// Re-pin it to the current generation and restart its push watcher so
 	// background mailbox turns are delivered again.
-	auth.POST("/sessions/:id/unarchive", func(c *gin.Context) {
-		id := c.Param("id")
-		if !unarchiveSessionCore(d, id) {
-			c.JSON(http.StatusNotFound, gin.H{"error": "session not found"})
-			return
-		}
-		meta, _ := d.Registry.Get(id)
-		c.JSON(http.StatusOK, meta)
-	})
+	auth.POST("/sessions/:id/unarchive", handleUnarchiveSession(d))
 	// Collections — thematic folders that group sessions in the sidebar. General
 	// is a virtual bucket for un-filed sessions (empty Collection field).
 	auth.GET("/collections", handleListCollections(d))
 	auth.POST("/collections", handleCreateCollection(d))
 	auth.PATCH("/collections/:name", handleUpdateCollection(d))
 	auth.DELETE("/collections/:name", handleDeleteCollection(d))
+	auth.POST("/collections/:name/archive", handleArchiveCollection(d))
+	auth.GET("/archive/collections", handleListArchivedCollections(d))
+	auth.POST("/archive/collections/:name/restore", handleRestoreArchivedCollection(d))
+	auth.DELETE("/archive/collections/:name", handleDeleteArchivedCollection(d))
+	auth.GET("/archive/session-collections", handleArchivedSessionCollections(d))
 	auth.POST("/collections/:name/icon-suggestions", handleIconSuggestions(d))
 	auth.POST("/icon-search", handleIconSearch(d))
 	auth.GET("/collections/:name/context", handleGetCollectionContext(d))

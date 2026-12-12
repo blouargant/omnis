@@ -80,8 +80,17 @@ func handleListSessions(d serverDeps) gin.HandlerFunc {
 			if (pinnedFilter == "true" && !m.Pinned) || (pinnedFilter == "false" && m.Pinned) {
 				continue
 			}
-			if filterColl && !strings.EqualFold(effectiveCollection(m, known), collection) {
-				continue
+			if filterColl {
+				if wantArchived {
+					// An archived session keeps its own collection name, which may
+					// be archived or deleted: match the raw name, General = blank.
+					if !strings.EqualFold(sessions.NormalizeCollectionName(m.Collection),
+						sessions.NormalizeCollectionName(collection)) {
+						continue
+					}
+				} else if !strings.EqualFold(effectiveCollection(m, known), collection) {
+					continue
+				}
 			}
 			if q != "" && !strings.Contains(strings.ToLower(sessionDisplayName(m)), q) &&
 				!strings.Contains(strings.ToLower(m.ID), q) {
@@ -117,8 +126,25 @@ func handleListSessions(d serverDeps) gin.HandlerFunc {
 		if page == nil {
 			page = []*sessions.SessionMeta{}
 		}
+		var rows any = page
+		if wantArchived {
+			// Each archived row says whether its collection is still around.
+			cols := collectionsFor(c)
+			status := map[string]string{}
+			withStatus := make([]archivedSessionRow, 0, len(page))
+			for _, m := range page {
+				k := strings.ToLower(sessions.NormalizeCollectionName(m.Collection))
+				st, ok := status[k]
+				if !ok {
+					st = cols.CollectionStatus(k)
+					status[k] = st
+				}
+				withStatus = append(withStatus, archivedSessionRow{SessionMeta: m, CollectionStatus: st})
+			}
+			rows = withStatus
+		}
 		c.JSON(http.StatusOK, gin.H{
-			"sessions": page,
+			"sessions": rows,
 			"total":    total,
 			"offset":   offset,
 			"limit":    limit,
@@ -166,4 +192,11 @@ func sessionDisplayName(m *sessions.SessionMeta) string {
 		return m.Title
 	}
 	return m.ID
+}
+
+// archivedSessionRow is a session of an archived listing plus the state of the
+// collection it came from (general, active, archived or deleted).
+type archivedSessionRow struct {
+	*sessions.SessionMeta
+	CollectionStatus string `json:"collection_status"`
 }
