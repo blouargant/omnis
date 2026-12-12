@@ -800,34 +800,11 @@ func newEngine(d serverDeps) *gin.Engine {
 	// generation: the push watcher stops and the generation pin is released.
 	auth.POST("/sessions/:id/archive", func(c *gin.Context) {
 		id := c.Param("id")
-		if !d.Registry.SetArchived(id, true) {
+		if !archiveSessionCore(d, id, false) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "session not found"})
 			return
 		}
-		if d.Scheduler != nil {
-			d.Scheduler.RemoveLoopsForSession(id)
-		}
-		if d.Events != nil {
-			d.Events.RemoveForSession(ownerOfSession(d, id), id)
-		}
-		if d.PushMgr != nil {
-			d.PushMgr.Stop(id)
-		}
-		if d.Manager != nil {
-			d.Manager.Release(id)
-		}
-		// Archiving detaches the session from its generation; drop its transient
-		// per-session stores too so an archived session leaves nothing stranded.
-		forgetSessionState(d, id)
-		if d.PushEvents != nil {
-			d.PushEvents.notify(id)
-		}
-		// Archiving is a natural session-end signal: index the session now
-		// rather than waiting for the idle indexer's staleness threshold.
 		meta, _ := d.Registry.Get(id)
-		if meta != nil && d.EventBus != nil {
-			indexSession(d.Registry, d.EventBus, meta.UserID, id)
-		}
 		c.JSON(http.StatusOK, meta)
 	})
 	// POST /api/sessions/:id/unarchive — restore an archived session to active.
@@ -835,22 +812,9 @@ func newEngine(d serverDeps) *gin.Engine {
 	// background mailbox turns are delivered again.
 	auth.POST("/sessions/:id/unarchive", func(c *gin.Context) {
 		id := c.Param("id")
-		if !d.Registry.SetArchived(id, false) {
+		if !unarchiveSessionCore(d, id) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "session not found"})
 			return
-		}
-		userID := sessions.UserID()
-		if meta, ok := d.Registry.Get(id); ok && meta.UserID != "" {
-			userID = meta.UserID
-		}
-		if d.Manager != nil {
-			d.Manager.Pin(id)
-		}
-		if d.PushMgr != nil {
-			d.PushMgr.Watch(d.rootCtx, d, id, userID)
-		}
-		if d.PushEvents != nil {
-			d.PushEvents.notify(id)
 		}
 		meta, _ := d.Registry.Get(id)
 		c.JSON(http.StatusOK, meta)

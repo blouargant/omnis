@@ -319,6 +319,11 @@ func handleDeleteCollection(d serverDeps) gin.HandlerFunc {
 		}
 		// Only the acting user's sessions fall back (all sessions outside cookie mode).
 		for _, m := range d.Registry.ListFor(requestLogin(c)) {
+			// An archived session keeps the name: the collection may be
+			// restored from the archive, or the session found by it.
+			if m.Archived {
+				continue
+			}
 			if strings.EqualFold(sessions.NormalizeCollectionName(m.Collection), name) {
 				d.Registry.SetCollection(m.ID, "") // → General
 			}

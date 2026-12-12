@@ -123,21 +123,7 @@ func createRunSession(d serverDeps, owner, squad, collection, title string) stri
 // archiveScheduledSession sets a finished scheduled-run session read-only and
 // detaches it from its generation, mirroring the archive route.
 func archiveScheduledSession(d serverDeps, id string) {
-	if !d.Registry.SetArchived(id, true) {
-		return
-	}
-	if d.Events != nil {
-		d.Events.RemoveForSession(ownerOfSession(d, id), id)
-	}
-	if d.PushMgr != nil {
-		d.PushMgr.Stop(id)
-	}
-	if d.Manager != nil {
-		d.Manager.Release(id)
-	}
-	if d.PushEvents != nil {
-		d.PushEvents.notify(id)
-	}
+	archiveSessionCore(d, id, false)
 }
 
 // scheduledTitle derives a short, recognisable sidebar title for a scheduled run.

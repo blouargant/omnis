@@ -327,6 +327,8 @@ func run() error {
 	agent.SetFileChangeHook(infra.LSP().NotifyChange)
 	defer agent.SetFileChangeHook(nil)
 
+	// Settle an interrupted archive before the registry reads the files.
+	repairArchives(cookie != nil)
 	registry := sessions.NewRegistry()
 
 	// Inject a collection's persistent context (instructions + memory) into the
@@ -336,13 +338,12 @@ func run() error {
 	// memory. General/blank collections resolve to "" ⇒ no instructions block,
 	// but General's own memory is still injected. Process-wide (the registry
 	// survives hot-reload), server-only: CLI/TUI leave it nil.
-	agent.SetCollectionResolver(func(sessionID string) string {
-		m, ok := registry.Get(sessionID)
-		if !ok {
-			return ""
+	agent.SetCollectionResolver(collectionResolver(registry, func(owner string) string {
+		if cookie == nil {
+			return userRoot("")
 		}
-		return sessions.NormalizeCollectionName(m.Collection)
-	})
+		return userRoot(owner)
+	}))
 	defer agent.SetCollectionResolver(nil)
 	// Hidden utility sessions (Settings assistant, drafting assistants, session
 	// search) get no collection memory block; their turns are also memory
