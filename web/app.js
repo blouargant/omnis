@@ -8765,6 +8765,7 @@ function buildArchivedCollectionRow(c) {
       }
       showToast(trN("archive.restored", b.restored || 0, { name: c.name }));
       await afterArchiveChange();
+      for (const id of b.session_ids || []) reviveRestoredSession(id);
     } catch (e) {
       console.error(e);
       restore.disabled = false;
@@ -8796,7 +8797,10 @@ function buildArchivedCollectionRow(c) {
       }
       showToast(tr("archive.deleted", { name: c.name }));
       await afterArchiveChange();
-    } catch (e) { console.error(e); }
+    } catch (e) {
+      console.error(e);
+      showToast(tr("archive.deleteFailed"), "err");
+    }
   });
   return li;
 }
@@ -8849,10 +8853,11 @@ async function afterArchiveChange() {
 // Manage collections). A chat still running a turn, waiting on a question or
 // running a background task blocks it: the server names them.
 async function archiveCollection(c) {
-  const n = c.active ?? c.count ?? 0;
+  // No exact client-side count of its non-archived chats (pinned ones are
+  // counted apart), so the message names none.
   const ok = await uiConfirm({
     title: tr("archive.archiveTitle"),
-    message: trN("archive.archiveMsg", n, { name: c.name }),
+    message: tr("archive.archiveMsg", { name: c.name }),
     confirmText: tr("archive.archiveConfirm"),
     cancelText: tr("common.cancel"),
   });
@@ -8869,9 +8874,11 @@ async function archiveCollection(c) {
       showToast(b.error || tr("archive.archiveFailed"), "err");
       return;
     }
+    for (const id of b.session_ids || []) setAsideArchivedSession(id);
     forgetGroupKey(c.name);
     showToast(trN("archive.archived", b.archived_sessions || 0, { name: c.name }));
     await afterArchiveChange();
+    saveLayout();
   } catch (e) { console.error(e); }
 }
 
@@ -10822,20 +10829,38 @@ async function deleteSession(id, li) {
 async function archiveSession(id) {
   try {
     await apiFetch(`/api/sessions/${id}/archive`, { method: "POST" });
-    unsubscribeSessionEvents(id);
-    const meta = sessionMeta.get(id);
-    if (meta) meta.archived = true;
-    dropRevealedRow(id);
-    disposeSessionTerminals(id);
-    // Close its tab in every pane — an archived session is set aside, so it
-    // shouldn't stay open. Its DOM stays cached in sessionContainers, so
-    // opening it from the Archived sessions dialog re-mounts the read-only
-    // history.
-    closeTabEverywhere(id);
+    setAsideArchivedSession(id);
     await loadSessions();
     saveLayout();
   } catch (e) {
     console.error("failed to archive session:", e);
+  }
+}
+
+// setAsideArchivedSession updates the client for a session the server just
+// archived: no more push events, its terminals gone, and its tab closed in
+// every pane — an archived session is set aside, so it shouldn't stay open.
+// Its DOM stays cached in sessionContainers, so opening it from the Archive
+// dialog re-mounts the read-only history.
+function setAsideArchivedSession(id) {
+  unsubscribeSessionEvents(id);
+  const meta = sessionMeta.get(id);
+  if (meta) meta.archived = true;
+  archivedSessions.add(id);
+  dropRevealedRow(id);
+  disposeSessionTerminals(id);
+  closeTabEverywhere(id);
+}
+
+// reviveRestoredSession makes a session the server just unarchived live again
+// in any tab still showing it (push events, composer re-enabled).
+function reviveRestoredSession(id) {
+  const meta = sessionMeta.get(id);
+  if (meta) meta.archived = false;
+  archivedSessions.delete(id);
+  if (panelsWithTab(id).length) {
+    subscribeSessionEvents(id);
+    applySessionUI(id);
   }
 }
 
@@ -10862,10 +10887,7 @@ async function unarchiveSession(id, collectionAction) {
     if (meta.moved_to_general) showToast(tr("archive.movedToGeneral"));
     await loadSessions();
     if (archiveDialog && collectionAction === "restore") archiveDialog.refresh();
-    if (panelsWithTab(id).length) {
-      subscribeSessionEvents(id);
-      applySessionUI(id);
-    }
+    reviveRestoredSession(id);
     return true;
   } catch (e) {
     console.error("failed to unarchive session:", e);

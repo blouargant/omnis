@@ -93,6 +93,9 @@ func (f *archFixture) archiveThreeSessions() (a, b, pre string) {
 	if out["archived_sessions"] != float64(2) {
 		f.t.Fatalf("archived_sessions = %v", out["archived_sessions"])
 	}
+	if got := archIDs(out); len(got) != 2 || !got[a] || !got[b] {
+		f.t.Fatalf("session_ids = %v", out["session_ids"])
+	}
 	return
 }
 
@@ -118,6 +121,18 @@ func TestArchiveCollectionRoute(t *testing.T) {
 	if w := f.do("POST", "/api/collections/Nope/archive", "{}"); w.Code != 404 {
 		t.Fatalf("unknown: %d", w.Code)
 	}
+}
+
+// archIDs reads a response's session_ids as a set.
+func archIDs(out map[string]any) map[string]bool {
+	set := map[string]bool{}
+	list, _ := out["session_ids"].([]any)
+	for _, v := range list {
+		if s, ok := v.(string); ok {
+			set[s] = true
+		}
+	}
+	return set
 }
 
 func archJSON(v any) string { b, _ := json.Marshal(v); return string(b) }
@@ -150,8 +165,12 @@ func TestArchiveCollectionRefusedWhenBusy(t *testing.T) {
 func TestRestoreCollectionClamps(t *testing.T) {
 	f := newArchFixture(t, "Projet X")
 	a, b, pre := f.archiveThreeSessions()
-	if out := f.json("POST", "/api/archive/collections/Projet%20X/restore", `{"sessions":99}`, 200); out["restored"] != float64(2) {
+	out := f.json("POST", "/api/archive/collections/Projet%20X/restore", `{"sessions":99}`, 200)
+	if out["restored"] != float64(2) {
 		t.Fatalf("restored = %v", out["restored"])
+	}
+	if got := archIDs(out); len(got) != 2 || !got[a] || !got[b] {
+		t.Fatalf("restore session_ids = %v", out["session_ids"])
 	}
 	for _, id := range []string{a, b} {
 		if m, _ := f.d.Registry.Snapshot(id); m.Archived {
@@ -167,8 +186,8 @@ func TestRestoreCollectionClamps(t *testing.T) {
 
 	g := newArchFixture(t, "Projet X")
 	g.archiveThreeSessions()
-	if out := g.json("POST", "/api/archive/collections/Projet%20X/restore", `{"sessions":-1}`, 200); out["restored"] != float64(0) {
-		t.Fatalf("negative restored = %v", out["restored"])
+	if out := g.json("POST", "/api/archive/collections/Projet%20X/restore", `{"sessions":-1}`, 200); out["restored"] != float64(0) || len(archIDs(out)) != 0 {
+		t.Fatalf("negative restored = %v", out)
 	}
 }
 

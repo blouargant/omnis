@@ -53,16 +53,17 @@ func handleArchiveCollection(d serverDeps) gin.HandlerFunc {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
 		}
-		n := 0
+		ids := []string{}
 		for _, m := range members {
 			if archiveSessionCore(d, m.ID, true) {
-				n++
+				ids = append(ids, m.ID)
 			}
 		}
 		if d.PushEvents != nil {
 			d.PushEvents.broadcastOwned("collections_changed", "", login)
 		}
-		c.JSON(http.StatusOK, gin.H{"archived_sessions": n})
+		// session_ids lets the web UI close the archived chats' open tabs.
+		c.JSON(http.StatusOK, gin.H{"archived_sessions": len(ids), "session_ids": ids})
 	}
 }
 
@@ -129,16 +130,17 @@ func handleRestoreArchivedCollection(d serverDeps) gin.HandlerFunc {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
 		}
-		k := 0
+		ids := []string{}
 		for _, m := range marked[:n] {
 			if unarchiveSessionCore(d, m.ID) {
-				k++
+				ids = append(ids, m.ID)
 			}
 		}
 		if d.PushEvents != nil {
 			d.PushEvents.broadcastOwned("collections_changed", "", requestLogin(c))
 		}
-		c.JSON(http.StatusOK, gin.H{"restored": k})
+		// session_ids lets the web UI make the restored chats' open tabs live again.
+		c.JSON(http.StatusOK, gin.H{"restored": len(ids), "session_ids": ids})
 	}
 }
 
