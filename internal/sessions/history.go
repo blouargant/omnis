@@ -469,12 +469,6 @@ func ForkConversation(srcID, dstID, title string, keep int) ([]ConversationTurn,
 	return kept, nil
 }
 
-// SetConversationArchived persists the Archived flag to disk without touching
-// the conversation turns. Called when a session is archived or unarchived.
-func SetConversationArchived(sessionID string, v bool) error {
-	return mutateConversation(sessionID, func(f *ConversationFile) { f.Archived = v })
-}
-
 // SetConversationPinned persists the Pinned flag to disk without touching the
 // turns.
 func SetConversationPinned(sessionID string, v bool) error {

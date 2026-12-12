@@ -32,6 +32,7 @@ func moveConversation(id string, toArchive, withCollection bool) error {
 	if err != nil {
 		return err
 	}
+	prevArch, prevWith := f.Archived, f.ArchivedWithCollection
 	f.Archived = toArchive
 	f.ArchivedWithCollection = toArchive && withCollection
 
@@ -48,10 +49,27 @@ func moveConversation(id string, toArchive, withCollection bool) error {
 	if src == dst {
 		return nil
 	}
-	if err := os.MkdirAll(dstDir, 0755); err != nil {
+	// A failed move leaves the file where it was, with its previous flags.
+	fail := func(err error) error {
+		f.Archived, f.ArchivedWithCollection = prevArch, prevWith
+		if serr := SaveConversationFile(id, f); serr != nil {
+			log.Printf("sessions: restoring flags of %s after failed move: %v", id, serr)
+		}
 		return err
 	}
-	return os.Rename(src, dst)
+	if err := os.MkdirAll(dstDir, 0755); err != nil {
+		return fail(err)
+	}
+	// Never overwrite: an existing destination is set aside, not deleted.
+	if _, err := os.Stat(dst); err == nil {
+		if err := os.Rename(dst, fmt.Sprintf("%s.dup-%d", dst, time.Now().UnixNano())); err != nil {
+			return fail(err)
+		}
+	}
+	if err := os.Rename(src, dst); err != nil {
+		return fail(err)
+	}
+	return nil
 }
 
 // ArchiveConversation marks a conversation archived and moves its file into

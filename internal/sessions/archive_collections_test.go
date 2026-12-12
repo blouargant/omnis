@@ -189,3 +189,55 @@ func TestRepairArchive(t *testing.T) {
 		t.Fatalf("not idempotent: %d", n)
 	}
 }
+
+func TestArchiveCollectionRefusesExistingArchiveDir(t *testing.T) {
+	c := CollectionsIn(t.TempDir())
+	seedCollection(t, c, "Alpha")
+	pre := filepath.Join(c.root, "archive", "collections", "Alpha")
+	mustWrite(t, filepath.Join(pre, "memory", "old.md"), "old")
+	before, _ := os.ReadFile(c.ArchivePath())
+	if _, err := c.ArchiveCollection("Alpha"); err == nil {
+		t.Fatal("want error")
+	}
+	after, _ := os.ReadFile(c.ArchivePath())
+	if string(before) != string(after) {
+		t.Fatalf("archive.json changed: %q -> %q", before, after)
+	}
+	if l, _ := c.ListCollections(); len(l) != 1 || l[0] != "Alpha" {
+		t.Fatalf("active list %v", l)
+	}
+	if !exists(filepath.Join(collectionctx.In(c.root).Dir("Alpha"), "instructions.md")) {
+		t.Fatal("active dir damaged")
+	}
+	if !exists(filepath.Join(pre, "memory", "old.md")) {
+		t.Fatal("pre-existing archive dir damaged")
+	}
+}
+
+func TestArchiveCollectionRestoresArchiveFileWhenMoveFails(t *testing.T) {
+	c := CollectionsIn(t.TempDir())
+	seedCollection(t, c, "Alpha")
+	// A file where the archive's collections parent must be makes moveDir fail.
+	mustWrite(t, filepath.Join(c.root, "archive", "collections"), "not a dir")
+	if _, err := c.ArchiveCollection("Alpha"); err == nil {
+		t.Fatal("want error")
+	}
+	if l, _ := c.ListArchivedCollections(); len(l) != 0 {
+		t.Fatalf("archive entry left behind: %v", l)
+	}
+	if l, _ := c.ListCollections(); len(l) != 1 {
+		t.Fatalf("active list %v", l)
+	}
+}
+
+func TestCollectionStatusErrOnCorruptFile(t *testing.T) {
+	c := CollectionsIn(t.TempDir())
+	seedCollection(t, c, "Alpha")
+	mustWrite(t, c.CollectionsPath(), "{not json")
+	if _, err := c.CollectionStatusErr("Alpha"); err == nil {
+		t.Fatal("want error")
+	}
+	if c.CollectionStatus("Alpha") != "deleted" {
+		t.Fatal("legacy CollectionStatus keeps its answer")
+	}
+}

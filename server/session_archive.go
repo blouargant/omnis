@@ -4,6 +4,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/blouargant/omnis/internal/sessions"
 )
@@ -12,7 +13,8 @@ import (
 // generation: the push watcher stops, the generation pin is released, its
 // loops and event subscriptions go, its transient stores are dropped, and it
 // is indexed at once. withCollection marks it as archived together with its
-// whole collection. False when the session does not exist.
+// whole collection. False when the session does not exist or its file could
+// not be moved (it then stays active).
 func archiveSessionCore(d serverDeps, id string, withCollection bool) bool {
 	var ok bool
 	if withCollection {
@@ -21,6 +23,7 @@ func archiveSessionCore(d serverDeps, id string, withCollection bool) bool {
 		ok = d.Registry.SetArchived(id, true)
 	}
 	if !ok {
+		log.Printf("sessions: could not archive session %s", id)
 		return false
 	}
 	if d.Scheduler != nil {
@@ -54,6 +57,7 @@ func archiveSessionCore(d serverDeps, id string, withCollection bool) bool {
 // mailbox turns are delivered. False when the session does not exist.
 func unarchiveSessionCore(d serverDeps, id string) bool {
 	if !d.Registry.SetArchived(id, false) {
+		log.Printf("sessions: could not unarchive session %s", id)
 		return false
 	}
 	userID := sessions.UserID()
@@ -100,6 +104,8 @@ func sessionBusyReason(d serverDeps, id string) string {
 // (a scheduled run filed into it) or deleted resolves to General, so memory
 // writes never recreate a directory beside the archived copy.
 // rootFor maps a session owner to the state root holding its collections.
+var collectionStatusErrOnce sync.Once
+
 func collectionResolver(reg *sessions.Registry, rootFor func(owner string) string) func(string) string {
 	return func(sessionID string) string {
 		m, ok := reg.Get(sessionID)
@@ -110,7 +116,16 @@ func collectionResolver(reg *sessions.Registry, rootFor func(owner string) strin
 		if name == "" {
 			return ""
 		}
-		if sessions.CollectionsIn(rootFor(m.UserID)).CollectionStatus(name) != "active" {
+		st, err := sessions.CollectionsIn(rootFor(m.UserID)).CollectionStatusErr(name)
+		if err != nil {
+			// Unreliable status: keep the chat in its collection rather than
+			// silently filing its memory under General.
+			collectionStatusErrOnce.Do(func() {
+				log.Printf("sessions: cannot read the collections files, treating %q as active: %v", name, err)
+			})
+			return name
+		}
+		if st != "active" {
 			return ""
 		}
 		return name

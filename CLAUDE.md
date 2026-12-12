@@ -4922,7 +4922,7 @@ A session is in one of three states:
   ([internal/sessions/sessions.go](internal/sessions/sessions.go)) and
   `ConversationFile` ([internal/sessions/history.go](internal/sessions/history.go),
   the durable source of truth); `Registry.SetArchived` mirrors the in-memory
-  flag and persists it asynchronously via `SetConversationArchived`. Archiving
+  flag and moves the conversation file synchronously (`ArchiveConversation` / `UnarchiveConversation`); a failed move reverts the in-memory flag and returns false, so the session stays active. Archiving
   calls `PushMgr.Stop` + `Manager.Release`; unarchiving re-`Pin`s and re-`Watch`es.
   The turn handler (`handleMessages` in [server/sse.go](server/sse.go)) rejects
   new turns on an archived session with `409 Conflict` (read-only guard); the TUI
@@ -5049,7 +5049,7 @@ and a non-default squad live in the title's `data-tip`.
   client-side by `effectiveCollection`; groups with a hit get `.search-hit` and
   `#collection-tree.searching` shows them open (others hidden, "Show more"
   hidden, `#tree-search-empty` when nothing matches). The query sits in
-  `sessionSearch` (the Archived sessions dialog has its own, `archivedSearch`). While
+  `sessionSearch` (the Archive dialog has its own, `archivedSearch`). While
   searching, group loads/reloads are no-ops (the search owns the rows) and header
   clicks do nothing; closing (Escape / ✕) resets every group, restoring the
   stored open states. **Search and select are mutually exclusive**.
@@ -5201,6 +5201,22 @@ renamed to; the agent collection resolver returns `""` (General) for a non-activ
 collection; open chats of the collection close on archive and revive on restore
 (web). User docs: [web/docs/03-sessions.md](web/docs/03-sessions.md).
 
+Known limits and decisions:
+- Schedules and event subscriptions targeting an archived collection keep filing new
+  sessions under that name; those resolve to General for context/memory until the
+  collection is restored (scheduled runs are auto-archived without the
+  "archived with collection" marker).
+- A crash between storing the collection archive and archiving its sessions leaves
+  those sessions active: shown under General, back in the collection on restore;
+  boot repair does not finish that step.
+- `ArchiveCollection` refuses when `<root>/archive/collections/<name>/` already exists
+  and restores `archive.json` if the directory move fails; a conversation move never
+  overwrites its destination (the old file becomes `.dup-<ts>`).
+- `collectionResolver` treats a collections-file read error as "active" (logged once)
+  rather than sending the chat's memory to General.
+- The archive confirm deliberately states no session count.
+- CLI/TUI unarchive does not offer the restore-or-General choice (web only).
+
 ### Pinned sessions (sidebar "Pinned" section)
 
 A session can be **pinned**: it is then listed in a `#pinned-section` above the
@@ -5239,7 +5255,7 @@ squad seed unchanged). Hidden while nothing is pinned and during a search.
 
 ### Session list pagination (server-side windowing)
 
-The tree's groups and the Archived sessions dialog are **paginated server-side** —
+The tree's groups and the Archive dialog are **paginated server-side** —
 the client never holds every session. Each tree group loads **10** rows then **20**
 per "Show more" (see "Session collections"); the archived view (every
 collection's archived sessions) loads **50**, then **5** more each time the user
@@ -9746,8 +9762,8 @@ single-user `web-user` outside cookie mode it shows `display_name` instead — t
 name of the OS account running the server (e.g. "Bertrand") — and "Omnis" only
 when that is unknown. The collapsed rail shows the avatar only. `openAccountMenu` builds the body-appended `#account-menu` popover
 (reusing the `.folder-ctx-item` / `.folder-ctx-sep` look), anchored above the
-button: the login (when shown), **Archived sessions** (with the archived count;
-opens the Archived sessions dialog — it replaced the sidebar's Archived panel),
+button: the login (when shown), **Archive** (with the archived count;
+opens the Archive dialog — it replaced the sidebar's Archived panel),
 **Settings** (`Ctrl+,` / `⌘,` hint), **Preferences** and **Language**
 (both open **Preferences** — `openSection("preferences"[, "appearance-language"])`,
 Language scrolling to its block; the old id `appearance` still resolves there),

@@ -257,6 +257,10 @@ func handleUnarchiveSession(d serverDeps) gin.HandlerFunc {
 			}
 		}
 		if !unarchiveSessionCore(d, id) {
+			if _, exists := d.Registry.Get(id); exists {
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "could not restore the session"})
+				return
+			}
 			c.JSON(http.StatusNotFound, gin.H{"error": "session not found"})
 			return
 		}

@@ -129,3 +129,60 @@ func TestRepairConversationLocations(t *testing.T) {
 		t.Fatalf("dup not preserved: %v", matches)
 	}
 }
+
+func TestArchiveConversationNeverOverwritesDestination(t *testing.T) {
+	archiveTestHome(t)
+	_ = AppendConversationTurn("a", "hi", "hello")
+	if err := os.MkdirAll(paths.ArchiveLogsDir(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(archivePath("a"), []byte("OLD"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := ArchiveConversation("a", false); err != nil {
+		t.Fatal(err)
+	}
+	var dup string
+	ents, _ := os.ReadDir(paths.ArchiveLogsDir())
+	for _, e := range ents {
+		if strings.Contains(e.Name(), ".dup-") {
+			dup = filepath.Join(paths.ArchiveLogsDir(), e.Name())
+		}
+	}
+	if dup == "" {
+		t.Fatal("existing destination was not set aside")
+	}
+	if b, _ := os.ReadFile(dup); string(b) != "OLD" {
+		t.Fatalf("dup content %q", b)
+	}
+	f, err := LoadConversationFile("a")
+	if err != nil || f == nil || len(f.Turns) != 1 || !f.Archived {
+		t.Fatalf("moved file wrong: %+v %v", f, err)
+	}
+}
+
+func TestRegistrySetArchivedRevertsOnFailure(t *testing.T) {
+	archiveTestHome(t)
+	r := NewRegistry()
+	m := r.New("")
+	_ = AppendConversationTurn(m.ID, "hi", "hello")
+	// A plain file where the archive directory must be makes the move fail.
+	if err := os.WriteFile(paths.ArchiveLogsDir(), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if r.SetArchived(m.ID, true) {
+		t.Fatal("SetArchived must report failure")
+	}
+	if r.ArchiveWithCollection(m.ID) {
+		t.Fatal("ArchiveWithCollection must report failure")
+	}
+	if a, _ := r.IsArchived(m.ID); a {
+		t.Fatal("in-memory flag must be reverted")
+	}
+	if got, _ := r.Get(m.ID); got.ArchivedWithCollection {
+		t.Fatal("marker must be reverted")
+	}
+	if !exists(activePath(m.ID)) {
+		t.Fatal("conversation file must stay active")
+	}
+}

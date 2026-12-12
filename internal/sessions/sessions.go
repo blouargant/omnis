@@ -311,7 +311,9 @@ func (r *Registry) ArchiveWithCollection(id string) bool {
 func (r *Registry) setArchived(id string, v, withCollection bool) bool {
 	r.mu.Lock()
 	m, ok := r.items[id]
+	var prevArch, prevWith bool
 	if ok {
+		prevArch, prevWith = m.Archived, m.ArchivedWithCollection
 		m.Archived = v
 		m.ArchivedWithCollection = v && withCollection
 	}
@@ -327,6 +329,13 @@ func (r *Registry) setArchived(id string, v, withCollection bool) bool {
 	}
 	if err != nil {
 		log.Printf("sessions: failed to persist archived state for session %s: %v", id, err)
+		// The file did not move: keep the registry in step with the disk.
+		r.mu.Lock()
+		if m2, ok := r.items[id]; ok {
+			m2.Archived, m2.ArchivedWithCollection = prevArch, prevWith
+		}
+		r.mu.Unlock()
+		return false
 	}
 	return true
 }

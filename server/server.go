@@ -801,6 +801,10 @@ func newEngine(d serverDeps) *gin.Engine {
 	auth.POST("/sessions/:id/archive", func(c *gin.Context) {
 		id := c.Param("id")
 		if !archiveSessionCore(d, id, false) {
+			if _, exists := d.Registry.Get(id); exists {
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "could not archive the session"})
+				return
+			}
 			c.JSON(http.StatusNotFound, gin.H{"error": "session not found"})
 			return
 		}

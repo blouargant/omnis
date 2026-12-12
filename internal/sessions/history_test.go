@@ -134,7 +134,7 @@ func TestConversationSquadRoundTrip(t *testing.T) {
 }
 
 // TestArchivedFlagRoundTrip verifies the archived flag survives a "server
-// restart": SetConversationArchived persists it and LoadPersistedSessions
+// restart": ArchiveConversation persists it and LoadPersistedSessions
 // reads it back into the rebuilt registry, without disturbing the
 // conversation turns. Clearing the flag (unarchive) round-trips too.
 func TestArchivedFlagRoundTrip(t *testing.T) {
@@ -158,8 +158,8 @@ func TestArchivedFlagRoundTrip(t *testing.T) {
 		return nil
 	}
 
-	if err := SetConversationArchived(sid, true); err != nil {
-		t.Fatalf("SetConversationArchived: %v", err)
+	if err := ArchiveConversation(sid, false); err != nil {
+		t.Fatalf("ArchiveConversation: %v", err)
 	}
 	meta := reloaded()
 	if meta == nil {
@@ -173,8 +173,8 @@ func TestArchivedFlagRoundTrip(t *testing.T) {
 	}
 
 	// Unarchive round-trips back to active.
-	if err := SetConversationArchived(sid, false); err != nil {
-		t.Fatalf("SetConversationArchived(false): %v", err)
+	if err := UnarchiveConversation(sid); err != nil {
+		t.Fatalf("UnarchiveConversation: %v", err)
 	}
 	if meta := reloaded(); meta == nil || meta.Archived {
 		t.Fatalf("Archived still set after unarchive: %+v", meta)
@@ -255,7 +255,7 @@ func TestConcurrentMutatorsDoNotLoseTurns(t *testing.T) {
 			defer wg.Done()
 			_ = SetConversationHidden(sid, true)
 			_ = SetConversationTitle(sid, "t")
-			_ = SetConversationArchived(sid, false)
+			_ = SetConversationPinned(sid, false)
 		}()
 	}
 	wg.Wait()

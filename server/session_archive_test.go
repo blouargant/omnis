@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 	"time"
 
@@ -105,5 +106,23 @@ func TestCollectionResolverIgnoresArchived(t *testing.T) {
 	}
 	if got := resolve(m.ID); got != "" {
 		t.Fatalf("archived collection resolves to %q, want General", got)
+	}
+}
+
+func TestCollectionResolverKeepsNameOnLoadError(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("OMNIS_HOME", root)
+	if _, _, err := sessions.AddCollection("Projet X"); err != nil {
+		t.Fatal(err)
+	}
+	reg := sessions.NewEmptyRegistry()
+	m := reg.New("")
+	m.Collection = "projet x"
+	resolve := collectionResolver(reg, func(string) string { return root })
+	if err := os.WriteFile(sessions.CollectionsIn(root).CollectionsPath(), []byte("{broken"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := resolve(m.ID); got == "" {
+		t.Fatal("a collections.json read error must not send the chat to General")
 	}
 }

@@ -183,6 +183,12 @@ func (c *Collections) ArchiveCollection(name string) (ArchivedCollection, error)
 	if err != nil {
 		return ArchivedCollection{}, err
 	}
+	prevArchive := append([]ArchivedCollection(nil), af.Collections...)
+	if dst := c.archiveStore().Dir(canon); dst != "" {
+		if _, err := os.Stat(dst); err == nil {
+			return ArchivedCollection{}, fmt.Errorf("%s already exists", dst)
+		}
+	}
 	if j := archivedIndex(af.Collections, canon); j >= 0 {
 		af.Collections[j] = e
 	} else {
@@ -192,6 +198,11 @@ func (c *Collections) ArchiveCollection(name string) (ArchivedCollection, error)
 		return ArchivedCollection{}, err
 	}
 	if err := moveDir(collectionctx.In(c.root).Dir(canon), c.archiveStore().Dir(canon)); err != nil {
+		// Put the archive list back so the half-written entry does not linger.
+		af.Collections = prevArchive
+		if rerr := c.saveArchiveLocked(af); rerr != nil {
+			log.Printf("sessions: restoring archive.json after failed archive of %q: %v", canon, rerr)
+		}
 		return ArchivedCollection{}, err
 	}
 	removeActive(&f, canon)
@@ -295,19 +306,35 @@ func (c *Collections) ListArchivedCollections() ([]ArchivedCollection, error) {
 // CollectionStatus is "general" (blank or General), "active", "archived" or
 // "deleted" (named nowhere). Case-insensitive.
 func (c *Collections) CollectionStatus(name string) string {
+	st, _ := c.CollectionStatusErr(name)
+	return st
+}
+
+// CollectionStatusErr is CollectionStatus plus the first load error: on an
+// error the status ("deleted" when nothing else matched) is not reliable.
+func (c *Collections) CollectionStatusErr(name string) (string, error) {
 	n := NormalizeCollectionName(name)
 	if n == "" {
-		return "general"
+		return "general", nil
 	}
 	collectionsMu.Lock()
 	defer collectionsMu.Unlock()
-	if f, err := c.loadFileLocked(); err == nil && indexOfFold(f.Collections, n) >= 0 {
-		return "active"
+	var first error
+	f, err := c.loadFileLocked()
+	if err != nil {
+		first = err
+	} else if indexOfFold(f.Collections, n) >= 0 {
+		return "active", nil
 	}
-	if af, err := c.loadArchiveLocked(); err == nil && archivedIndex(af.Collections, n) >= 0 {
-		return "archived"
+	af, err := c.loadArchiveLocked()
+	if err != nil {
+		if first == nil {
+			first = err
+		}
+	} else if archivedIndex(af.Collections, n) >= 0 {
+		return "archived", nil
 	}
-	return "deleted"
+	return "deleted", first
 }
 
 // subDirs lists the directory names under dir (missing ⇒ none).
