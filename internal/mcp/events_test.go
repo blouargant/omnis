@@ -163,11 +163,16 @@ func TestPollSendsStatelessHeaders(t *testing.T) {
 		t.Errorf("params.arguments = %v", params["arguments"])
 	}
 	meta, _ := params["_meta"].(map[string]any)
-	if meta["protocolVersion"] != "2026-07-28" {
-		t.Errorf("_meta.protocolVersion = %v", meta["protocolVersion"])
+	// SEP-2575 per-request keys are prefixed (IA Parc rejects the bare
+	// names with -32602 "missing or invalid _meta field").
+	if meta["io.modelcontextprotocol/protocolVersion"] != "2026-07-28" {
+		t.Errorf("_meta protocolVersion = %v", meta)
 	}
-	if ci, _ := meta["clientInfo"].(map[string]any); ci["name"] != "omnis" {
-		t.Errorf("_meta.clientInfo = %v", meta["clientInfo"])
+	if ci, _ := meta["io.modelcontextprotocol/clientInfo"].(map[string]any); ci["name"] != "omnis" {
+		t.Errorf("_meta clientInfo = %v", meta)
+	}
+	if _, bare := meta["protocolVersion"]; bare {
+		t.Errorf("_meta carries the unprefixed protocolVersion: %v", meta)
 	}
 	caps, _ := meta["io.modelcontextprotocol/clientCapabilities"].(map[string]any)
 	exts, _ := caps["extensions"].(map[string]any)

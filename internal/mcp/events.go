@@ -26,6 +26,8 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 const (
@@ -286,10 +288,12 @@ func (p *Pool) statelessCall(ctx context.Context, server, owner, method, name st
 		headers["Authorization"] = "Bearer " + tok
 	}
 
+	// SEP-2575 per-request keys (go-sdk's MetaKey* names): a stateless
+	// server rejects the bare "protocolVersion"/"clientInfo" with -32602.
 	params["_meta"] = map[string]any{
-		"protocolVersion": EventsProtocolVersion,
-		"clientInfo":      map[string]any{"name": eventsClientName, "version": eventsClientVersion},
-		"io.modelcontextprotocol/clientCapabilities": map[string]any{
+		mcp.MetaKeyProtocolVersion: EventsProtocolVersion,
+		mcp.MetaKeyClientInfo:      map[string]any{"name": eventsClientName, "version": eventsClientVersion},
+		mcp.MetaKeyClientCapabilities: map[string]any{
 			"extensions": statelessExtensions(opt.extension),
 		},
 	}
