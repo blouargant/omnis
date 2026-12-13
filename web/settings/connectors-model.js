@@ -206,7 +206,9 @@
     return "";
   }
 
-  const ENV_COPY_KEYS = ["type", "auth", "oauth", "headers", "skills", "apps", "deferred", "permissions"];
+  // `permissions` is not copied: NormalizeEnvironments gives an environment its
+  // parent's value at load, so a copy would be dead data that goes stale.
+  const ENV_COPY_KEYS = ["type", "auth", "oauth", "headers", "skills", "apps", "deferred"];
 
   // addEnvironment returns {doc, server}: a copy of doc with a new environment
   // of connector. The first one also gives the parent its environment (label
@@ -423,11 +425,17 @@
     if (ch("args")) e.args = cleanListOf(values.args);
     if (ch("env")) e.env = cleanMapOf(values.env);
     if (ch("deferred")) e.deferred = values.deferred === "on" ? true : values.deferred === "off" ? false : undefined;
-    if (ch("permissions")) e.permissions = values.permissions === "auto" ? undefined : values.permissions;
+    // An environment takes its parent's permissions at load: never write one.
+    const isEnv = isObj(server) && envOf(server) && envOf(server).of;
+    const permsChanged = ch("permissions") && !isEnv;
+    if (permsChanged) e.permissions = values.permissions === "auto" ? undefined : values.permissions;
     if (ch("apps")) e.apps = values.apps === "off" ? false : undefined;
     if (ch("skills")) e.skills = values.skills === "off" ? false : undefined;
     if (ch("auth")) e.auth = values.auth === "oauth" ? "oauth" : undefined;
     let out = applyEdit(server, e);
+    // Automatic over a stored value: send "" (= automatic) rather than delete
+    // the key, which could not undo a value a lower config layer sets.
+    if (permsChanged && values.permissions === "auto" && strOf(isObj(server) ? server.permissions : "") !== "") out.permissions = "";
     if (ch("client_id") || ch("scopes")) {
       const oe = {};
       if (ch("client_id")) oe.client_id = strOf(values.client_id).trim();

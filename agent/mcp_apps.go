@@ -91,7 +91,9 @@ var appToolDestructive = func(m *Manager, server, tool string) bool {
 // appToolConnector describes the app tool's server for the gate's connector
 // default: the server's normalized `permissions` setting and the tool's
 // annotations. Nil (no pool, unknown server or tool) ⇒ no default, the call
-// asks. A test seam over the MCP pool.
+// asks. It reads the newest pooled entry, so during a reload an app call may
+// see the new setting while a session still on the old generation keeps the
+// old one. A test seam over the MCP pool.
 var appToolConnector = func(m *Manager, server, tool string) *permissions.ExternalConnector {
 	if m == nil || m.infra == nil || m.infra.MCPPool == nil {
 		return nil

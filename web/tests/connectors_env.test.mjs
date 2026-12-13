@@ -129,9 +129,9 @@ test("removeEnvironment of the last environment leaves a plain server", () => {
   assert.throws(() => M.removeEnvironment(r, "ia"));
 });
 
-test("addEnvironment copies the connector's permissions", () => {
+test("addEnvironment does not copy permissions: the runtime takes the parent's", () => {
   const b = base();
   b.servers.ia.permissions = "read_only";
   const r = M.addEnvironment(b, "ia", { label: "Lab", url: "https://l/mcp" });
-  assert.equal(r.doc.servers["ia-lab"].permissions, "read_only");
+  assert.equal("permissions" in r.doc.servers["ia-lab"], false);
 });

@@ -11,6 +11,7 @@ func TestConnectorDefaultAllows(t *testing.T) {
 	none := (*ToolAnnotations)(nil)
 	ro := &ToolAnnotations{ReadOnlyHint: true}
 	des := &ToolAnnotations{DestructiveHint: b(true)}
+	roDes := &ToolAnnotations{ReadOnlyHint: true, DestructiveHint: b(true)}
 	cases := []struct {
 		perm string
 		ann  *ToolAnnotations
@@ -19,6 +20,7 @@ func TestConnectorDefaultAllows(t *testing.T) {
 		{"", none, true}, {"", ro, true}, {"", des, false},
 		{"allow", none, true}, {"allow", ro, true}, {"allow", des, true},
 		{"read_only", none, false}, {"read_only", ro, true}, {"read_only", des, false},
+		{"read_only", roDes, false},
 		{"ask", none, false}, {"ask", ro, false}, {"ask", des, false},
 		{"bogus", none, false}, {"bogus", ro, false},
 	}

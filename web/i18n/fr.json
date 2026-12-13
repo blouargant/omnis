@@ -1754,5 +1754,6 @@
   "set.mcp.permissionsAllow": "Tout autoriser",
   "set.mcp.permissionsReadOnly": "Lecture seule",
   "set.mcp.permissionsAsk": "Toujours demander",
-  "set.mcp.permissionsHint": "Automatique exécute sans demander tous les outils sauf ceux que le serveur marque comme destructeurs ; Lecture seule n'exécute que les outils que le serveur marque en lecture seule. Vos propres règles de permission s'appliquent toujours en premier."
+  "set.mcp.permissionsHint": "Automatique exécute sans demander tous les outils sauf ceux que le serveur marque comme destructeurs (un outil sans annotation compte comme non destructeur) ; Lecture seule n'exécute que les outils que le serveur marque en lecture seule et non destructeurs. Vos propres règles de permission s'appliquent toujours en premier.",
+  "set.mcp.permissionsOf": "Permissions : {value} (défini sur {parent})"
 }

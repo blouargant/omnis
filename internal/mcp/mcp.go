@@ -258,6 +258,11 @@ func parseConfig(data []byte) (*Config, error) {
 		c.Servers[k] = s
 	}
 	for k, s := range c.Servers {
+		// An environment's own value is overwritten by its parent's in
+		// NormalizeEnvironments, so only a plain server or a parent is warned.
+		if s.Environment != nil && s.Environment.Of != "" {
+			continue
+		}
 		if _, ok := NormalizePermissions(s.Permissions); !ok {
 			if _, seen := permWarned.LoadOrStore(k+"\x00"+s.Permissions, true); seen {
 				continue

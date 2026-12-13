@@ -506,7 +506,11 @@ permission mode such a call is never decided by the small judge model: it
 always goes to you as a permission card. For the other calls, the judge is
 told what the server claims about the read-only and destructive hints, as
 information only; the idempotent and open-world hints are not used. A
-read-only hint never lets a call through that your rules would block. In
+hint never lets a call through that your rules would block. The one exception
+is the connector's **Permissions** setting, which you choose: *Automatic* lets
+through a tool that is not marked destructive (a tool with no annotation counts
+as not destructive), and *Read only* lets through only a tool marked read-only
+and not destructive. In
 `bypassPermissions` mode nothing changes.
 
 ## Reconnection

@@ -8,10 +8,13 @@ import (
 )
 
 // ToolAnnotations are the hints an MCP server declares about one of its tools
-// (read-only, destructive…). They are the server's own claims, never verified,
-// so they may only TIGHTEN a decision: a destructive tool goes to the user
-// instead of the auto-mode judge, and the judge sees them as a hint. A
-// read-only hint never loosens anything.
+// (read-only, destructive…). They are the server's own claims, never verified:
+// on their own they only TIGHTEN a decision (a destructive tool goes to the
+// user instead of the auto-mode judge, and the judge sees them as a hint). The
+// one way they loosen anything is a connector's Permissions setting, chosen by
+// the user: Automatic allows a tool that is not destructive (no annotation
+// counts as not destructive), Read only allows a tool with readOnlyHint that is
+// not destructive.
 type ToolAnnotations = mcp.ToolAnnotations
 
 // annotatedTool mirrors internal/mcp.AnnotatedTool (this package must not
@@ -67,7 +70,7 @@ func ConnectorDefaultAllows(permissions string, ann *ToolAnnotations) bool {
 	case "allow":
 		return true
 	case "read_only":
-		return ann != nil && ann.ReadOnlyHint
+		return ann != nil && ann.ReadOnlyHint && !IsDestructive(ann)
 	}
 	return false
 }

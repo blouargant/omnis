@@ -1754,5 +1754,6 @@
   "set.mcp.permissionsAllow": "Allow all",
   "set.mcp.permissionsReadOnly": "Read only",
   "set.mcp.permissionsAsk": "Always ask",
-  "set.mcp.permissionsHint": "Automatic runs every tool except those the server marks destructive without asking; Read only runs only tools the server marks read-only. Your own permission rules always apply first."
+  "set.mcp.permissionsHint": "Automatic runs every tool without asking except those the server marks destructive (a tool with no annotation counts as not destructive); Read only runs only tools the server marks read-only and not destructive. Your own permission rules always apply first.",
+  "set.mcp.permissionsOf": "Permissions: {value} (set on {parent})"
 }

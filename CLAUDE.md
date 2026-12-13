@@ -3108,8 +3108,11 @@ only once a real new session exists; a stdio server gets a fresh process.
   [agent/hooks_plugin.go](agent/hooks_plugin.go), [agent/auto_mode.go](agent/auto_mode.go)):
   `destructiveHint` ⇒ in `auto` mode the user's card replaces the judge (gate and
   hook paths; unattended ⇒ denied); the judge gets a `SERVER HINT` line with the
-  read-only and destructive hints only (idempotent / open-world are not used); `readOnlyHint` **never loosens** a decision (server claims are
-  unverified). `bypassPermissions` is unchanged.
+  read-only and destructive hints only (idempotent / open-world are not used); annotations alone **never loosen** a decision (server claims are
+  unverified); the one exception is a connector's `permissions` setting, which the
+  user chooses: Automatic allows a tool that is not destructive (a tool with no
+  annotation counts as not destructive), Read only allows `readOnlyHint` and not
+  destructive. `bypassPermissions` is unchanged.
 - **GOTCHA — wrappers must forward `MCPAnnotations()`.** `permissions.AnnotationsOf`
   finds annotations through a type assertion on the tool. Any future wrapper
   around an MCP tool (like `deferredTool`, which forwards it) that does not

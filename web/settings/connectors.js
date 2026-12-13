@@ -772,7 +772,16 @@
     const gen = el("div", "sx-conn-general");
     gen.appendChild(form.field("type"));
     gen.appendChild(form.field("deferred"));
-    gen.appendChild(form.field("permissions"));
+    const envOf = s.environment && s.environment.of;
+    if (envOf) {
+      // An environment takes its connector's setting at load: show it, never edit it.
+      const parent = entryOf("mcp", envOf) || {};
+      const v = M.mcpPageValues(parent, envOf).permissions;
+      const label = { auto: "set.mcp.permissionsAuto", allow: "set.mcp.permissionsAllow", read_only: "set.mcp.permissionsReadOnly", ask: "set.mcp.permissionsAsk" }[v];
+      gen.appendChild(noteLine(T("set.mcp.permissionsOf", { value: T(label), parent: envOf })));
+    } else {
+      gen.appendChild(form.field("permissions"));
+    }
     gen.appendChild(form.field("apps"));
     if (s.read_only === true) gen.appendChild(noteLine(T("set.conn.readOnly")));
     if (Array.isArray(s.requires) && s.requires.length) {
