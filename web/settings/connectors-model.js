@@ -362,6 +362,118 @@
   const applyMcpEdit = (server, values) => applyEdit(server, values);
   const applyA2AEdit = (peer, values) => applyEdit(peer, values);
 
+  // ---- page form (the detail page's Apply) ----
+  const strOf = (v) => (v == null ? "" : String(v));
+  const listOf = (a) => (Array.isArray(a) ? a.map((x) => String(x)) : []);
+  const pairsOf = (m) => (isObj(m) ? Object.keys(m).map((k) => [k, strOf(m[k])]) : []);
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  function cleanListOf(arr) {
+    const out = (arr || []).map((x) => strOf(x).trim()).filter(Boolean);
+    return out.length ? out : undefined;
+  }
+  function cleanMapOf(pairs) {
+    const out = {};
+    let n = 0;
+    for (const p of pairs || []) {
+      const k = strOf(p && p[0]).trim();
+      if (!k) continue;
+      out[k] = strOf(p[1]);
+      n++;
+    }
+    return n ? out : undefined;
+  }
+
+  // mcpPageValues: the form's initial values for one MCP server.
+  function mcpPageValues(server, name) {
+    const s = isObj(server) ? server : {};
+    const o = isObj(s.oauth) ? s.oauth : {};
+    return {
+      name: strOf(name),
+      type: isHttp(s) ? "http" : "stdio",
+      deferred: s.deferred === true ? "on" : s.deferred === false ? "off" : "auto",
+      apps: s.apps === false ? "off" : "auto",
+      url: strOf(s.url),
+      headers: pairsOf(s.headers),
+      command: strOf(s.command),
+      args: listOf(s.args),
+      env: pairsOf(s.env),
+      auth: s.auth === "oauth" ? "oauth" : "none",
+      client_id: strOf(o.client_id),
+      scopes: listOf(o.scopes),
+      skills: s.skills === false ? "off" : "auto",
+    };
+  }
+
+  // mcpPageEdit returns the server entry with the fields that differ between
+  // init and values written; every other key is kept.
+  function mcpPageEdit(server, init, values) {
+    const ch = (k) => !same(init[k], values[k]);
+    const e = {};
+    if (ch("url")) e.url = strOf(values.url).trim();
+    if (ch("headers")) e.headers = cleanMapOf(values.headers);
+    if (ch("command")) e.command = strOf(values.command).trim();
+    if (ch("args")) e.args = cleanListOf(values.args);
+    if (ch("env")) e.env = cleanMapOf(values.env);
+    if (ch("deferred")) e.deferred = values.deferred === "on" ? true : values.deferred === "off" ? false : undefined;
+    if (ch("apps")) e.apps = values.apps === "off" ? false : undefined;
+    if (ch("skills")) e.skills = values.skills === "off" ? false : undefined;
+    if (ch("auth")) e.auth = values.auth === "oauth" ? "oauth" : undefined;
+    let out = applyEdit(server, e);
+    if (ch("client_id") || ch("scopes")) {
+      const oe = {};
+      if (ch("client_id")) oe.client_id = strOf(values.client_id).trim();
+      if (ch("scopes")) oe.scopes = cleanListOf(values.scopes);
+      const next = applyEdit(isObj(out.oauth) ? out.oauth : {}, oe);
+      if (Object.keys(next).length) out.oauth = next;
+      else delete out.oauth;
+    }
+    if (ch("type")) {
+      if (values.type === "http") out.type = "http";
+      else {
+        delete out.type;
+        // A server with a URL and no command still reads as http: say stdio.
+        if (!out.command && out.url) out.type = "stdio";
+      }
+    }
+    return out;
+  }
+
+  // mcpPageError: "url" / "command" when the draft's transport lacks it.
+  function mcpPageError(values) {
+    if (values.type === "http") return strOf(values.url).trim() ? "" : "url";
+    return strOf(values.command).trim() ? "" : "command";
+  }
+
+  function a2aPageValues(peer, name) {
+    const p = isObj(peer) ? peer : {};
+    return {
+      name: strOf(name),
+      url: strOf(p.url),
+      description: strOf(p.description),
+      squad: strOf(p.squad),
+      session_name: strOf(p.session_name),
+      headers: pairsOf(p.headers),
+      create: p.create === true,
+    };
+  }
+
+  function a2aPageEdit(peer, init, values) {
+    const e = {};
+    for (const k of ["url", "description", "squad", "session_name"]) {
+      if (!same(init[k], values[k])) e[k] = strOf(values[k]).trim();
+    }
+    if (!same(init.headers, values.headers)) e.headers = cleanMapOf(values.headers);
+    if (!same(init.create, values.create)) e.create = values.create ? true : undefined;
+    return applyEdit(peer, e);
+  }
+
+  // signInNeeded: the saved server uses OAuth and the caller is not signed in.
+  function signInNeeded(server, oauthRows, name) {
+    if (!isObj(server) || server.auth !== "oauth") return false;
+    const row = (oauthRows || []).find((r) => r && r.name === name);
+    return !!row && row.state !== "connected";
+  }
+
   // credentialsChanged tells whether a save from before to after changes a
   // credential: a value of an MCP server's env or headers, an A2A peer's
   // headers, or a server's oauth.client_secret (changed, added or removed,
@@ -392,7 +504,7 @@
     return ka.some((k) => !Object.prototype.hasOwnProperty.call(b, k) || a[k] !== b[k]);
   }
 
-  const api = { connectorItems, newMcpServer, renameKey, mergeImport, connectorSearchEntries, applyMcpEdit, applyA2AEdit, isHttp, credentialsChanged, environmentGroups, addEnvironment, renameEnvironment, setDefaultEnvironment, removeEnvironment, labelError, envBlockerText };
+  const api = { connectorItems, newMcpServer, renameKey, mergeImport, connectorSearchEntries, applyMcpEdit, applyA2AEdit, isHttp, credentialsChanged, environmentGroups, addEnvironment, renameEnvironment, setDefaultEnvironment, removeEnvironment, labelError, envBlockerText, mcpPageValues, mcpPageEdit, mcpPageError, a2aPageValues, a2aPageEdit, signInNeeded };
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;
     return;

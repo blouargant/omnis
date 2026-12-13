@@ -182,3 +182,97 @@ test("credentialsChanged: env, headers and oauth.client_secret values", () => {
   assert.equal(M.credentialsChanged(null, { servers: { a: { env: { K: "v" } } } }), true);
   assert.equal(M.credentialsChanged(null, null), false);
 });
+
+// ---- page form edits ----
+test("mcpPageValues", () => {
+  const v = M.mcpPageValues({ type: "http", url: "u", auth: "oauth", oauth: { client_id: "c", scopes: ["a"] }, skills: false, deferred: true }, "s");
+  assert.equal(v.name, "s");
+  assert.equal(v.type, "http");
+  assert.equal(v.auth, "oauth");
+  assert.equal(v.client_id, "c");
+  assert.deepEqual(v.scopes, ["a"]);
+  assert.equal(v.skills, "off");
+  assert.equal(v.deferred, "on");
+  assert.equal(v.apps, "auto");
+  const w = M.mcpPageValues({ command: "x", args: ["1"], env: { K: "v" } }, "t");
+  assert.equal(w.type, "stdio");
+  assert.deepEqual(w.args, ["1"]);
+  assert.deepEqual(w.env, [["K", "v"]]);
+  assert.equal(w.auth, "none");
+});
+test("mcpPageEdit unchanged keeps the entry", () => {
+  const s = { command: "x", foo: 1 };
+  const init = M.mcpPageValues(s, "a");
+  assert.deepEqual(M.mcpPageEdit(s, init, { ...init }), s);
+});
+test("mcpPageEdit selects", () => {
+  const s = { type: "http", url: "u", deferred: true };
+  const init = M.mcpPageValues(s, "a");
+  assert.equal(M.mcpPageEdit(s, init, { ...init, deferred: "off" }).deferred, false);
+  assert.equal("deferred" in M.mcpPageEdit(s, init, { ...init, deferred: "auto" }), false);
+  assert.equal(M.mcpPageEdit(s, init, { ...init, apps: "off" }).apps, false);
+  assert.equal(M.mcpPageEdit(s, init, { ...init, skills: "off" }).skills, false);
+  const off = { type: "http", url: "u", apps: false, skills: false };
+  const i2 = M.mcpPageValues(off, "a");
+  const back = M.mcpPageEdit(off, i2, { ...i2, apps: "auto", skills: "auto" });
+  assert.equal("apps" in back, false);
+  assert.equal("skills" in back, false);
+});
+test("mcpPageEdit auth and oauth", () => {
+  const s = { type: "http", url: "u" };
+  const init = M.mcpPageValues(s, "a");
+  assert.equal(M.mcpPageEdit(s, init, { ...init, auth: "oauth" }).auth, "oauth");
+  const o = { type: "http", url: "u", auth: "oauth", oauth: { client_secret: "S" } };
+  const io = M.mcpPageValues(o, "a");
+  const none = M.mcpPageEdit(o, io, { ...io, auth: "none" });
+  assert.equal("auth" in none, false);
+  assert.deepEqual(none.oauth, { client_secret: "S" });
+  const set = M.mcpPageEdit(o, io, { ...io, client_id: "c", scopes: [" a ", ""] });
+  assert.deepEqual(set.oauth, { client_secret: "S", client_id: "c", scopes: ["a"] });
+  const o2 = { type: "http", url: "u", auth: "oauth", oauth: { client_id: "c", scopes: ["a"] } };
+  const i2 = M.mcpPageValues(o2, "a");
+  assert.equal("oauth" in M.mcpPageEdit(o2, i2, { ...i2, client_id: "", scopes: [] }), false);
+});
+test("mcpPageEdit maps and lists", () => {
+  const s = { command: "x", env: { K: "v" } };
+  const init = M.mcpPageValues(s, "a");
+  assert.equal("env" in M.mcpPageEdit(s, init, { ...init, env: [] }), false);
+  const h = { type: "http", url: "u" };
+  const ih = M.mcpPageValues(h, "a");
+  assert.deepEqual(M.mcpPageEdit(h, ih, { ...ih, headers: [["A", "1"], ["", ""]] }).headers, { A: "1" });
+  assert.deepEqual(M.mcpPageEdit(s, init, { ...init, args: [" -v ", ""] }).args, ["-v"]);
+});
+test("mcpPageEdit type", () => {
+  const s = { command: "x" };
+  const init = M.mcpPageValues(s, "a");
+  assert.equal(M.mcpPageEdit(s, init, { ...init, type: "http", url: "u" }).type, "http");
+  const h = { type: "http", url: "u", command: "c" };
+  const ih = M.mcpPageValues(h, "a");
+  assert.equal("type" in M.mcpPageEdit(h, ih, { ...ih, type: "stdio" }), false);
+  const h2 = { type: "http", url: "u" };
+  const i2 = M.mcpPageValues(h2, "a");
+  assert.equal(M.mcpPageEdit(h2, i2, { ...i2, type: "stdio" }).type, "stdio");
+});
+test("mcpPageError", () => {
+  assert.equal(M.mcpPageError({ type: "http", url: " " }), "url");
+  assert.equal(M.mcpPageError({ type: "stdio", command: "" }), "command");
+  assert.equal(M.mcpPageError({ type: "http", url: "u" }), "");
+  assert.equal(M.mcpPageError({ type: "stdio", command: "x" }), "");
+});
+test("a2aPageEdit", () => {
+  const p = { url: "u", description: "d" };
+  const init = M.a2aPageValues(p, "peer");
+  assert.equal(init.create, false);
+  assert.equal(M.a2aPageEdit(p, init, { ...init, create: true }).create, true);
+  assert.equal("description" in M.a2aPageEdit(p, init, { ...init, description: "" }), false);
+  const c = { url: "u", create: true };
+  const ic = M.a2aPageValues(c, "peer");
+  assert.equal("create" in M.a2aPageEdit(c, ic, { ...ic, create: false }), false);
+  assert.deepEqual(M.a2aPageEdit(p, init, { ...init }), p);
+});
+test("signInNeeded", () => {
+  assert.equal(M.signInNeeded({ auth: "oauth" }, [{ name: "s", state: "needs_auth" }], "s"), true);
+  assert.equal(M.signInNeeded({ auth: "oauth" }, [{ name: "s", state: "connected" }], "s"), false);
+  assert.equal(M.signInNeeded({ auth: "oauth" }, [], "s"), false);
+  assert.equal(M.signInNeeded({}, [{ name: "s", state: "needs_auth" }], "s"), false);
+});
