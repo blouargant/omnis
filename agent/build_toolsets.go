@@ -81,3 +81,39 @@ func filterMCPHandles(handles []*mcpcfg.Handle, allow []string) []*mcpcfg.Handle
 	}
 	return out
 }
+
+// mountConnectors returns, for each handle whose name is in allow (in handle
+// order, matched like filterMCPHandles), either its own mount or — when the
+// name is a connector of mc with at least two environments — one environment
+// toolset over the connector's environments. An environment named directly
+// mounts alone, like any server. A read-only agent keeps only read_only
+// servers (for a connector, its read_only environments: all or none). A nil
+// mc has no connectors, so every handle mounts as before.
+func mountConnectors(handles []*mcpcfg.Handle, mc *mcpcfg.Config, allow []string, readOnly bool) []mcpMount {
+	selected := filterMCPHandles(handles, allow)
+	if len(selected) == 0 {
+		return nil
+	}
+	cons := mcpcfg.Connectors(mc)
+	var byName map[string]*mcpcfg.Handle
+	if len(cons) > 0 {
+		byName = make(map[string]*mcpcfg.Handle, len(handles))
+		for _, h := range handles {
+			byName[strings.ToLower(strings.TrimSpace(h.Name))] = h
+		}
+	}
+	out := make([]mcpMount, 0, len(selected))
+	for _, h := range selected {
+		if con, ok := cons[strings.ToLower(strings.TrimSpace(h.Name))]; ok {
+			if m, ok := newEnvironmentMount(con, byName, readOnly); ok {
+				out = append(out, m)
+			}
+			continue
+		}
+		if readOnly && !h.ReadOnly {
+			continue
+		}
+		out = append(out, handleMount(h))
+	}
+	return out
+}

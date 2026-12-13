@@ -309,28 +309,35 @@ func (t *deferredMCPToolset) wrapAll(list []tool.Tool) []*deferredTool {
 	return out
 }
 
-// mcpToolsets returns the toolsets an agent mounts for its MCP handles: one
-// deferral group over the handles when any server may be deferred, else the
-// handles' own toolsets unchanged. A handle without a cached toolset is
-// mounted as is (it cannot be measured).
+// mcpToolsets returns the toolsets an agent mounts for its MCP handles (see
+// mcpMountToolsets).
 func mcpToolsets(handles []*mcpcfg.Handle, budget int) []tool.Toolset {
+	return mcpMountToolsets(handleMounts(handles), budget)
+}
+
+// mcpMountToolsets returns the toolsets an agent mounts for its MCP mounts:
+// one deferral group over the mounts when any may be deferred, else the
+// mounts' own toolsets unchanged. A mount without a listing is mounted as is
+// (it cannot be measured). A connector keeps its name as the server name of
+// its deferred tools.
+func mcpMountToolsets(mounts []mcpMount, budget int) []tool.Toolset {
 	g := newMCPDeferral(budget)
-	for _, h := range handles {
-		if h.Cached != nil {
-			g.add(h.Name, h.Deferred, h.Cached)
+	for _, m := range mounts {
+		if m.Listing != nil {
+			g.add(m.Name, m.Deferred, m.Listing)
 		}
 	}
-	out := make([]tool.Toolset, 0, len(handles))
+	out := make([]tool.Toolset, 0, len(mounts))
 	if !g.mayDefer() {
-		for _, h := range handles {
-			out = append(out, h.Toolset)
+		for _, m := range mounts {
+			out = append(out, m.Toolset)
 		}
 		return out
 	}
 	i := 0
-	for _, h := range handles {
-		if h.Cached == nil {
-			out = append(out, h.Toolset)
+	for _, m := range mounts {
+		if m.Listing == nil {
+			out = append(out, m.Toolset)
 			continue
 		}
 		out = append(out, g.members[i])
@@ -339,17 +346,23 @@ func mcpToolsets(handles []*mcpcfg.Handle, budget int) []tool.Toolset {
 	return out
 }
 
-// mcpMayDeferNames lists the mounted servers that can end up deferred (a
+// mcpMayDeferNames lists the mounted servers that can end up deferred (see
+// mcpMountMayDeferNames).
+func mcpMayDeferNames(handles []*mcpcfg.Handle, budget int) []string {
+	return mcpMountMayDeferNames(handleMounts(handles), budget)
+}
+
+// mcpMountMayDeferNames lists the mounts that can end up deferred (a
 // forced-true one, or an automatic one under a positive budget), in mount
 // order: the servers the loader note tells the model to wake with tool_search.
-func mcpMayDeferNames(handles []*mcpcfg.Handle, budget int) []string {
+func mcpMountMayDeferNames(mounts []mcpMount, budget int) []string {
 	var out []string
-	for _, h := range handles {
-		if h.Cached == nil {
+	for _, m := range mounts {
+		if m.Listing == nil {
 			continue
 		}
-		if (h.Deferred != nil && *h.Deferred) || (h.Deferred == nil && budget > 0) {
-			out = append(out, h.Name)
+		if (m.Deferred != nil && *m.Deferred) || (m.Deferred == nil && budget > 0) {
+			out = append(out, m.Name)
 		}
 	}
 	return out

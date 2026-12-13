@@ -241,11 +241,13 @@ func toolsForAgentConfig(ctx context.Context, cfg RuntimeAgentConfig, runtime Ru
 	// agent, so Instance.Close releases them exactly once.
 	resolvedMCPHandles := leaderMCPHandles
 	var mcpHandles []*mcpcfg.Handle
+	var ownMCPConfig *mcpcfg.Config // the config resolvedMCPHandles came from, when the agent's own
 	if cfg.MCPConfigPath != "" && cfg.MCPConfigPath != runtime.MCPConfigPath && pool != nil {
 		if mc, err := mcpcfg.Load(cfg.MCPConfigPath); err == nil {
 			if _, hs, err := pool.AcquireAll(mc); err == nil {
 				resolvedMCPHandles = hs
 				mcpHandles = hs
+				ownMCPConfig = mc
 			}
 		}
 	}
@@ -274,19 +276,32 @@ func toolsForAgentConfig(ctx context.Context, cfg RuntimeAgentConfig, runtime Ru
 		case "mcp":
 			// Explicit opt-in: only the servers named in cfg.MCPServers
 			// (matched case-insensitively against handle Name) are mounted.
-			var mounted []*mcpcfg.Handle
+			var allow []string
 			for _, h := range filterMCPHandles(resolvedMCPHandles, cfg.MCPServers) {
 				// A read-only agent only gets servers the operator declared
-				// read_only in mcp_config.json (see agent/read_only.go).
+				// read_only in mcp_config.json (see agent/read_only.go). A
+				// connector's environments share its read_only.
 				if cfg.ReadOnly && !h.ReadOnly {
 					log.Printf("agent %q is read_only: MCP server %q is not mounted (declare \"read_only\": true on it in mcp_config.json if its tools change nothing)", cfg.Name, h.Name)
 					continue
 				}
-				mounted = append(mounted, h)
-				mountedMCPNames = append(mountedMCPNames, h.Name)
+				allow = append(allow, h.Name)
 			}
-			toolsets = append(toolsets, mcpToolsets(mounted, runtime.MCPDeferredBudget)...)
-			mayDeferMCP = mcpMayDeferNames(mounted, runtime.MCPDeferredBudget)
+			// A connector with environments mounts as one environment
+			// toolset, resolved per session (agent/mcp_environments.go).
+			var mc *mcpcfg.Config
+			if len(allow) > 0 {
+				mc = ownMCPConfig
+				if mc == nil {
+					mc = agentMCPConfig(cfg)
+				}
+			}
+			mounted := mountConnectors(resolvedMCPHandles, mc, allow, cfg.ReadOnly)
+			for _, m := range mounted {
+				mountedMCPNames = append(mountedMCPNames, m.Name)
+			}
+			toolsets = append(toolsets, mcpMountToolsets(mounted, runtime.MCPDeferredBudget)...)
+			mayDeferMCP = mcpMountMayDeferNames(mounted, runtime.MCPDeferredBudget)
 		case "Skill":
 			if resolvedSkillTS != nil {
 				runtime.reach.add("skills.rules", cfg.Name)
