@@ -122,6 +122,8 @@ type collectionsFile struct {
 	// GeneralMCPEnvironments is General's connector → environment bindings
 	// (General has no profile entry: it is virtual).
 	GeneralMCPEnvironments map[string]string `json:"general_mcp_environments,omitempty"`
+	// GeneralMCPServers is General's list of MCP servers (lower-cased names).
+	GeneralMCPServers []string `json:"general_mcp_servers,omitempty"`
 }
 
 // collectionProfile is a collection's per-session defaults. Squad is the
@@ -140,10 +142,37 @@ type collectionProfile struct {
 	// server it uses in this collection: a server name, or "none" (no tools
 	// even when the connector has a default). No key = use the default.
 	MCPEnvironments map[string]string `json:"mcp_environments,omitempty"`
+	// MCPServers lists MCP servers (lower-cased names) whose tools every agent
+	// of this collection's conversations gets.
+	MCPServers []string `json:"mcp_servers,omitempty"`
 }
 
 func (p collectionProfile) isZero() bool {
-	return p.Squad == "" && p.Cwd == "" && len(p.MCPEnvironments) == 0
+	return p.Squad == "" && p.Cwd == "" && len(p.MCPEnvironments) == 0 && len(p.MCPServers) == 0
+}
+
+// copyServers returns an independent copy (nil when empty).
+func copyServers(s []string) []string {
+	if len(s) == 0 {
+		return nil
+	}
+	return append([]string(nil), s...)
+}
+
+// cleanServers lower-cases and trims names, dropping empties and duplicates
+// (first kept).
+func cleanServers(in []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, s := range in {
+		s = strings.ToLower(strings.TrimSpace(s))
+		if s == "" || seen[s] {
+			continue
+		}
+		seen[s] = true
+		out = append(out, s)
+	}
+	return out
 }
 
 // copyBindings returns an independent copy (nil when empty).
@@ -163,6 +192,7 @@ type CollectionProfileData struct {
 	Squad           string
 	Cwd             string
 	MCPEnvironments map[string]string
+	MCPServers      []string
 }
 
 // CollectionProfileFull returns the full stored per-collection scalars. A missing
@@ -179,7 +209,7 @@ func (c *Collections) CollectionProfileFull(name string) CollectionProfileData {
 		return CollectionProfileData{}
 	}
 	p := f.Profiles[f.Collections[i]]
-	return CollectionProfileData{Squad: p.Squad, Cwd: p.Cwd, MCPEnvironments: copyBindings(p.MCPEnvironments)}
+	return CollectionProfileData{Squad: p.Squad, Cwd: p.Cwd, MCPEnvironments: copyBindings(p.MCPEnvironments), MCPServers: copyServers(p.MCPServers)}
 }
 
 // UpdateCollectionProfile applies mutate to a collection's scalar profile under a
@@ -201,12 +231,13 @@ func (c *Collections) UpdateCollectionProfile(name string, mutate func(p *Collec
 	}
 	canon := f.Collections[i]
 	cur := f.Profiles[canon]
-	d := CollectionProfileData{Squad: cur.Squad, Cwd: cur.Cwd, MCPEnvironments: copyBindings(cur.MCPEnvironments)}
+	d := CollectionProfileData{Squad: cur.Squad, Cwd: cur.Cwd, MCPEnvironments: copyBindings(cur.MCPEnvironments), MCPServers: copyServers(cur.MCPServers)}
 	mutate(&d)
 	p := collectionProfile{
 		Squad:           strings.TrimSpace(d.Squad),
 		Cwd:             strings.TrimSpace(d.Cwd),
 		MCPEnvironments: copyBindings(d.MCPEnvironments),
+		MCPServers:      copyServers(d.MCPServers),
 	}
 	if p.isZero() {
 		if f.Profiles != nil {
@@ -362,6 +393,9 @@ func (c *Collections) saveFileLocked(f collectionsFile) error {
 	pruneProfilesLocked(&f)
 	if len(f.GeneralMCPEnvironments) == 0 {
 		f.GeneralMCPEnvironments = nil
+	}
+	if len(f.GeneralMCPServers) == 0 {
+		f.GeneralMCPServers = nil
 	}
 	dir := c.root
 	if err := os.MkdirAll(dir, 0755); err != nil {
@@ -781,6 +815,75 @@ func (c *Collections) BindingsTo(server string) []string {
 	}
 	for _, name := range f.Collections {
 		if has(f.Profiles[name].MCPEnvironments) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// MCPServers returns a copy of a collection's MCP server list ("" or General →
+// General's). Unknown collection ⇒ nil.
+func (c *Collections) MCPServers(collection string) []string {
+	collectionsMu.Lock()
+	defer collectionsMu.Unlock()
+	f, err := c.loadFileLocked()
+	if err != nil {
+		return nil
+	}
+	if NormalizeCollectionName(collection) == "" {
+		return copyServers(f.GeneralMCPServers)
+	}
+	i := indexOfFold(f.Collections, strings.TrimSpace(collection))
+	if i < 0 {
+		return nil
+	}
+	return copyServers(f.Profiles[f.Collections[i]].MCPServers)
+}
+
+// SetMCPServers replaces a collection's MCP server list ("" or General →
+// General). Names are lower-cased and trimmed; empties and duplicates are
+// dropped; an empty list removes the key.
+func (c *Collections) SetMCPServers(collection string, servers []string) error {
+	servers = cleanServers(servers)
+	if NormalizeCollectionName(collection) == "" {
+		collectionsMu.Lock()
+		defer collectionsMu.Unlock()
+		f, err := c.loadFileLocked()
+		if err != nil {
+			return err
+		}
+		f.GeneralMCPServers = servers
+		return c.saveFileLocked(f)
+	}
+	return c.UpdateCollectionProfile(collection, func(p *CollectionProfileData) {
+		p.MCPServers = servers
+	})
+}
+
+// ServersListedBy returns the canonical names of the active collections whose
+// list names server (case-insensitive), with General first when its list does.
+func (c *Collections) ServersListedBy(server string) []string {
+	collectionsMu.Lock()
+	defer collectionsMu.Unlock()
+	f, err := c.loadFileLocked()
+	if err != nil {
+		return nil
+	}
+	key := strings.ToLower(strings.TrimSpace(server))
+	has := func(l []string) bool {
+		for _, v := range l {
+			if v == key {
+				return true
+			}
+		}
+		return false
+	}
+	var out []string
+	if has(f.GeneralMCPServers) {
+		out = append(out, GeneralCollection)
+	}
+	for _, name := range f.Collections {
+		if has(f.Profiles[name].MCPServers) {
 			out = append(out, name)
 		}
 	}

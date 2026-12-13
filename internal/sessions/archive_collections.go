@@ -30,6 +30,8 @@ type ArchivedCollection struct {
 	Cwd        string    `json:"cwd,omitempty"`
 	// MCPEnvironments are the collection's connector bindings, kept while archived.
 	MCPEnvironments map[string]string `json:"mcp_environments,omitempty"`
+	// MCPServers is the collection's MCP server list, kept while archived.
+	MCPServers []string `json:"mcp_servers,omitempty"`
 }
 
 type archiveFile struct {
@@ -181,6 +183,7 @@ func (c *Collections) ArchiveCollection(name string) (ArchivedCollection, error)
 		Name: canon, ArchivedAt: time.Now().UTC(),
 		Color: f.Colors[canon], Icon: f.Icons[canon], Squad: p.Squad, Cwd: p.Cwd,
 		MCPEnvironments: copyBindings(p.MCPEnvironments),
+		MCPServers:      copyServers(p.MCPServers),
 	}
 	af, err := c.loadArchiveLocked()
 	if err != nil {
@@ -253,7 +256,7 @@ func (c *Collections) RestoreCollection(name string) error {
 		}
 		f.Icons[e.Name] = e.Icon
 	}
-	if cp := (collectionProfile{Squad: e.Squad, Cwd: e.Cwd, MCPEnvironments: copyBindings(e.MCPEnvironments)}); !cp.isZero() {
+	if cp := (collectionProfile{Squad: e.Squad, Cwd: e.Cwd, MCPEnvironments: copyBindings(e.MCPEnvironments), MCPServers: copyServers(e.MCPServers)}); !cp.isZero() {
 		if f.Profiles == nil {
 			f.Profiles = map[string]collectionProfile{}
 		}
@@ -394,6 +397,9 @@ func (c *Collections) RepairArchive() (int, error) {
 			if len(e.MCPEnvironments) == 0 {
 				e.MCPEnvironments = copyBindings(p.MCPEnvironments)
 			}
+			if len(e.MCPServers) == 0 {
+				e.MCPServers = copyServers(p.MCPServers)
+			}
 			if e.ArchivedAt.IsZero() {
 				e.ArchivedAt = time.Now().UTC()
 			}
@@ -467,4 +473,21 @@ func (c *Collections) ArchivedMCPEnvironments(name string) (map[string]string, e
 		return nil, os.ErrNotExist
 	}
 	return copyBindings(af.Collections[i].MCPEnvironments), nil
+}
+
+// ArchivedMCPServers returns a copy of an archived collection's MCP server
+// list, as archive.json keeps it. An error means archive.json could not be read
+// or does not hold name.
+func (c *Collections) ArchivedMCPServers(name string) ([]string, error) {
+	collectionsMu.Lock()
+	defer collectionsMu.Unlock()
+	af, err := c.loadArchiveLocked()
+	if err != nil {
+		return nil, err
+	}
+	i := archivedIndex(af.Collections, strings.TrimSpace(name))
+	if i < 0 {
+		return nil, os.ErrNotExist
+	}
+	return copyServers(af.Collections[i].MCPServers), nil
 }
