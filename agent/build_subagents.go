@@ -263,6 +263,9 @@ func buildSubAgentsFromConfigs(
 		}
 		afterTool = append(afterTool, chainAfterTool(chainAfterTool(subAgentShaperCallback(), capHooks.Warn), lessonAfter))
 
+		// A collection tool never shadows one of the agent's static tools.
+		reserveCollectionNames(subTools, subToolsets)
+
 		sa, sErr := agentkit.New(agentkit.AgentConfig{
 			Name:                  cfg.Name,
 			Description:           desc,

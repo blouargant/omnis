@@ -429,6 +429,9 @@ func buildSquadInstance(
 	leadTools = applyToolDescriptions(runtime, rootCfg, leadTools)
 	leadTools = applyReadOnly(rootCfg, leadTools, capToolsets)
 	leadTools = applyDeferredTools(rootCfg.DeferredTools, leadTools, capToolsets)
+	// A collection tool never shadows one of the root's static tools: ADK
+	// would reject the request ("duplicate tool") on every model call.
+	reserveCollectionNames(leadTools, capToolsets)
 
 	// The operating contract (prompt_overrides.json contract.root). The router
 	// gets none (NoContract), so it is neither overridden nor recorded there.

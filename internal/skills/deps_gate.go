@@ -204,3 +204,28 @@ func skillNameFromArgs(args any) string {
 	}
 	return ""
 }
+
+// StaticToolNames returns the names of the tools a skill toolset built by
+// ToolsetFor declares (list_skills, load_skill, load_skill_resource), or nil
+// for any other toolset. These names do not depend on the call context.
+func StaticToolNames(ts tool.Toolset) []string {
+	var inner *skilltoolset.SkillToolset
+	switch s := ts.(type) {
+	case *gatedSkillToolset:
+		inner = s.SkillToolset
+	case *skilltoolset.SkillToolset:
+		inner = s
+	}
+	if inner == nil {
+		return nil
+	}
+	list, err := inner.Tools(nil)
+	if err != nil {
+		return nil
+	}
+	out := make([]string, 0, len(list))
+	for _, t := range list {
+		out = append(out, t.Name())
+	}
+	return out
+}

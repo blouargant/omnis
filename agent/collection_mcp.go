@@ -11,6 +11,7 @@ import (
 
 	"github.com/blouargant/omnis/core/adk"
 	mcpcfg "github.com/blouargant/omnis/internal/mcp"
+	"github.com/blouargant/omnis/internal/skills"
 )
 
 // MCP servers added to a collection.
@@ -127,6 +128,13 @@ type collectionToolset struct {
 
 	hidMu sync.Mutex
 	hid   map[string]map[string][]string // session → own toolset → collection servers hiding its tools
+
+	// reserved holds the agent's static (non-MCP) tool names, set at build
+	// by reserve: a collection tool of the same name is dropped (ADK rejects
+	// two tools sharing a name), the agent's fixed capability wins.
+	resMu       sync.RWMutex
+	reserved    map[string]bool
+	reservedLog map[string]bool // server\x00tool already logged
 }
 
 // newCollectionToolset builds the collection toolset of agent over the
@@ -191,7 +199,7 @@ func (t *collectionToolset) members(sessionID string) []collectionMember {
 		h, ok := t.byName[name]
 		if !ok {
 			if logUnknownCollectionServerOnce(sessionID, name) {
-				log.Printf("mcp: session %q: collection server %q is not declared: skipped", sessionID, name)
+				log.Printf("mcp: session %q: collection server %q is not declared or not loaded: skipped", sessionID, name)
 			}
 			continue
 		}
@@ -227,6 +235,71 @@ func (t *collectionToolset) members(sessionID string) []collectionMember {
 		out = append(out, collectionMember{Server: h.Name, Toolset: h.Toolset, Handle: h})
 	}
 	return out
+}
+
+// reserve records names the agent already holds as static (non-MCP) tools:
+// the session's collection tools of the same name are never offered. Called
+// at build, once the agent's final tool list is known.
+func (t *collectionToolset) reserve(names []string) {
+	if t == nil || len(names) == 0 {
+		return
+	}
+	t.resMu.Lock()
+	defer t.resMu.Unlock()
+	if t.reserved == nil {
+		t.reserved = make(map[string]bool, len(names))
+	}
+	for _, n := range names {
+		if n != "" {
+			t.reserved[n] = true
+		}
+	}
+}
+
+func (t *collectionToolset) isReserved(name string) bool {
+	t.resMu.RLock()
+	defer t.resMu.RUnlock()
+	return t.reserved[name]
+}
+
+// logReservedOnce logs, once per (server, tool), that a collection tool was
+// dropped because the agent already has a tool of that name.
+func (t *collectionToolset) logReservedOnce(server, name string) {
+	k := server + "\x00" + name
+	t.resMu.Lock()
+	if t.reservedLog == nil {
+		t.reservedLog = map[string]bool{}
+	}
+	if t.reservedLog[k] {
+		t.resMu.Unlock()
+		return
+	}
+	if len(t.reservedLog) >= badBindingLogMax {
+		t.reservedLog = map[string]bool{}
+	}
+	t.reservedLog[k] = true
+	t.resMu.Unlock()
+	log.Printf("agent %q: collection MCP server %q tool %q not offered: the agent already has a tool of that name", t.agent, server, name)
+}
+
+// reserveCollectionNames records, on the collection toolset among toolsets
+// (none ⇒ no-op), the names of the agent's static tools and of its skill
+// toolset: the only tools besides MCP ones a collection tool could collide
+// with. The agent's own MCP toolsets are filtered the other way round
+// (collectionFilteredToolset).
+func reserveCollectionNames(tools []tool.Tool, toolsets []tool.Toolset) {
+	coll := collectionOf(toolsets)
+	if coll == nil {
+		return
+	}
+	names := make([]string, 0, len(tools)+3)
+	for _, tl := range tools {
+		names = append(names, tl.Name())
+	}
+	for _, ts := range toolsets {
+		names = append(names, skills.StaticToolNames(ts)...)
+	}
+	coll.reserve(names)
 }
 
 // Servers names the real servers the session's collection mounts on this
@@ -266,6 +339,10 @@ func (t *collectionToolset) listMembers(ctx adk.ReadonlyContext) ([]tool.Tool, m
 		}
 		for _, tl := range tools {
 			if _, taken := names[tl.Name()]; taken {
+				continue
+			}
+			if t.isReserved(tl.Name()) {
+				t.logReservedOnce(m.Server, tl.Name())
 				continue
 			}
 			names[tl.Name()] = m.Server
