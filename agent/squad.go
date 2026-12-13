@@ -177,6 +177,7 @@ func buildSquadInstance(
 	allMCPHandles = append(allMCPHandles, capHandles...)
 
 	leadTools := append([]tool.Tool{}, capTools...)
+	rootEnvToolsets := envToolsetsOf(capToolsets)
 
 	// Infra-scoped coordination groups, gated on declaration. These need
 	// session-scoped state holders, so they are mounted here rather than in
@@ -356,8 +357,9 @@ func buildSquadInstance(
 	// list_events / event_cursor / watch_event / unwatch_event, on the HTTP MCP
 	// servers this root mounts (server only: opts.EventSubscriptions).
 	if infra.MCPPool != nil {
-		if srvs := eventsToolServers(opts, isRouter, rootCfg.MCPServers, infra.MCPPool.EventServers()); len(srvs) > 0 {
-			et := &eventsTools{servers: srvs, src: infra.MCPPool, watcher: func() eventWatcher {
+		srvs := eventsToolServers(opts, isRouter, rootCfg.MCPServers, infra.MCPPool.EventServers())
+		if len(srvs) > 0 || (opts.EventSubscriptions && !isRouter && len(rootEnvToolsets) > 0) {
+			et := &eventsTools{servers: srvs, envs: rootEnvToolsets, src: infra.MCPPool, watcher: func() eventWatcher {
 				if w := infra.Events; w != nil {
 					return w
 				}
@@ -453,7 +455,7 @@ func buildSquadInstance(
 	// the root's runner plugin; buildHooksPlugin reads the same hooksEngine).
 	suffix := func(u, s string) string { return infra.SessionSuffix(u, s) }
 	isRouterSquad := runtime.RouterSquad != "" && squad.Name == runtime.RouterSquad
-	plugins, pluginCloser, err := buildPlugins(infra, runtime, opts, orchestratorLLM, suffix, permGate.Plugin, hooksEngine, infra.SteerStore, infra.LSP(), isRouterSquad, budgetBeforeTool, budgetAfterModel, timeNoteBeforeModel, rootCfg, hookPerm)
+	plugins, pluginCloser, err := buildPlugins(infra, runtime, opts, orchestratorLLM, suffix, permGate.Plugin, hooksEngine, infra.SteerStore, infra.LSP(), isRouterSquad, budgetBeforeTool, budgetAfterModel, timeNoteBeforeModel, rootCfg, hookPerm, rootEnvToolsets)
 	if err != nil {
 		permGateClose()
 		for _, h := range allMCPHandles {

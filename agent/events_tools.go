@@ -88,7 +88,8 @@ type unwatchEventOut struct {
 
 // eventsTools acts on the HTTP MCP servers one agent mounts.
 type eventsTools struct {
-	servers []string // canonical names, from Pool.EventServers
+	servers []string              // canonical names, from Pool.EventServers
+	envs    []*environmentToolset // connectors with environments this root mounts
 	src     eventSource
 	watcher func() eventWatcher // read at call time; nil ⇒ unavailable
 }
@@ -140,15 +141,43 @@ func eventsToolError(server string, err error) error {
 	return err
 }
 
-// server returns the canonical name of a server this agent may act on.
-func (e *eventsTools) server(name string) (string, error) {
+// server returns the canonical name of a server this agent may act on. A
+// connector name resolves to the real server of the environment sid uses; none
+// is an error.
+func (e *eventsTools) server(sid, name string) (string, error) {
 	name = strings.TrimSpace(name)
+	for _, c := range e.envs {
+		if strings.EqualFold(c.connector, name) {
+			srv, _, ok := c.Resolved(sid)
+			if !ok {
+				return "", fmt.Errorf("MCP connector %q has no environment selected in this collection", c.connector)
+			}
+			return srv, nil
+		}
+	}
 	for _, s := range e.servers {
 		if strings.EqualFold(s, name) {
 			return s, nil
 		}
 	}
-	return "", fmt.Errorf("%q is not an MCP server you can watch (yours: %s)", name, strings.Join(e.servers, ", "))
+	return "", fmt.Errorf("%q is not an MCP server you can watch (yours: %s)", name, strings.Join(e.serverNames(), ", "))
+}
+
+func (e *eventsTools) serverNames() []string {
+	out := append([]string{}, e.servers...)
+	for _, c := range e.envs {
+		out = append(out, c.connector)
+	}
+	return out
+}
+
+// serverFor is server for the session of a tool context.
+func (e *eventsTools) serverFor(ctx context.Context, name string) (string, error) {
+	sid := ""
+	if rc, ok := ctx.(adk.ReadonlyContext); ok {
+		sid = envSessionID(rc)
+	}
+	return e.server(sid, name)
 }
 
 func (e *eventsTools) watcherOrNil() eventWatcher {
@@ -159,7 +188,7 @@ func (e *eventsTools) watcherOrNil() eventWatcher {
 }
 
 func (e *eventsTools) list(ctx context.Context, owner, server string) (listEventsOut, error) {
-	srv, err := e.server(server)
+	srv, err := e.serverFor(ctx, server)
 	if err != nil {
 		return listEventsOut{}, err
 	}
@@ -175,7 +204,7 @@ func (e *eventsTools) list(ctx context.Context, owner, server string) (listEvent
 }
 
 func (e *eventsTools) cursor(ctx context.Context, owner, server, event string) (eventCursorOut, error) {
-	srv, err := e.server(server)
+	srv, err := e.serverFor(ctx, server)
 	if err != nil {
 		return eventCursorOut{}, err
 	}
@@ -194,7 +223,7 @@ func (e *eventsTools) cursor(ctx context.Context, owner, server, event string) (
 }
 
 func (e *eventsTools) watch(ctx context.Context, owner, sid string, in watchEventIn) (watchEventOut, error) {
-	srv, err := e.server(in.Server)
+	srv, err := e.server(sid, in.Server)
 	if err != nil {
 		return watchEventOut{}, err
 	}

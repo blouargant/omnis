@@ -394,3 +394,28 @@ func TestWatchEventWithSinceValidatesFirst(t *testing.T) {
 		t.Fatalf("subs = %+v", w.subs)
 	}
 }
+
+func TestWatchEventResolvesConnectorToEnvironment(t *testing.T) {
+	ets, _ := envFixture(t, true)
+	withBindings(t, map[string]map[string]string{"sid1": {"iaparc": "iaparc-lab"}})
+	w := &fakeEventWatcher{}
+	et := newTestEventsTools(&fakeEventSource{}, w)
+	et.envs = []*environmentToolset{ets}
+	if _, err := et.watch(context.Background(), "alice", "sid1", watchEventIn{Server: "iaparc", Event: "job.done"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.subs[0].Server; got != "iaparc-lab" {
+		t.Fatalf("stored server = %q", got)
+	}
+}
+
+func TestWatchEventConnectorWithoutEnvironmentErrors(t *testing.T) {
+	ets, _ := envFixture(t, false)
+	withBindings(t, nil)
+	et := newTestEventsTools(&fakeEventSource{}, &fakeEventWatcher{})
+	et.envs = []*environmentToolset{ets}
+	_, err := et.watch(context.Background(), "alice", "sid1", watchEventIn{Server: "iaparc", Event: "job.done"})
+	if err == nil || !strings.Contains(err.Error(), `MCP connector "iaparc" has no environment selected in this collection`) {
+		t.Fatalf("err = %v", err)
+	}
+}
