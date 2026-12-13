@@ -2992,10 +2992,19 @@ what the agent already mounts). Design:
   (`*bool`, absent ⇒ true, only `false` is written; Settings round-trips it).
   A read-only agent gets only `read_only` servers. Empty list or no resolver ⇒
   nothing declared (no-op contract: prompts, tool lists, pool keys unchanged).
-- **Duplicates**: a collection tool replaces the agent's own tool of the same
-  name; between collection servers the first in the list wins. A server both
-  collection-listed and in the agent's `mcp_servers` is mounted once, as the
-  collection's.
+- **Duplicates**: a collection tool replaces the agent's own MCP tool of the
+  same name; between collection servers the first in the list wins (the editor
+  stores the list alphabetically, `CollectionServers.selectedNames`). A server
+  both collection-listed and in the agent's `mcp_servers` is mounted once, as
+  the collection's. **A static (non-MCP) tool always wins**: after each agent's
+  final tool list is built (squad.go after `applyDeferredTools`,
+  build_subagents.go before `agentkit.New`), `reserveCollectionNames` records
+  its tool names (plus its skill toolset's `list_skills`/`load_skill`/
+  `load_skill_resource`, `skills.StaticToolNames`) on its collection toolset,
+  and `listMembers` drops a collection tool of a reserved name (logged once per
+  server+tool), also from the stored names and the deferred tools. Without it
+  ADK rejected every request with "duplicate tool" (base_flow PackTool). A new
+  place that appends tools to an agent AFTER that call must reserve them too.
 - **Deferral (R1)** ([agent/collection_mcp_defer.go](agent/collection_mcp_defer.go)):
   collection servers are deferred behind `tool_search` only on an agent that
   already carries `tool_search`; otherwise always declared. A `deferred: true`
@@ -3019,8 +3028,12 @@ what the agent already mounts). Design:
   selects; no declared server ⇒ one line + a link to Settings → Connectors. On
   Save, when the selection changed, the editor calls `mcp-check` and shows a
   confirm (Validate saves / Refuse keeps the editor open, nothing saved) only
-  when there are conflicts or a NEWLY added server could not be checked (R3);
-  removed or unchanged servers never prompt, and a failed check never blocks.
+  when a conflict involves a NEWLY added server (`server` or `with`) or a newly
+  added server could not be checked (R3); a conflict between servers already
+  listed was accepted before and never prompts again, removed or unchanged
+  servers never prompt, and a failed check never blocks. When `/api/mcp/status`
+  or `/api/collections` fails the section shows one error line and no box
+  (`serversView`), so the save sends no `mcp_servers` and cannot wipe the list.
   The environment panel's Connectors card badges collection servers. i18n
   `collections.servers.*`, `env.collectionBadge`.
 - **GOTCHAs**: a type switch on an agent's MCP toolsets must go through
@@ -3029,8 +3042,20 @@ what the agent already mounts). Design:
   collection toolset sits before the agent's own MCP toolsets and `Tools`
   stores the declared names on every call (it is what `ToolNames` and the
   override rule read).
-- **Known limits**: a root with its own `mcp_config_path` takes the collection
-  servers' handles from that file; deferral sizing (`EstimatedTokens`) counts
+- **Resolver**: the server's resolver (`collectionServersResolver`) is memoised
+  per session (`newCollectionServersMemo`: stamp = owner, collection, hidden flag,
+  mtime+size of `collections.json` and `archive/archive.json`; 1 s TTL; 512
+  entries) since agents ask several times per model call. A **hidden** session
+  (Settings / drafting assistants, session search) gets no collection server.
+  `GET /api/sessions/:id/mcp` omits them when the squad root opts out
+  (`Manager.SquadRootAcceptsCollection`).
+- **Known limits**: a root with its own `mcp_config_path` makes collection
+  servers resolve against that file (a server only in the merged config is then
+  skipped); a stored server name no longer declared is not shown in the editor
+  and is dropped from the collection when the user next saves a changed
+  selection; a `deferred: true`, `${input:}` or `requires` collection server is
+  contacted at the conversation's first model call (input prompts and install
+  offers appear then, not at first use); deferral sizing (`EstimatedTokens`) counts
   hidden tools, so deferral is slightly eager; `tool_search` may list a
   collection member twice; an own server overridden while deferred does not
   mention "replaces"; the `mcp_env` plugin may churn its text when swapping with

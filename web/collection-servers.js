@@ -28,18 +28,26 @@ function newlyAdded(initial, next) {
   return (next || []).filter((n) => !a.has(lc(n)));
 }
 
-// needsConfirm: conflicts, or a newly added server whose tools could not be
-// checked. Unchanged or removed servers never prompt.
+// newConflicts keeps the conflicts that involve a newly added server: a
+// conflict between servers the collection already had was accepted before.
+function newConflicts(result, added) {
+  const add = new Set((added || []).map(lc));
+  return ((result && result.conflicts) || []).filter((c) => add.has(lc(c.server)) || add.has(lc(c.with)));
+}
+
+// needsConfirm: a conflict involving a newly added server, or a newly added
+// server whose tools could not be checked. Unchanged or removed servers never
+// prompt.
 function needsConfirm(result, added) {
   if (!result) return false;
-  if ((result.conflicts || []).length) return true;
+  if (newConflicts(result, added).length) return true;
   const add = new Set((added || []).map(lc));
   return (result.unchecked || []).some((s) => add.has(lc(s)));
 }
 
 function conflictText(result, added, t) {
   const lines = [];
-  for (const c of (result && result.conflicts) || []) {
+  for (const c of newConflicts(result, added)) {
     if (c.kind === "url") lines.push("• " + t("collections.servers.conflictUrl", { server: c.server, with: c.with }));
     else lines.push("• " + t("collections.servers.conflictTools", { server: c.server, with: c.with, tools: (c.tools || []).join(", ") }));
   }
@@ -49,9 +57,28 @@ function conflictText(result, added, t) {
   return lines.join("\n");
 }
 
+// serversView decides what the Connectors section shows: "error" when the
+// server list or the collection's stored list could not be read (no box, so a
+// save cannot overwrite the stored list), "empty" when no server is declared,
+// else the rows.
+function serversView({ statusOk, collectionsOk, servers, stored }) {
+  if (!statusOk || !collectionsOk) return { kind: "error", rows: [] };
+  const rows = serverRows(servers, stored);
+  return rows.length ? { kind: "rows", rows } : { kind: "empty", rows: [] };
+}
+
+// selectedNames returns the checked names ({name: checked}) in alphabetical
+// order: the stored order, which decides which collection server wins a
+// shared tool name.
+function selectedNames(checked) {
+  return Object.keys(checked || {})
+    .filter((n) => checked[n])
+    .sort((a, b) => lc(a).localeCompare(lc(b)));
+}
+
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { serverRows, selectionChanged, newlyAdded, needsConfirm, conflictText };
+  module.exports = { serverRows, selectionChanged, newlyAdded, needsConfirm, conflictText, serversView, selectedNames };
 }
 if (typeof window !== "undefined") {
-  window.CollectionServers = { serverRows, selectionChanged, newlyAdded, needsConfirm, conflictText };
+  window.CollectionServers = { serverRows, selectionChanged, newlyAdded, needsConfirm, conflictText, serversView, selectedNames };
 }

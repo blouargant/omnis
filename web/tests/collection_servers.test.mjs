@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const { serverRows, selectionChanged, newlyAdded, needsConfirm, conflictText } = require("../collection-servers.js");
+const { serverRows, selectionChanged, newlyAdded, needsConfirm, conflictText, serversView, selectedNames } = require("../collection-servers.js");
 
 const t = (k, v) => (v ? `${k}:${JSON.stringify(v)}` : k);
 
@@ -32,7 +32,8 @@ test("newlyAdded keeps only servers absent from the initial list", () => {
 
 test("needsConfirm: conflicts, or a newly added unchecked server only", () => {
   assert.equal(needsConfirm({ conflicts: [], unchecked: [] }, ["x"]), false);
-  assert.equal(needsConfirm({ conflicts: [{ server: "x" }], unchecked: [] }, ["x"]), true);
+  assert.equal(needsConfirm({ conflicts: [{ server: "x", with: "y" }], unchecked: [] }, ["x"]), true);
+  assert.equal(needsConfirm({ conflicts: [{ server: "y", with: "X" }], unchecked: [] }, ["x"]), true);
   assert.equal(needsConfirm({ conflicts: [], unchecked: ["x"] }, ["x"]), true);
   assert.equal(needsConfirm({ conflicts: [], unchecked: ["old"] }, ["x"]), false);
   assert.equal(needsConfirm(null, ["x"]), false);
@@ -51,4 +52,23 @@ test("conflictText names each conflict and the unchecked new servers", () => {
   assert.match(txt, /collections.servers.conflictTools:\{"server":"c","with":"d","tools":"t1, t2"\}/);
   assert.match(txt, /collections.servers.unchecked:\{"servers":"e"\}/);
   assert.doesNotMatch(txt, /old/);
+});
+
+test("needsConfirm: a conflict between servers already accepted does not prompt again", () => {
+  const res = { conflicts: [{ server: "a", with: "b", kind: "url" }], unchecked: [] };
+  assert.equal(needsConfirm(res, ["c"]), false);
+  assert.equal(needsConfirm(res, []), false);
+  assert.doesNotMatch(conflictText(res, ["c"], t), /conflictUrl/);
+});
+
+test("serversView: a failed read of the collections shows an error, no boxes", () => {
+  assert.deepEqual(serversView({ statusOk: true, collectionsOk: false, servers: [{ name: "a" }], stored: [] }), { kind: "error", rows: [] });
+  assert.deepEqual(serversView({ statusOk: false, collectionsOk: true, servers: [], stored: [] }), { kind: "error", rows: [] });
+  assert.deepEqual(serversView({ statusOk: true, collectionsOk: true, servers: [], stored: [] }), { kind: "empty", rows: [] });
+  assert.deepEqual(serversView({ statusOk: true, collectionsOk: true, servers: [{ name: "b" }, { name: "A" }], stored: ["b"] }),
+    { kind: "rows", rows: [{ name: "A", checked: false }, { name: "b", checked: true }] });
+});
+
+test("selectedNames: checked names in alphabetical order (the runtime's precedence)", () => {
+  assert.deepEqual(selectedNames({ zeta: true, Alpha: true, mid: false }), ["Alpha", "zeta"]);
 });

@@ -9726,22 +9726,33 @@ async function loadCollectionEnvSection(sec, name, bind) {
 // loadCollectionServers fills the Connectors section's server checkboxes:
 // the declared MCP servers (GET /api/mcp/status) with the collection's stored
 // selection (mcp_servers of its GET /api/collections row). No declared server
-// ⇒ one line and a link to Settings → Connectors. bind receives
-// {initial, boxes}.
+// ⇒ one line and a link to Settings → Connectors. When either read fails, one
+// error line and no box: the save then sends no mcp_servers, so it cannot wipe
+// the stored list. bind receives {initial, boxes}.
 async function loadCollectionServers(list, name, bind) {
   let servers = [];
   let stored = [];
+  let statusOk = false, collectionsOk = false;
   try {
     const [r1, r2] = await Promise.all([apiFetch("/api/mcp/status"), apiFetch("/api/collections")]);
-    if (r1.ok) servers = (await r1.json()).servers || [];
+    if (r1.ok) { servers = (await r1.json()).servers || []; statusOk = true; }
     if (r2.ok) {
       const rows = (await r2.json()).collections || [];
       const row = rows.find((c) => (c.name || "").toLowerCase() === name.toLowerCase());
       stored = (row && row.mcp_servers) || [];
+      collectionsOk = true;
     }
-  } catch (_) { /* leave empty */ }
+  } catch (_) { /* reported below */ }
   if (!list.isConnected) return;
-  const rows = CollectionServers.serverRows(servers, stored);
+  const view = CollectionServers.serversView({ statusOk, collectionsOk, servers, stored });
+  if (view.kind === "error") {
+    const p = document.createElement("div");
+    p.className = "cc-srv-empty";
+    p.textContent = tr("collections.servers.loadError");
+    list.appendChild(p);
+    return;
+  }
+  const rows = view.rows;
   bind.initial = rows.filter((r) => r.checked).map((r) => r.name);
   if (!rows.length) {
     const p = document.createElement("div");
@@ -9774,8 +9785,12 @@ async function loadCollectionServers(list, name, bind) {
   }
 }
 
+// collectionServersSelected returns the checked servers, alphabetical: the
+// stored order decides which collection server wins a shared tool name.
 function collectionServersSelected(bind) {
-  return Object.keys(bind.boxes).filter((n) => bind.boxes[n].checked);
+  const checked = {};
+  for (const n of Object.keys(bind.boxes)) checked[n] = bind.boxes[n].checked;
+  return CollectionServers.selectedNames(checked);
 }
 
 function collectionServersChanged(bind) {
