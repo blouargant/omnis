@@ -1,10 +1,13 @@
 package agent
 
 import (
+	"context"
 	"log"
 	"strings"
 	"sync"
 
+	"github.com/blouargant/omnis/core/adk"
+	"github.com/blouargant/omnis/core/events"
 	mcpcfg "github.com/blouargant/omnis/internal/mcp"
 	"github.com/blouargant/omnis/internal/mcpskills"
 	"github.com/blouargant/omnis/internal/skills"
@@ -17,12 +20,31 @@ import (
 // MCP tools it uses). keys are the agent's resolved tool groups.
 func agentSkillOptions(cfg RuntimeAgentConfig, keys []string, instruction string) skills.ToolsetOptions {
 	o := skills.ToolsetOptions{Instruction: instruction}
-	servers := mountedSkillServers(cfg, keys)
+	servers, envOf, cons := mountedSkillSet(cfg, keys)
 	if len(servers) == 0 {
 		return o
 	}
 	for _, s := range servers {
 		o.ExtraDirs = append(o.ExtraDirs, mcpskills.ServerDir(s))
+	}
+	if len(envOf) > 0 {
+		o.ExtraDirsFor = func(ctx context.Context) []string {
+			sid := ctxSessionID(ctx)
+			chosen := map[string]string{} // connector (lower) → resolved server
+			for k, con := range cons {
+				if srv, _, ok := (&environmentToolset{connector: con.Name, members: envMembersOf(con)}).Resolved(sid); ok {
+					chosen[k] = srv
+				}
+			}
+			var dirs []string
+			for _, s := range servers {
+				if con, isEnv := envOf[strings.ToLower(s)]; isEnv && !strings.EqualFold(chosen[strings.ToLower(con)], s) {
+					continue
+				}
+				dirs = append(dirs, mcpskills.ServerDir(s))
+			}
+			return dirs
+		}
 	}
 	// Read on demand (rate-limited by the toolset): a skill synced after the
 	// agent was built must hide its local copy too.
@@ -70,8 +92,49 @@ var hiddenSkillLogged sync.Map
 // for a read-only agent — the server is declared read_only (the same rule
 // as for mounting its tools).
 func mountedSkillServers(cfg RuntimeAgentConfig, keys []string) []string {
+	names, _, _ := mountedSkillSet(cfg, keys)
+	return names
+}
+
+// envMembersOf is a connector's environments as resolveEnvironment takes them.
+func envMembersOf(con mcpcfg.Connector) []envMember {
+	out := make([]envMember, 0, len(con.Envs))
+	for _, s := range con.Envs {
+		m := envMember{Server: s.Name}
+		if s.Environment != nil {
+			m.Label, m.Default = s.Environment.Label, s.Environment.Default
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
+// ctxSessionID resolves the user-facing session of a context the way
+// envSessionID does for a toolset listing: the steering tag, then the
+// root-session tag, then the context's own session when it has one.
+func ctxSessionID(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	if id := steerSessionID(ctx); id != "" {
+		return id
+	}
+	if id := events.RootSessionFromContext(ctx); id != "" {
+		return id
+	}
+	if rc, ok := ctx.(adk.ReadonlyContext); ok {
+		return rc.SessionID()
+	}
+	return ""
+}
+
+// mountedSkillSet is mountedSkillServers plus the environment structure: a
+// connector the agent mounts contributes all its environments' servers (those
+// with skills), envOf maps each such server (lower-cased) to its connector
+// name, and cons holds the mounted connectors by lower-cased name.
+func mountedSkillSet(cfg RuntimeAgentConfig, keys []string) (out []string, envOf map[string]string, cons map[string]mcpcfg.Connector) {
 	if !hasTool(keys, "Skill") || !hasTool(keys, "mcp") || len(cfg.MCPServers) == 0 {
-		return nil
+		return nil, nil, nil
 	}
 	var mc *mcpcfg.Config
 	var err error
@@ -82,7 +145,7 @@ func mountedSkillServers(cfg RuntimeAgentConfig, keys []string) []string {
 	}
 	if err != nil {
 		log.Printf("agent %q: MCP server skills not loaded: %v", cfg.Name, err)
-		return nil
+		return nil, nil, nil
 	}
 	configured := mcpcfg.ConfiguredHTTPServers(mc)
 	names := make([]string, 0, len(configured))
@@ -100,15 +163,33 @@ func mountedSkillServers(cfg RuntimeAgentConfig, keys []string) []string {
 			byName[strings.ToLower(s.Name)] = s
 		}
 	}
-	var out []string
+	allCons := mcpcfg.Connectors(mc)
+	envOf, cons = map[string]string{}, map[string]mcpcfg.Connector{}
 	seen := map[string]bool{}
-	for _, want := range cfg.MCPServers {
-		s, ok := byName[strings.ToLower(strings.TrimSpace(want))]
-		if !ok || seen[s.Name] || (cfg.ReadOnly && !s.ReadOnly) {
-			continue
+	add := func(s mcpcfg.Server) {
+		if seen[s.Name] || (cfg.ReadOnly && !s.ReadOnly) {
+			return
 		}
 		seen[s.Name] = true
 		out = append(out, s.Name)
 	}
-	return out
+	for _, want := range cfg.MCPServers {
+		key := strings.ToLower(strings.TrimSpace(want))
+		if con, ok := allCons[key]; ok {
+			// A connector: every environment's skills are cached, the
+			// session's environment picks which are seen.
+			cons[key] = con
+			for _, e := range con.Envs {
+				if s, ok := byName[strings.ToLower(e.Name)]; ok {
+					envOf[strings.ToLower(s.Name)] = con.Name
+					add(s)
+				}
+			}
+			continue
+		}
+		if s, ok := byName[key]; ok {
+			add(s)
+		}
+	}
+	return out, envOf, cons
 }

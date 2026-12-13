@@ -15,6 +15,7 @@ import (
 	"google.golang.org/adk/v2/tool"
 
 	"github.com/blouargant/omnis/core/adk"
+	"github.com/blouargant/omnis/core/events"
 	"github.com/blouargant/omnis/internal/mcpskills"
 	"github.com/blouargant/omnis/internal/paths"
 	"github.com/blouargant/omnis/internal/skills"
@@ -195,5 +196,56 @@ func TestHiddenLocalSkillLoggedOnce(t *testing.T) {
 	line := `agent "hide-log-agent": local skill "iaparc" hidden by MCP server skill "aiforge-iaparc"`
 	if n := strings.Count(buf.String(), line); n != 1 {
 		t.Fatalf("log count = %d, log:\n%s", n, buf.String())
+	}
+}
+
+func TestAgentSkillsFollowEnvironment(t *testing.T) {
+	layer := mcpSkillsLayer(t)
+	if err := os.WriteFile(filepath.Join(layer, "mcp_config.json"), []byte(`{"servers": {
+		"iaparc": {"type": "http", "url": "https://a.example/mcp", "environment": {"label": "prod", "default": true}},
+		"iaparc-lab": {"type": "http", "url": "https://b.example/mcp", "environment": {"of": "iaparc", "label": "lab"}},
+		"plain": {"type": "http", "url": "https://c.example/mcp"}
+	}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mk := func(server, name string) {
+		dir := filepath.Join(mcpskills.ServerDir(server), name)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("---\nname: "+name+"\ndescription: t\n---\nb\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mk("iaparc", "iaparc-prod-skill")
+	mk("iaparc-lab", "iaparc-lab-skill")
+	mk("plain", "plain-skill")
+	bindings := map[string]map[string]string{"lab": {"iaparc": "iaparc-lab"}, "off": {"iaparc": bindingNone}}
+	SetMCPBindingResolver(func(sid string) map[string]string { return bindings[sid] })
+	t.Cleanup(func() { SetMCPBindingResolver(nil) })
+
+	cfg := RuntimeAgentConfig{Name: "envagent", Tools: []string{"mcp", "Skill"}, MCPServers: []string{"iaparc", "plain"}}
+	o := agentSkillOptions(cfg, cfg.Tools, "")
+	if o.ExtraDirsFor == nil || len(o.ExtraDirs) != 3 {
+		t.Fatalf("options: %+v", o)
+	}
+	has := func(dirs []string, server string) bool { return slices.Contains(dirs, mcpskills.ServerDir(server)) }
+	sess := func(id string) context.Context { return events.WithRootSession(context.Background(), id) }
+	d := o.ExtraDirsFor(sess("none-bound"))
+	if !has(d, "iaparc") || has(d, "iaparc-lab") || !has(d, "plain") {
+		t.Fatalf("default env dirs: %v", d)
+	}
+	d = o.ExtraDirsFor(sess("lab"))
+	if has(d, "iaparc") || !has(d, "iaparc-lab") || !has(d, "plain") {
+		t.Fatalf("lab dirs: %v", d)
+	}
+	d = o.ExtraDirsFor(sess("off"))
+	if has(d, "iaparc") || has(d, "iaparc-lab") || !has(d, "plain") {
+		t.Fatalf("none-bound-to-none dirs: %v", d)
+	}
+	// An agent without connectors keeps the original shape.
+	pl := RuntimeAgentConfig{Name: "p", Tools: []string{"mcp", "Skill"}, MCPServers: []string{"plain"}}
+	if o := agentSkillOptions(pl, pl.Tools, ""); o.ExtraDirsFor != nil {
+		t.Fatal("plain agent must not get ExtraDirsFor")
 	}
 }

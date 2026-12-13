@@ -69,6 +69,12 @@ type ToolsetOptions struct {
 	// synced after the toolset was built); read at most every
 	// hideCacheTTL. Nil = none.
 	HideFunc func() []string
+	// ExtraDirsFor, when set, narrows ExtraDirs per call: the skill source
+	// serves extra-dir skills only from the dirs it returns for the call's
+	// context (a dir not in ExtraDirs is ignored). A nil context or one it
+	// returns nothing for sees no extra skill. Nil = every ExtraDirs entry,
+	// always (the original behaviour).
+	ExtraDirsFor func(ctx context.Context) []string
 	// OnHidden is called with the name of each local skill Hide or HideFunc
 	// keeps out of a skill listing (on every listing: the caller dedups).
 	OnHidden func(name string)
@@ -121,6 +127,31 @@ func newSkillSource(skillNames []string, o ToolsetOptions) (resilientSource, fun
 	if len(o.ExtraDirs) != 0 {
 		l := &layeredSkillsFS{local: local, extra: newLazyMultiDirSkillsFS(o.ExtraDirs)}
 		fsys, fromExtra = l, l.fromExtra
+		if o.ExtraDirsFor != nil {
+			// The union serves fromExtra and the fallback; every source call
+			// re-derives its view from the context (resilientSource.at).
+			rs := resilientSource{Source: skill.NewFileSystemSource(fsys), fsys: fsys}
+			allowed := map[string]bool{}
+			for _, d := range o.ExtraDirs {
+				allowed[d] = true
+			}
+			rs.scope = func(ctx context.Context) resilientSource {
+				var dirs []string
+				if ctx != nil {
+					for _, d := range o.ExtraDirsFor(ctx) {
+						if allowed[d] {
+							dirs = append(dirs, d)
+						}
+					}
+				}
+				f := fs.FS(local)
+				if len(dirs) != 0 {
+					f = &layeredSkillsFS{local: local, extra: newLazyMultiDirSkillsFS(dirs)}
+				}
+				return resilientSource{Source: skill.NewFileSystemSource(f), fsys: f}
+			}
+			return rs, fromExtra
+		}
 	}
 	// Wrap the upstream filesystem source so a single malformed skill (bad
 	// frontmatter, or a name that doesn't match its directory) is skipped
@@ -147,9 +178,31 @@ func newSkillSource(skillNames []string, o ToolsetOptions) (resilientSource, fun
 type resilientSource struct {
 	skill.Source
 	fsys fs.FS
+	// scope, when set (ToolsetOptions.ExtraDirsFor), gives the view of the
+	// source for one call's context.
+	scope func(ctx context.Context) resilientSource
+}
+
+// at returns the source as seen by ctx.
+func (r resilientSource) at(ctx context.Context) resilientSource {
+	if r.scope == nil {
+		return r
+	}
+	return r.scope(ctx)
+}
+
+func (r resilientSource) LoadFrontmatter(ctx context.Context, name string) (*skill.Frontmatter, error) {
+	r = r.at(ctx)
+	return r.Source.LoadFrontmatter(ctx, name)
+}
+
+func (r resilientSource) LoadInstructions(ctx context.Context, name string) (string, error) {
+	r = r.at(ctx)
+	return r.Source.LoadInstructions(ctx, name)
 }
 
 func (r resilientSource) ListFrontmatters(ctx context.Context) ([]*skill.Frontmatter, error) {
+	r = r.at(ctx)
 	// Fast path: the upstream scan succeeds whenever every skill is valid.
 	if fms, err := r.Source.ListFrontmatters(ctx); err == nil {
 		return fms, nil
@@ -223,6 +276,7 @@ func (r resilientSource) validSkillDir(ctx context.Context, name string) error {
 
 // LoadResource opens any file inside the named skill's directory.
 func (r resilientSource) LoadResource(ctx context.Context, name, resourcePath string) (io.ReadCloser, error) {
+	r = r.at(ctx)
 	if err := r.validSkillDir(ctx, name); err != nil {
 		return nil, err
 	}
@@ -264,6 +318,7 @@ func hasDotSegment(rel string) bool {
 // whole skill), relative to the skill root, excluding SKILL.md itself and
 // dot-files.
 func (r resilientSource) ListResources(ctx context.Context, name, subpath string) ([]string, error) {
+	r = r.at(ctx)
 	if err := r.validSkillDir(ctx, name); err != nil {
 		return nil, err
 	}
