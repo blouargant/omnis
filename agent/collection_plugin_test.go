@@ -258,3 +258,39 @@ func TestCollectionCtxBlock_HiddenSessionGetsNoMemory(t *testing.T) {
 		t.Fatalf("hidden General session: want empty, got %q", got)
 	}
 }
+
+// A collection with MCP servers but no instructions or memories: the router
+// must still learn that the chat's squads can reach those services, or a
+// request about them ("create a workspace") reaches it with no clue and goes
+// to the Helper (observed: IA Parc collection routed to Helper). The block names
+// the collection and its servers; only the router gets it.
+func TestCollectionCtxBlock_RouterLearnsCollectionConnectors(t *testing.T) {
+	t.Setenv("OMNIS_HOME", t.TempDir())
+	t.Cleanup(func() {
+		SetCollectionResolver(nil)
+		SetCollectionRootResolver(nil)
+		SetCollectionServersResolver(nil)
+	})
+	SetCollectionRootResolver(nil)
+	SetCollectionResolver(func(string) string { return "IAParc Test" })
+	SetCollectionServersResolver(func(string) []string { return []string{"iaparc-test"} })
+
+	router := collectionCtxBlock("s1", true)
+	if !strings.HasPrefix(router, routerCollectionCtxNote) {
+		t.Fatalf("router block should lead with the routing note, got %q", router)
+	}
+	for _, want := range []string{`"IAParc Test"`, "iaparc-test", "System", "Helper"} {
+		if !strings.Contains(router, want) {
+			t.Fatalf("router block should mention %s, got %q", want, router)
+		}
+	}
+	if answering := collectionCtxBlock("s1", false); strings.Contains(answering, "iaparc-test") {
+		t.Fatalf("answering root gets its connectors as tools, not this text: %q", answering)
+	}
+
+	// No servers: unchanged (nothing for the router).
+	SetCollectionServersResolver(func(string) []string { return nil })
+	if got := collectionCtxBlock("s1", true); got != "" {
+		t.Fatalf("no servers, no instructions, no memories: want empty, got %q", got)
+	}
+}

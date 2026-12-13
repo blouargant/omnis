@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"fmt"
 	"strings"
 	"sync"
 
@@ -151,6 +152,26 @@ const routerCollectionCtxNote = "The block below describes the workstream this "
 	"other than your routing tools. The squad you route to receives this same " +
 	"context and will act on it."
 
+// routerConnectorsBlock tells the router which MCP servers the collection
+// gives every answering squad of this chat ("" when none). Without it a request
+// about those services ("create a workspace") reaches the router with no clue
+// and goes to the Helper, which is about omnis itself. The answering squads get
+// the servers as tools, so they need no text.
+func routerConnectorsBlock(collection string, servers []string) string {
+	if len(servers) == 0 {
+		return ""
+	}
+	label := collection
+	if label == "" {
+		label = "General"
+	}
+	return fmt.Sprintf("The collection %q gives every squad of this chat the tools of these MCP servers: %s. "+
+		"A request about the services, platforms or resources these servers reach is work to DO with "+
+		"those tools: route it to a squad that acts (System for general hands-on tasks, or a squad "+
+		"dedicated to that service if one exists), not to Helper, which only answers about omnis itself.",
+		label, strings.Join(servers, ", "))
+}
+
 // collectionCtxBlock renders what to prepend for a session: the collection's
 // instructions block (if any), then its memory block, separated by a blank line.
 // An answering root always gets the memory block (its rules tell the model how
@@ -182,8 +203,13 @@ func collectionCtxBlockWith(sessionID string, forRouter bool, rules string) stri
 		mem = store.RenderWith(col, label, forRouter, rules)
 	}
 
+	var conns string
+	if forRouter {
+		conns = routerConnectorsBlock(col, collectionServers(sessionID))
+	}
+
 	var parts []string
-	for _, p := range []string{instr, mem} {
+	for _, p := range []string{instr, mem, conns} {
 		if p != "" {
 			parts = append(parts, p)
 		}

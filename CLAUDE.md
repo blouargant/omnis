@@ -2992,6 +2992,14 @@ what the agent already mounts). Design:
   (`*bool`, absent ⇒ true, only `false` is written; Settings round-trips it).
   A read-only agent gets only `read_only` servers. Empty list or no resolver ⇒
   nothing declared (no-op contract: prompts, tool lists, pool keys unchanged).
+- **Router**: the router has no collection toolset, so it is TOLD instead:
+  `routerConnectorsBlock` ([agent/collection_plugin.go](agent/collection_plugin.go))
+  adds to its collection block (under `routerCollectionCtxNote`) the collection's
+  name and server names, and says that a request about the services they reach
+  goes to a squad that acts (System, or a dedicated squad), not to Helper. Only
+  when the collection has servers. Seen live: "create a workspace" in an IA Parc
+  collection with no instructions reached the router with no clue and went to
+  Helper.
 - **Duplicates**: a collection tool replaces the agent's own MCP tool of the
   same name; between collection servers the first in the list wins (the editor
   stores the list alphabetically, `CollectionServers.selectedNames`). A server
