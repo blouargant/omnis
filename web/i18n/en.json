@@ -1717,5 +1717,11 @@
   "app.notify.reofferTitle": "Re-enable desktop notifications?",
   "app.notify.reofferMsg": "Notifications are turned on in Omnis, but your browser no longer has permission for this site (this happens when the site's data or permissions are cleared). Allow them again?",
   "app.notify.reofferOk": "Allow notifications",
-  "set.list.noMatch": "No match"
+  "set.list.noMatch": "No match",
+  "set.list.add": "Add",
+  "set.conn.empty": "No connectors yet. Connect a tool server (MCP) or another agent (A2A).",
+  "set.conn.emptyMcp": "No MCP server yet. An MCP server gives your agents new tools.",
+  "set.conn.emptyA2a": "No A2A peer yet. An A2A peer lets your agents call another agent server.",
+  "set.skills.emptySkills": "No skill yet. A skill is a playbook your agents load when a task matches it.",
+  "set.skills.emptyCommands": "No command yet. A command is a prompt template you run with /name."
 }

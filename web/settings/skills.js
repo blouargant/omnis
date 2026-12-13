@@ -382,9 +382,6 @@
 
   function sectionMenu() {
     return [
-      { label: T("set.skills.newSkill"), onClick: newSkill },
-      { label: T("set.skills.uploadArchive"), onClick: pickArchive },
-      { label: T("set.skills.newCommand"), onClick: () => { setTab("commands"); go({ section: "skills", item: "command:" }); } },
       { label: T("set.skills.browse"), onClick: () => go({ section: "registries", item: "kind:" + getTab() }) },
     ];
   }
@@ -403,6 +400,13 @@
       activeTab: tab,
       onTab: (id) => { setTab(id); paint(host); },
       sectionMenu: sectionMenu(),
+      primaryActions: tab === "commands"
+        ? [{ label: T("set.skills.newCommand"), onClick: () => go({ section: "skills", item: "command:" }) }]
+        : [
+          { label: T("set.skills.newSkill"), onClick: newSkill },
+          { label: T("set.skills.uploadArchive"), onClick: pickArchive },
+        ],
+      emptyState: { text: tab === "commands" ? T("set.skills.emptyCommands") : T("set.skills.emptySkills") },
       footerLink: {
         label: T("set.skills.browse"),
         onClick: () => go({ section: "registries", item: "kind:" + tab }),

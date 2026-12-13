@@ -1717,5 +1717,11 @@
   "app.notify.reofferTitle": "Réactiver les notifications de bureau ?",
   "app.notify.reofferMsg": "Les notifications sont activées dans Omnis, mais votre navigateur n'a plus l'autorisation pour ce site (cela arrive quand les données ou les autorisations du site ont été effacées). Les autoriser à nouveau ?",
   "app.notify.reofferOk": "Autoriser les notifications",
-  "set.list.noMatch": "Aucun résultat"
+  "set.list.noMatch": "Aucun résultat",
+  "set.list.add": "Ajouter",
+  "set.conn.empty": "Aucun connecteur pour l'instant. Connectez un serveur d'outils (MCP) ou un autre agent (A2A).",
+  "set.conn.emptyMcp": "Aucun serveur MCP pour l'instant. Un serveur MCP donne de nouveaux outils à vos agents.",
+  "set.conn.emptyA2a": "Aucun pair A2A pour l'instant. Un pair A2A permet à vos agents d'appeler un autre serveur d'agents.",
+  "set.skills.emptySkills": "Aucun skill pour l'instant. Un skill est une procédure que vos agents chargent quand une tâche y correspond.",
+  "set.skills.emptyCommands": "Aucune commande pour l'instant. Une commande est un modèle de prompt lancé avec /nom."
 }

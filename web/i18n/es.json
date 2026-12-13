@@ -1717,5 +1717,11 @@
   "app.notify.reofferTitle": "¿Reactivar las notificaciones de escritorio?",
   "app.notify.reofferMsg": "Las notificaciones están activadas en Omnis, pero su navegador ya no tiene permiso para este sitio (ocurre cuando se borran los datos o los permisos del sitio). ¿Permitirlas de nuevo?",
   "app.notify.reofferOk": "Permitir notificaciones",
-  "set.list.noMatch": "Sin resultados"
+  "set.list.noMatch": "Sin resultados",
+  "set.list.add": "Añadir",
+  "set.conn.empty": "Aún no hay conectores. Conecte un servidor de herramientas (MCP) u otro agente (A2A).",
+  "set.conn.emptyMcp": "Aún no hay servidor MCP. Un servidor MCP da nuevas herramientas a sus agentes.",
+  "set.conn.emptyA2a": "Aún no hay par A2A. Un par A2A permite a sus agentes llamar a otro servidor de agentes.",
+  "set.skills.emptySkills": "Aún no hay skill. Un skill es una guía que sus agentes cargan cuando una tarea coincide.",
+  "set.skills.emptyCommands": "Aún no hay comando. Un comando es una plantilla de prompt que se ejecuta con /nombre."
 }

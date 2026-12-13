@@ -401,11 +401,24 @@
     }, parts.length ? { message: parts.join(" · ") } : undefined));
   }
 
+  // addActions are the visible add buttons of a tab (All gets one "Add" menu).
+  function addActions(tab) {
+    const mcp = { label: T("set.conn.addMcp"), onClick: addMcp };
+    const a2a = { label: T("set.conn.addA2a"), onClick: addA2a };
+    const imp = { label: T("set.conn.importMcp"), onClick: importMcp };
+    if (tab === "mcp") return [mcp, imp];
+    if (tab === "a2a") return [a2a];
+    return [{ label: T("set.list.add"), items: [mcp, a2a, imp] }];
+  }
+
+  function emptyText(tab) {
+    if (tab === "mcp") return T("set.conn.emptyMcp");
+    if (tab === "a2a") return T("set.conn.emptyA2a");
+    return T("set.conn.empty");
+  }
+
   function sectionMenu() {
     return [
-      { label: T("set.conn.addMcp"), onClick: addMcp },
-      { label: T("set.conn.addA2a"), onClick: addA2a },
-      { label: T("set.conn.importMcp"), onClick: importMcp },
       { label: T("set.conn.mcpInputs"), onClick: () => go({ section: "connectors", item: "inputs:mcp" }) },
       { label: T("set.conn.a2aInputs"), onClick: () => go({ section: "connectors", item: "inputs:a2a" }) },
       { label: T("set.conn.jsonMcp"), onClick: () => go({ section: "connectors", item: "json:mcp" }) },
@@ -430,6 +443,12 @@
       onTab: (id) => { setTab(id); paint(host); },
       groups: OS.ui.groupItems(shown, (it) => it.state),
       renderRow,
+      primaryActions: addActions(tab),
+      emptyState: { text: emptyText(tab), actions: tab === "all" ? [
+        { label: T("set.conn.addMcp"), onClick: addMcp },
+        { label: T("set.conn.addA2a"), onClick: addA2a },
+        { label: T("set.conn.importMcp"), onClick: importMcp },
+      ] : undefined },
       sectionMenu: sectionMenu(),
       footerLink: {
         label: T("set.conn.browse"),

@@ -1717,5 +1717,11 @@
   "app.notify.reofferTitle": "Desktop-Benachrichtigungen wieder aktivieren?",
   "app.notify.reofferMsg": "Benachrichtigungen sind in Omnis aktiviert, aber Ihr Browser hat für diese Website keine Berechtigung mehr (das passiert, wenn die Daten oder Berechtigungen der Website gelöscht wurden). Wieder erlauben?",
   "app.notify.reofferOk": "Benachrichtigungen erlauben",
-  "set.list.noMatch": "Keine Treffer"
+  "set.list.noMatch": "Keine Treffer",
+  "set.list.add": "Hinzufügen",
+  "set.conn.empty": "Noch keine Konnektoren. Verbinden Sie einen Tool-Server (MCP) oder einen anderen Agenten (A2A).",
+  "set.conn.emptyMcp": "Noch kein MCP-Server. Ein MCP-Server gibt Ihren Agenten neue Werkzeuge.",
+  "set.conn.emptyA2a": "Noch kein A2A-Peer. Ein A2A-Peer lässt Ihre Agenten einen anderen Agentenserver aufrufen.",
+  "set.skills.emptySkills": "Noch kein Skill. Ein Skill ist eine Anleitung, die Ihre Agenten laden, wenn eine Aufgabe passt.",
+  "set.skills.emptyCommands": "Noch kein Befehl. Ein Befehl ist eine Prompt-Vorlage, die Sie mit /name ausführen."
 }
