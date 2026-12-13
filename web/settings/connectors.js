@@ -890,7 +890,7 @@
       }
       if (!e.isParent) {
         btn(T("set.conn.open"), () => go({ section: "connectors", item: "mcp:" + e.server }));
-        btn(T("set.conn.delete"), () => envWrite(box, (d) => { if (d.servers) delete d.servers[e.server]; }, {
+        btn(T("set.conn.delete"), () => envWrite(box, (d) => replaceDoc(d, M.removeEnvironment(d, e.server)), {
           confirm: { title: T("set.conn.env.deleteTitle"), message: T("set.conn.env.deleteMsg", { label: e.label }), confirmText: T("set.conn.delete"), danger: true },
         }), true);
       }

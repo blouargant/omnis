@@ -313,3 +313,28 @@ func TestBadBindingLogIsBounded(t *testing.T) {
 		t.Fatal("a pair is logged once")
 	}
 }
+
+// Naming a connector and one of its environments mounts the connector only:
+// the environment's tools would otherwise be declared twice.
+func TestConnectorAndItsEnvironmentNamedMountsConnectorOnly(t *testing.T) {
+	hs := connectorHandles(connectorConfig(false))
+	mounts := mountConnectors("a", hs, []string{"iaparc", "iaparc-lab", "github"}, false)
+	names := map[string]bool{}
+	for _, m := range mounts {
+		names[m.Name] = true
+	}
+	if len(mounts) != 2 || !names["iaparc"] || !names["github"] || names["iaparc-lab"] {
+		t.Fatalf("mounts = %+v", mounts)
+	}
+	if _, ok := mounts[0].Toolset.(*environmentToolset); !ok && mounts[0].Name == "iaparc" {
+		t.Fatal("iaparc must be the connector toolset")
+	}
+}
+
+func TestEventsServerNamesDeduped(t *testing.T) {
+	e := &eventsTools{servers: []string{"iaparc", "github", "GitHub"}, envs: []*environmentToolset{{connector: "iaparc"}}}
+	got := e.serverNames()
+	if len(got) != 2 {
+		t.Fatalf("serverNames = %v", got)
+	}
+}

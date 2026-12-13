@@ -735,6 +735,29 @@ func (c *Collections) SetMCPEnvironment(collection, connector, server string) er
 	})
 }
 
+// NoneBindingsTo lists the collections (General as "General") that bind
+// connector (case-insensitive) to "none", i.e. no environment.
+func (c *Collections) NoneBindingsTo(connector string) []string {
+	collectionsMu.Lock()
+	defer collectionsMu.Unlock()
+	f, err := c.loadFileLocked()
+	if err != nil {
+		return nil
+	}
+	key := strings.ToLower(strings.TrimSpace(connector))
+	has := func(m map[string]string) bool { return m[key] == "none" }
+	var out []string
+	if has(f.GeneralMCPEnvironments) {
+		out = append(out, GeneralCollection)
+	}
+	for _, name := range f.Collections {
+		if has(f.Profiles[name].MCPEnvironments) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
 // BindingsTo lists the collections (General as "General") with a binding that
 // names server.
 func (c *Collections) BindingsTo(server string) []string {

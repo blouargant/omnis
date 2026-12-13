@@ -24,9 +24,14 @@ import (
 // docs/superpowers/specs/2026-12-13-collection-mcp-environments-design.md.
 
 // mcpBindingResolver maps a session to its collection's MCP environment
-// bindings: the session's collection as the agents see it (an archived or
-// unknown collection is General), read from the owner's collections store
-// (rootFor). An unknown session has no bindings (connector defaults apply).
+// bindings: the session's collection as the agents see it (an unknown
+// collection is General), read from the owner's collections store (rootFor).
+// A session filed under an ARCHIVED collection keeps that collection's
+// bindings as archive.json stores them — never General's, which would switch
+// it to an environment nobody chose for it; when they cannot be read, every
+// connector resolves to none (likewise when the collections files cannot
+// be read). An unknown session has no bindings (connector
+// defaults apply).
 func mcpBindingResolver(reg *sessions.Registry, rootFor func(owner string) string) func(string) map[string]string {
 	colOf := collectionResolver(reg, rootFor)
 	return func(sessionID string) map[string]string {
@@ -34,8 +39,38 @@ func mcpBindingResolver(reg *sessions.Registry, rootFor func(owner string) strin
 		if !ok {
 			return nil
 		}
-		return sessions.CollectionsIn(rootFor(m.UserID)).MCPEnvironments(colOf(sessionID))
+		cols := sessions.CollectionsIn(rootFor(m.UserID))
+		if name := sessions.NormalizeCollectionName(m.Collection); name != "" {
+			st, err := cols.CollectionStatusErr(name)
+			switch {
+			case st == "archived":
+				b, err := cols.ArchivedMCPEnvironments(name)
+				if err != nil {
+					log.Printf("mcp environments: bindings of archived collection %q unreadable, no environment: %v", name, err)
+					return allConnectorsNone()
+				}
+				return b
+			case err != nil && st != "active":
+				// The collections files cannot say where the session is filed.
+				log.Printf("mcp environments: collection %q unreadable, no environment: %v", name, err)
+				return allConnectorsNone()
+			}
+		}
+		return cols.MCPEnvironments(colOf(sessionID))
 	}
+}
+
+// allConnectorsNone binds every connector of the merged config to "none".
+func allConnectorsNone() map[string]string {
+	out := map[string]string{}
+	cfg, err := mcpcfg.LoadMerged()
+	if err != nil {
+		return out
+	}
+	for k := range mcpcfg.Connectors(cfg) {
+		out[k] = "none"
+	}
+	return out
 }
 
 type mcpEnvironmentView struct {
@@ -233,8 +268,12 @@ func collectionRoots(cookieMode bool) []string {
 // desired document) with the current merged config and returns what makes it
 // unsafe: a parent removed while an environment still names it; a removed
 // server a collection binds (every collections root is scanned; another
-// user's collections are counted, not named); in cookie mode, a change of
-// which environment is the default of a connector kept by the save. login is the caller ("" outside cookie mode).
+// user's collections are counted, not named); a connector collapsing to its
+// parent unless the parent was the default and no collection binds it to
+// "none"; in cookie mode, a change of which environment is the default of a
+// connector kept by the save, and a connector created in any other shape than
+// "an existing server, default, plus new environments". login is the caller
+// ("" outside cookie mode).
 func mcpEnvironmentBlockers(data any, login string) []mcpEnvBlocker {
 	cookieMode := login != ""
 	beforeRaw, err := configedit.MergedBytes("mcp_config.json")
@@ -299,13 +338,84 @@ func mcpEnvironmentBlockers(data any, login string) []mcpEnvBlocker {
 		}
 	}
 
+	bc, ac := mcpcfg.Connectors(before.config()), mcpcfg.Connectors(after.config())
+
+	// A connector that stops being one while its parent stays (its last other
+	// environment removed): the parent then mounts plainly for every
+	// collection. Allowed only when that changes nothing a collection chose:
+	// the parent was the default (unbound collections keep it) and no
+	// collection, in any root, binds the connector to "none" (they would get
+	// the parent's tools).
+	collapsed := make([]string, 0)
+	for k := range bc {
+		if _, ok := ac[k]; ok {
+			continue
+		}
+		if _, ok := after.Servers[bc[k].Name]; ok {
+			collapsed = append(collapsed, k)
+		}
+	}
+	sort.Strings(collapsed)
+	for _, k := range collapsed {
+		con := bc[k]
+		def, hasDef := con.Default()
+		if !hasDef || def.Name != con.Name {
+			out = append(out, mcpEnvBlocker{Server: con.Name, Reason: fmt.Sprintf("removing the last environment of %s would switch collections without a choice to %s, which is not its default environment; make %s the default first, or delete the whole connector", con.Name, con.Name, con.Name)})
+			continue
+		}
+		var named []string
+		others := 0
+		own := userRoot(login)
+		for _, root := range collectionRoots(cookieMode) {
+			got := sessions.CollectionsIn(root).NoneBindingsTo(con.Name)
+			if root == own {
+				named = append(named, got...)
+			} else {
+				others += len(got)
+			}
+		}
+		if len(named) == 0 && others == 0 {
+			continue
+		}
+		parts := []string{}
+		if len(named) > 0 {
+			parts = append(parts, "collections "+strings.Join(named, ", "))
+		}
+		if others > 0 {
+			parts = append(parts, fmt.Sprintf("%d collection(s) of other users", others))
+		}
+		out = append(out, mcpEnvBlocker{Server: con.Name, Reason: fmt.Sprintf("removing the last environment of %s would give its tools to %s, which chose no environment", con.Name, strings.Join(parts, " and ")), Collections: named})
+	}
+
 	// Cookie mode: a connector's default environment is shared by every user,
 	// so switching which environment is the default of a connector that exists
-	// before and after the save is refused. A connector created by the save
-	// (the "Add environment" flow flags its parent default) or removed whole by
-	// it is not a default change.
+	// before and after the save is refused. A connector created by the save is
+	// allowed only in the shape the "Add environment" flow produces: its parent
+	// existed before as a plain server and is the default, no other
+	// environment is (unbound collections keep using the server they used).
+	// A connector removed whole by the save is not a default change.
 	if cookieMode {
-		bc, ac := mcpcfg.Connectors(before.config()), mcpcfg.Connectors(after.config())
+		created := make([]string, 0)
+		for k := range ac {
+			if _, ok := bc[k]; !ok {
+				created = append(created, k)
+			}
+		}
+		sort.Strings(created)
+		for _, k := range created {
+			con := ac[k]
+			_, existed := before.Servers[con.Name]
+			ok := existed
+			for i, s := range con.Envs {
+				isDef := s.Environment != nil && s.Environment.Default
+				if (i == 0) != isDef {
+					ok = false
+				}
+			}
+			if !ok {
+				out = append(out, mcpEnvBlocker{Server: con.Name, Reason: fmt.Sprintf("a new connector %s must keep its existing server %s as the default environment: the default is shared by every user", con.Name, con.Name)})
+			}
+		}
 		keys := make([]string, 0, len(bc))
 		for k := range bc {
 			if _, ok := ac[k]; ok {

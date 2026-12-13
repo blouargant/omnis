@@ -30,9 +30,11 @@ function changedBindings(initial, next) {
   return out;
 }
 
-// envRowText is the Environment card text for one connector.
+// envRowText is the Environment card text for one connector: its label, else
+// its server name — "no environment" only when none is resolved.
 function envRowText(connector, env, t) {
-  return env && env.label ? `${connector}: ${env.label}` : t("env.mcpEnv.none", { connector });
+  const name = env && (env.label || env.server);
+  return name ? `${connector}: ${name}` : t("env.mcpEnv.none", { connector });
 }
 
 if (typeof module !== "undefined" && module.exports) {

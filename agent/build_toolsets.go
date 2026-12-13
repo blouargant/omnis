@@ -88,7 +88,8 @@ func filterMCPHandles(handles []*mcpcfg.Handle, allow []string) []*mcpcfg.Handle
 // handle is the parent of a connector with at least two environments among
 // handles (mcpcfg.ConnectorsOf: the environment each handle carries) — one
 // environment toolset over the connector's environments. An environment named
-// directly mounts alone, like any server. A read-only agent keeps only
+// directly mounts alone, like any server — unless its connector is named too,
+// in which case it is skipped (logged) so no tool is declared twice. A read-only agent keeps only
 // read_only servers (a connector's environments share its read_only); each
 // server it skips is logged for agent.
 func mountConnectors(agent string, handles []*mcpcfg.Handle, allow []string, readOnly bool) []mcpMount {
@@ -104,8 +105,23 @@ func mountConnectors(agent string, handles []*mcpcfg.Handle, allow []string, rea
 			byName[strings.ToLower(strings.TrimSpace(h.Name))] = h
 		}
 	}
+	// An environment named directly alongside its connector is already
+	// reachable through the connector's toolset: mounting it too would declare
+	// the same tool names twice.
+	covered := map[string]string{}
+	for _, h := range selected {
+		if con, ok := cons[strings.ToLower(strings.TrimSpace(h.Name))]; ok {
+			for _, e := range con.Envs[1:] {
+				covered[strings.ToLower(e.Name)] = con.Name
+			}
+		}
+	}
 	out := make([]mcpMount, 0, len(selected))
 	for _, h := range selected {
+		if con, ok := covered[strings.ToLower(strings.TrimSpace(h.Name))]; ok {
+			log.Printf("agent %q: MCP server %q is an environment of connector %q, also listed; mounted through the connector only", agent, h.Name, con)
+			continue
+		}
 		if readOnly && !h.ReadOnly {
 			log.Printf("agent %q is read_only: MCP server %q is not mounted (declare \"read_only\": true on it in mcp_config.json if its tools change nothing)", agent, h.Name)
 			continue

@@ -164,9 +164,19 @@ func (e *eventsTools) server(sid, name string) (string, error) {
 }
 
 func (e *eventsTools) serverNames() []string {
-	out := append([]string{}, e.servers...)
+	out := []string{}
+	seen := map[string]bool{}
+	add := func(n string) {
+		if k := strings.ToLower(n); !seen[k] {
+			seen[k] = true
+			out = append(out, n)
+		}
+	}
+	for _, s := range e.servers {
+		add(s)
+	}
 	for _, c := range e.envs {
-		out = append(out, c.connector)
+		add(c.connector)
 	}
 	return out
 }

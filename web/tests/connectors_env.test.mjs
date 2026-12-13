@@ -101,3 +101,30 @@ test("setDefaultEnvironment leaves exactly one default, or none", () => {
   assert.equal(M.environmentGroups(n)[0].environments.some((e) => e.default), false);
   assert.equal("default" in n.servers["ia-lab"].environment, false);
 });
+
+test("removeEnvironment drops the inputs created for it, keeps shared ones", () => {
+  let d = M.addEnvironment(base(), "ia", { label: "Lab", url: "https://lab.example/mcp" }).doc;
+  d = M.addEnvironment(d, "ia", { label: "Pre", url: "https://pre.example/mcp" }).doc;
+  assert.deepEqual(d.inputs.map((i) => i.id).sort(), ["tok", "tok-lab", "tok-pre"]);
+  const r = M.removeEnvironment(d, "ia-lab");
+  assert.equal(r.servers["ia-lab"], undefined);
+  assert.deepEqual(r.inputs.map((i) => i.id).sort(), ["tok", "tok-pre"]);
+  // Still a connector: the parent keeps its environment.
+  assert.deepEqual(r.servers.ia.environment, { label: "default", default: true });
+});
+
+test("removeEnvironment keeps an input another server still references", () => {
+  let d = M.addEnvironment(base(), "ia", { label: "Lab", url: "https://lab.example/mcp" }).doc;
+  d.servers.other = { type: "http", url: "https://o.example/mcp", headers: { X: "${input:tok-lab}" } };
+  const r = M.removeEnvironment(d, "ia-lab");
+  assert.ok(r.inputs.some((i) => i.id === "tok-lab"));
+});
+
+test("removeEnvironment of the last environment leaves a plain server", () => {
+  const d = M.addEnvironment(base(), "ia", { label: "Lab", url: "https://lab.example/mcp" }).doc;
+  const r = M.removeEnvironment(d, "ia-lab");
+  assert.equal(r.servers.ia.environment, undefined);
+  assert.deepEqual(M.environmentGroups(r), []);
+  assert.deepEqual(r.inputs.map((i) => i.id), ["tok"]);
+  assert.throws(() => M.removeEnvironment(r, "ia"));
+});

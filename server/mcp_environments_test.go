@@ -444,3 +444,107 @@ func TestPatchCollectionBindsAndRenames(t *testing.T) {
 		t.Fatalf("unknown collection: want 404, got %d %s", w.Code, w.Body.String())
 	}
 }
+
+// Deleting the last other environment collapses the connector to its parent,
+// which then mounts plainly for every collection.
+func TestMCPSaveRefusesCollapseWhenChildWasDefault(t *testing.T) {
+	seedConfigFile(t, "mcp_config.json", `{"servers":{
+ "iaparc":{"type":"http","url":"https://t.example/mcp","environment":{"label":"test"}},
+ "iaparc-lab":{"type":"http","url":"https://l.example/mcp","environment":{"of":"iaparc","label":"lab","default":true}}}}`)
+	r := newTestEngine(t, editorFiles())
+	w := putMCP(t, r, map[string]any{
+		"iaparc": map[string]any{"type": "http", "url": "https://t.example/mcp", "environment": map[string]any{"label": "test"}},
+	})
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "default") {
+		t.Fatalf("collapse with child default: want 409, got %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestMCPSaveRefusesCollapseWhenCollectionChoseNone(t *testing.T) {
+	seedConfigFile(t, "mcp_config.json", envTestConfig)
+	if _, _, err := sessions.AddCollection("Quiet"); err != nil {
+		t.Fatal(err)
+	}
+	if err := sessions.CollectionsIn(paths.ConfigWriteDir()).SetMCPEnvironment("Quiet", "iaparc", "none"); err != nil {
+		t.Fatal(err)
+	}
+	r := newTestEngine(t, editorFiles())
+	servers := envServers(t)
+	delete(servers, "iaparc-lab")
+	w := putMCP(t, r, servers)
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "Quiet") {
+		t.Fatalf("collapse with a none binding: want 409 naming Quiet, got %d %s", w.Code, w.Body.String())
+	}
+	// Without the none binding the collapse is allowed (parent was default).
+	if err := sessions.CollectionsIn(paths.ConfigWriteDir()).SetMCPEnvironment("Quiet", "iaparc", ""); err != nil {
+		t.Fatal(err)
+	}
+	if w := putMCP(t, r, servers); w.Code != http.StatusOK {
+		t.Fatalf("collapse to the default parent: want 200, got %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestCookieModeRefusesCreatingConnectorWithChildDefault(t *testing.T) {
+	plain := `{"servers":{"iaparc":{"type":"http","url":"https://t.example/mcp"}}}`
+	cases := map[string]map[string]any{
+		"child default": {
+			"iaparc":     map[string]any{"type": "http", "url": "https://t.example/mcp", "environment": map[string]any{"label": "test"}},
+			"iaparc-lab": map[string]any{"type": "http", "url": "https://l.example/mcp", "environment": map[string]any{"of": "iaparc", "label": "lab", "default": true}},
+		},
+		"no default": {
+			"iaparc":     map[string]any{"type": "http", "url": "https://t.example/mcp", "environment": map[string]any{"label": "test"}},
+			"iaparc-lab": map[string]any{"type": "http", "url": "https://l.example/mcp", "environment": map[string]any{"of": "iaparc", "label": "lab"}},
+		},
+		"new parent": {
+			"iaparc":    map[string]any{"type": "http", "url": "https://t.example/mcp"},
+			"other":     map[string]any{"type": "http", "url": "https://o.example/mcp", "environment": map[string]any{"label": "a", "default": true}},
+			"other-lab": map[string]any{"type": "http", "url": "https://ol.example/mcp", "environment": map[string]any{"of": "other", "label": "lab"}},
+		},
+	}
+	for name, servers := range cases {
+		t.Run(name, func(t *testing.T) {
+			seedConfigFile(t, "mcp_config.json", plain)
+			r := cookieConfigEngine()
+			if w := putMCP(t, r, servers); w.Code != http.StatusConflict {
+				t.Fatalf("want 409, got %d %s", w.Code, w.Body.String())
+			}
+		})
+	}
+	// Outside cookie mode the same save goes through.
+	seedConfigFile(t, "mcp_config.json", plain)
+	if w := putMCP(t, newTestEngine(t, editorFiles()), cases["child default"]); w.Code != http.StatusOK {
+		t.Fatalf("token mode: want 200, got %d %s", w.Code, w.Body.String())
+	}
+}
+
+// A session filed under an archived collection keeps that collection's
+// bindings, never General's; unreadable ⇒ none.
+func TestBindingResolverArchivedCollection(t *testing.T) {
+	seedConfigFile(t, "mcp_config.json", envTestConfig)
+	cols := sessions.CollectionsIn(paths.ConfigWriteDir())
+	if _, _, err := sessions.AddCollection("Lab"); err != nil {
+		t.Fatal(err)
+	}
+	if err := cols.SetMCPEnvironment("Lab", "iaparc", "iaparc-lab"); err != nil {
+		t.Fatal(err)
+	}
+	if err := cols.SetMCPEnvironment("", "iaparc", "none"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cols.ArchiveCollection("Lab"); err != nil {
+		t.Fatal(err)
+	}
+	reg := sessions.NewEmptyRegistry()
+	s := reg.New("")
+	s.Collection = "Lab"
+	res := mcpBindingResolver(reg, func(string) string { return userRoot("") })
+	if got := res(s.ID)["iaparc"]; got != "iaparc-lab" {
+		t.Fatalf("archived collection: want iaparc-lab, got %q", got)
+	}
+	if err := os.WriteFile(cols.ArchivePath(), []byte("{not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := res(s.ID)["iaparc"]; got != "none" {
+		t.Fatalf("unreadable archive: want none, got %q", got)
+	}
+}

@@ -51,3 +51,8 @@ test("envRowText", () => {
   assert.equal(envRowText("iaparc", { label: "Lab" }, t), "iaparc: Lab");
   assert.equal(envRowText("iaparc", null, t), 'env.mcpEnv.none:{"connector":"iaparc"}');
 });
+
+test("envRowText falls back to the server name when the label is empty", () => {
+  assert.equal(envRowText("iaparc", { server: "iaparc-lab", label: "" }, t), "iaparc: iaparc-lab");
+  assert.equal(envRowText("iaparc", { server: "iaparc-lab" }, t), "iaparc: iaparc-lab");
+});

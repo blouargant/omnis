@@ -218,16 +218,22 @@ tools are unavailable and the agent is told to ask you to pick one. A choice
 naming an environment that has since been deleted also resolves to none, never
 to another environment. A connector with a single environment is unchanged.
 
-**Safety rules.** Deleting an environment that a collection uses, or a
-connector that still has environments, is refused (the message names what uses
-it). Skills a server publishes, event subscriptions made by the agent and
+**Safety rules.** Deleting an environment that a collection explicitly
+chose, or the connector's own server while it still has environments, is
+refused (the message names what uses it); a collection that only follows the
+default does not block a delete. Deleting the **last** other environment turns
+the connector back into a plain server, so its tools reach every collection:
+this is refused unless the connector's own server was the default and no
+collection chose **None**. Chats of an archived collection keep that
+collection's choice. Skills a server publishes, event subscriptions made by the agent and
 permission rules follow the real environment (`mcp__<server>__<tool>`), so you
 can be stricter on preprod than on the lab.
 
 **Shared server (cookie mode).** Environments are shared by every user, but
 each user's **choice** is their own, stored with their collections. Ordinary
 users cannot change a connector's **default** environment (it would switch
-everyone's unbound collections); adding environments is allowed.
+everyone's unbound collections); adding environments is allowed, as long as
+the connector's own server stays the default.
 
 ## Subprocess pool
 

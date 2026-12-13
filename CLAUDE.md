@@ -2899,13 +2899,17 @@ OAuth, skills cache, Events, Apps, status and permission rules
   env. The server installs `agent.SetMCPBindingResolver` (session → collection as
   agents see it → bindings; owner root in cookie mode); CLI/TUI install General's
   bindings (`installGeneralMCPBindings`). `agent.ResolveSessionEnvironment` is
-  the exported rule the routes reuse.
+  the exported rule the routes reuse. A session filed under an **archived**
+  collection keeps that collection's bindings as `archive.json` stores them
+  (`ArchivedMCPEnvironments`), never General's; when the collections or archive
+  files cannot be read, every connector resolves to none (`allConnectorsNone`).
 - **Environment toolset**: `mountConnectors(agent, handles, allow, readOnly)`
   mounts a connector with ≥2 environments as one `environmentToolset` whose
   `Tools(ctx)` — re-evaluated by ADK on every model call — delegates to the
   resolved member's toolset (session id: steer tag → root-session tag →
   `ctx.SessionID()`); none ⇒ no tools. An environment named directly in an
-  agent's `mcp_servers` mounts as a plain server. Read-only agents keep only
+  agent's `mcp_servers` mounts as a plain server — unless its connector is named
+  too, then it is skipped with a log line (its tools would be declared twice). Read-only agents keep only
   `read_only` members. Deferral composes: connector `deferred` comes from the
   parent; sizing uses the largest **cached** listing (`EstimatedTokens` never
   lists, an unlisted env counts 0), so an unchosen environment is never
@@ -2914,7 +2918,9 @@ OAuth, skills cache, Events, Apps, status and permission rules
   non-router roots with ≥1 connector) appends to the system instruction a line
   per connector (environment label, or "no environment selected … ask the user
   to pick one"), and a note when the resolved environment changed between turns
-  (one prompt-cache miss per switch; per-session state bounded at 256).
+  (the note appears on one call only, so a switch costs two prompt-cache misses:
+  the call with the note and the next one without it; per-session state bounded
+  at 256).
   **Events tools** resolve a connector name to the session's real server
   (`list_events`/`event_cursor`); `watch_event` stores the real server so a
   subscription keeps polling the environment it was made on. **Skills**:
@@ -2931,22 +2937,33 @@ OAuth, skills cache, Events, Apps, status and permission rules
   mounted connector). Guards on `PUT /api/config/parsed/mcp` → 409
   `{error, blockers}`: removing a parent that still has environments; removing a
   server a collection binds (caller's own collections named, other users'
-  counted only); cookie mode: switching/dropping the default of a pre-existing
-  connector (creating or removing a whole connector is allowed, else "Add
-  environment" would be impossible). **Archived collections' bindings do not
-  block deleting an environment**: on restore the binding resolves to none.
+  counted only; explicit bindings only — `BindingsTo`); a connector
+  **collapsing** to its parent (its last other environment removed while the
+  parent stays, so the parent would mount plainly for every collection) unless
+  the parent was the default **and** no collection in any root binds the
+  connector to `"none"` (`NoneBindingsTo`); cookie mode: switching/dropping the
+  default of a pre-existing connector, and creating a connector in any other
+  shape than "Add environment" produces (the parent existed before, it is the
+  default, no other environment is). Removing a whole connector is allowed.
+  **Archived collections' bindings do not block deleting an environment**: on
+  restore the binding resolves to none.
 - **Web**: Settings → Connectors → connector page **Environments** block
   (add/rename/default/delete/open; "Add environment" copies the parent's
-  settings, rewrites `${input:}` refs to new per-environment inputs;
+  settings, rewrites `${input:}` refs to new per-environment inputs; Delete
+  (`removeEnvironment`) drops those inputs when nothing else references them and,
+  for the last environment, strips the parent's `environment` key in the same
+  save;
   [web/settings/connectors-model.js](web/settings/connectors-model.js)
   `environmentGroups`/`addEnvironment`…); collection editor **Connectors**
   section ([web/collection-env.js](web/collection-env.js): `bindingOptions` —
   a stored binding to a vanished env stays selected as "Missing: …"); the
-  Environment card shows `connector: label`. i18n `collections.env.*`,
+  Environment card shows `connector: label` (the server name when the label is
+  empty). i18n `collections.env.*`,
   `env.mcpEnv.*`, `set.conn.env*`.
 - **Known limits**: a parent handle that fails to acquire unmounts the whole
   connector (other environments unusable too); environments are http-only;
-  `read_only` is a connector-level setting copied nowhere per environment;
+  `read_only` is a connector-level setting: the parent's `read_only` is copied
+  onto each environment at load (`NormalizeEnvironments`);
   PATCH applies bindings after rename/colour, so a late error can leave a
   partial apply; a restored archived collection silently loses a binding whose
   environment was deleted meanwhile.

@@ -451,3 +451,20 @@ func (c *Collections) RepairArchive() (int, error) {
 	}
 	return fixed, nil
 }
+
+// ArchivedMCPEnvironments returns a copy of an archived collection's
+// connector → environment bindings, as archive.json keeps them. An error means
+// archive.json could not be read or does not hold name.
+func (c *Collections) ArchivedMCPEnvironments(name string) (map[string]string, error) {
+	collectionsMu.Lock()
+	defer collectionsMu.Unlock()
+	af, err := c.loadArchiveLocked()
+	if err != nil {
+		return nil, err
+	}
+	i := archivedIndex(af.Collections, strings.TrimSpace(name))
+	if i < 0 {
+		return nil, os.ErrNotExist
+	}
+	return copyBindings(af.Collections[i].MCPEnvironments), nil
+}

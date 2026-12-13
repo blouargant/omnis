@@ -291,6 +291,42 @@
     return out;
   }
 
+  // removeEnvironment returns a copy of doc without environment server (never
+  // the parent). The inputs addEnvironment created for it — ids ending
+  // -<slug>[-N] that it references and no remaining server does — go too. When
+  // it was the connector's last environment, the parent also loses its
+  // environment key, so the server is left a plain one.
+  function removeEnvironment(doc, server) {
+    const out = JSON.parse(JSON.stringify(doc || {}));
+    const servers = (out.servers = isObj(out.servers) ? out.servers : {});
+    const s = servers[server];
+    const e = envOf(s);
+    if (!e || !e.of) throw new Error("not an environment");
+    const connector = e.of;
+    delete servers[server];
+    const refs = (v, set) => {
+      if (typeof v === "string") v.replace(/\$\{input:([^}]+)\}/g, (m, id) => { set.add(id); return m; });
+      else if (Array.isArray(v)) v.forEach((x) => refs(x, set));
+      else if (isObj(v)) Object.keys(v).forEach((k) => refs(v[k], set));
+      return set;
+    };
+    const mine = refs(s, new Set());
+    const still = refs(servers, new Set());
+    const suffixes = [slugOf(e.label)];
+    if (server.startsWith(connector + "-")) suffixes.push(server.slice(connector.length + 1));
+    const created = (id) => suffixes.some((sfx) => new RegExp("-" + sfx.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(-\\d+)?$").test(id));
+    if (Array.isArray(out.inputs)) {
+      const kept = out.inputs.filter((i) => !(isObj(i) && mine.has(i.id) && !still.has(i.id) && created(String(i.id))));
+      if (kept.length !== out.inputs.length) {
+        if (kept.length) out.inputs = kept;
+        else delete out.inputs;
+      }
+    }
+    const left = Object.keys(servers).some((n) => { const x = envOf(servers[n]); return x && x.of === connector; });
+    if (!left && isObj(servers[connector])) delete servers[connector].environment;
+    return out;
+  }
+
   // envBlockerText joins the reasons of a 409 {blockers} answer.
   function envBlockerText(blockers) {
     return arr(blockers).map((b) => (b && (b.reason || b.server)) || "").filter(Boolean).join(" · ");
@@ -356,7 +392,7 @@
     return ka.some((k) => !Object.prototype.hasOwnProperty.call(b, k) || a[k] !== b[k]);
   }
 
-  const api = { connectorItems, newMcpServer, renameKey, mergeImport, connectorSearchEntries, applyMcpEdit, applyA2AEdit, isHttp, credentialsChanged, environmentGroups, addEnvironment, renameEnvironment, setDefaultEnvironment, labelError, envBlockerText };
+  const api = { connectorItems, newMcpServer, renameKey, mergeImport, connectorSearchEntries, applyMcpEdit, applyA2AEdit, isHttp, credentialsChanged, environmentGroups, addEnvironment, renameEnvironment, setDefaultEnvironment, removeEnvironment, labelError, envBlockerText };
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;
     return;
