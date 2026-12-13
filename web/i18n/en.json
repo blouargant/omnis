@@ -1716,5 +1716,6 @@
   "app.notify.offerOk": "Enable notifications",
   "app.notify.reofferTitle": "Re-enable desktop notifications?",
   "app.notify.reofferMsg": "Notifications are turned on in Omnis, but your browser no longer has permission for this site (this happens when the site's data or permissions are cleared). Allow them again?",
-  "app.notify.reofferOk": "Allow notifications"
+  "app.notify.reofferOk": "Allow notifications",
+  "set.list.noMatch": "No match"
 }

@@ -1716,5 +1716,6 @@
   "app.notify.offerOk": "Benachrichtigungen aktivieren",
   "app.notify.reofferTitle": "Desktop-Benachrichtigungen wieder aktivieren?",
   "app.notify.reofferMsg": "Benachrichtigungen sind in Omnis aktiviert, aber Ihr Browser hat für diese Website keine Berechtigung mehr (das passiert, wenn die Daten oder Berechtigungen der Website gelöscht wurden). Wieder erlauben?",
-  "app.notify.reofferOk": "Benachrichtigungen erlauben"
+  "app.notify.reofferOk": "Benachrichtigungen erlauben",
+  "set.list.noMatch": "Keine Treffer"
 }

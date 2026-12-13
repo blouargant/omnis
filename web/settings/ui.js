@@ -138,6 +138,33 @@
     ["inactive", "set.list.inactive", "Inactive"],
   ];
 
+  // emptyMode decides what a list shows when no row is visible: "none" (rows
+  // are shown), "empty" (the list has no item and the page offers an empty
+  // state with its add buttons) or "nomatch" (the filter hid everything, or
+  // there is no empty state).
+  function emptyMode(total, shown, hasEmptyState) {
+    if (shown > 0) return "none";
+    return total === 0 && hasEmptyState ? "empty" : "nomatch";
+  }
+
+  // actionsEl renders add buttons: the first is primary; an action with
+  // `items` opens the same popover as the ⋯ menu.
+  function actionsEl(actions) {
+    const wrap = el("div", "sx-actions");
+    (actions || []).forEach((a, i) => {
+      const b = el("button", "btn " + (i === 0 ? "btn-primary" : "btn-ghost"), a.label);
+      b.type = "button";
+      if (a.items && a.items.length) {
+        b.setAttribute("aria-haspopup", "menu");
+        b.addEventListener("click", (e) => { e.stopPropagation(); showMenu(b, a.items); });
+      } else if (a.onClick) {
+        b.addEventListener("click", a.onClick);
+      }
+      wrap.appendChild(b);
+    });
+    return wrap;
+  }
+
   function renderListPage(host, o) {
     host.innerHTML = "";
     const page = el("div", "sx-list");
@@ -146,6 +173,8 @@
     filter.type = "search";
     filter.placeholder = o.filterPlaceholder || T("set.list.filter", "Filter");
     bar.appendChild(filter);
+    const topActions = o.primaryActions && o.primaryActions.length ? actionsEl(o.primaryActions) : null;
+    if (topActions) bar.appendChild(topActions);
     if (o.sectionMenu && o.sectionMenu.length) bar.appendChild(menuButton(o.sectionMenu));
     page.appendChild(bar);
     if (o.tabs && o.tabs.length) {
@@ -189,9 +218,18 @@
     }
     const empty = el("div", "sx-empty", T("set.list.empty", "Nothing here yet"));
     body.appendChild(empty);
+    let emptyState = null;
+    if (o.emptyState) {
+      emptyState = el("div", "sx-empty-state");
+      emptyState.appendChild(el("p", "sx-empty-text", o.emptyState.text));
+      const acts = o.emptyState.actions || o.primaryActions;
+      if (acts && acts.length) emptyState.appendChild(actionsEl(acts));
+      body.appendChild(emptyState);
+    }
+    const total = sections.reduce((n, s) => n + s.rows.length, 0);
     function apply() {
       const q = fold(filter.value).trim();
-      let any = false;
+      let shownRows = 0;
       for (const { sec, rows } of sections) {
         let shown = 0;
         for (const r of rows) {
@@ -200,9 +238,14 @@
           if (ok) shown++;
         }
         sec.hidden = shown === 0;
-        if (shown) any = true;
+        shownRows += shown;
       }
-      empty.hidden = any;
+      const mode = emptyMode(total, shownRows, !!emptyState);
+      empty.hidden = mode !== "nomatch";
+      empty.textContent = total > 0 ? T("set.list.noMatch", "No match") : T("set.list.empty", "Nothing here yet");
+      if (emptyState) emptyState.hidden = mode !== "empty";
+      // The empty state carries the buttons: no duplicate above it.
+      if (topActions) topActions.hidden = mode === "empty";
     }
     filter.addEventListener("input", apply);
     apply();
@@ -554,7 +597,7 @@
     return blk;
   }
 
-  const ui = { groupItems, filterItems, renderListPage, rowEl, detailPage, toast,
+  const ui = { groupItems, filterItems, emptyMode, renderListPage, rowEl, detailPage, toast,
     cleanList, cleanMap, selectField, toggleField, editBlock, pageDirty, confirmLeave };
   if (typeof module !== "undefined" && module.exports) module.exports = ui;
   else {

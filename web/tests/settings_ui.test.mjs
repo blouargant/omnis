@@ -84,3 +84,9 @@ test("editBlock custom kind round-trips and marks dirty", async () => {
   assert.deepEqual(saved, { c: "z" });
   assert.equal(ui.pageDirty(), false);
 });
+
+const { emptyMode } = require("../settings/ui.js");
+test("emptyMode: items shown → none", () => assert.equal(emptyMode(3, 2, true), "none"));
+test("emptyMode: no items + empty state → empty", () => assert.equal(emptyMode(0, 0, true), "empty"));
+test("emptyMode: no items, no empty state → nomatch", () => assert.equal(emptyMode(0, 0, false), "nomatch"));
+test("emptyMode: filter hides everything → nomatch", () => assert.equal(emptyMode(4, 0, true), "nomatch"));

@@ -1716,5 +1716,6 @@
   "app.notify.offerOk": "Activar notificaciones",
   "app.notify.reofferTitle": "¿Reactivar las notificaciones de escritorio?",
   "app.notify.reofferMsg": "Las notificaciones están activadas en Omnis, pero su navegador ya no tiene permiso para este sitio (ocurre cuando se borran los datos o los permisos del sitio). ¿Permitirlas de nuevo?",
-  "app.notify.reofferOk": "Permitir notificaciones"
+  "app.notify.reofferOk": "Permitir notificaciones",
+  "set.list.noMatch": "Sin resultados"
 }
