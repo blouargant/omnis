@@ -823,19 +823,17 @@
     return code;
   }
 
-  // envWrite runs one store save of an environment action; the error (a
-  // refused rule, a 409 with its blockers) is shown inline in box.
+  // envWrite runs one store save of an environment action. A failed save
+  // repaints the page (afterWrite), which would wipe an inline message, so
+  // the error (a refused rule, a 409 with its blockers) is shown as a toast.
   async function envWrite(box, mutate, opts) {
-    const old = box.querySelector(".sx-edit-error");
-    if (old) old.remove();
     const res = await mcpH().save(mutate, Object.assign({ quietError: true }, opts || {}));
+    const out = afterWrite(res);
     if (res && !res.ok && res.reason !== "cancelled") {
       const msg = res.reason === "conflict" ? T("set.store.conflict") : envErrorText(res.message || "");
-      const e = el("div", "sx-edit-error", msg);
-      e.setAttribute("role", "alert");
-      box.appendChild(e);
+      OS.ui.toast(msg, { timeoutMs: 12000 });
     }
-    return afterWrite(res);
+    return out;
   }
 
   const replaceDoc = (d, next) => { for (const k of Object.keys(d)) delete d[k]; Object.assign(d, next); };
