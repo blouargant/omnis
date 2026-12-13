@@ -462,8 +462,6 @@
 
   function sectionMenu() {
     return [
-      { label: T("set.models.addProvider"), onClick: addProvider },
-      { label: T("set.models.addModel"), onClick: addModel },
       { label: T("set.models.general"), onClick: () => go({ section: "models", item: "general" }) },
       { label: T("set.models.editJson"), onClick: () => go({ section: "models", item: "json:models" }) },
     ];
@@ -485,6 +483,10 @@
       groups: OS.ui.groupItems(shown, (it) => it.state),
       renderRow,
       sectionMenu: sectionMenu(),
+      primaryActions: tab === "models"
+        ? [{ label: T("set.models.addModel"), onClick: addModel }]
+        : [{ label: T("set.models.addProvider"), onClick: addProvider }],
+      emptyState: { text: tab === "models" ? T("set.models.emptyModels") : T("set.models.emptyProviders") },
     });
     const page = host.querySelector(".sx-list");
     const filter = page.querySelector(".sx-filter");

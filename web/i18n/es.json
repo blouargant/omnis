@@ -1723,5 +1723,9 @@
   "set.conn.emptyMcp": "Aún no hay servidor MCP. Un servidor MCP da nuevas herramientas a sus agentes.",
   "set.conn.emptyA2a": "Aún no hay par A2A. Un par A2A permite a sus agentes llamar a otro servidor de agentes.",
   "set.skills.emptySkills": "Aún no hay skill. Un skill es una guía que sus agentes cargan cuando una tarea coincide.",
-  "set.skills.emptyCommands": "Aún no hay comando. Un comando es una plantilla de prompt que se ejecuta con /nombre."
+  "set.skills.emptyCommands": "Aún no hay comando. Un comando es una plantilla de prompt que se ejecuta con /nombre.",
+  "set.agents.emptyAgents": "Aún no hay agente. Un agente es un modelo con una instrucción, herramientas y skills.",
+  "set.agents.emptySquads": "Aún no hay squad. Una squad agrupa un líder y los agentes en los que puede delegar.",
+  "set.models.emptyProviders": "Aún no hay proveedor. Un proveedor es el endpoint y la clave para acceder a sus modelos.",
+  "set.models.emptyModels": "Aún no hay modelo. Añada un modelo y luego elíjalo para sus agentes."
 }

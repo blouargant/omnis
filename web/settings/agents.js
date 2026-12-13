@@ -515,9 +515,6 @@
 
   function sectionMenu() {
     return [
-      { label: T("set.agents.addAgent"), onClick: addAgent },
-      { label: T("set.agents.importAgent"), onClick: importAgent },
-      { label: T("set.agents.addSquad"), onClick: addSquad },
       { label: T("set.agents.fleet"), onClick: () => go({ section: "agents", item: "fleet" }) },
       { label: T("set.agents.editJson"), onClick: () => go({ section: "agents", item: "json:agent" }) },
     ];
@@ -544,6 +541,14 @@
       groups: OS.ui.groupItems(shown, (it) => it.state),
       renderRow,
       sectionMenu: sectionMenu(),
+      primaryActions: tab === "squads" ? [{ label: T("set.agents.addSquad"), onClick: addSquad }]
+        : tab === "plugins" ? []
+        : [
+          { label: T("set.agents.addAgent"), onClick: addAgent },
+          { label: T("set.agents.importAgent"), onClick: importAgent },
+        ],
+      emptyState: tab === "plugins" ? undefined
+        : { text: tab === "squads" ? T("set.agents.emptySquads") : T("set.agents.emptyAgents") },
       footerLink: {
         label: T("set.agents.browse"),
         onClick: () => OS.shell.go({ section: "registries", item: "kind:agents" }),

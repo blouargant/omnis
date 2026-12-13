@@ -1723,5 +1723,9 @@
   "set.conn.emptyMcp": "No MCP server yet. An MCP server gives your agents new tools.",
   "set.conn.emptyA2a": "No A2A peer yet. An A2A peer lets your agents call another agent server.",
   "set.skills.emptySkills": "No skill yet. A skill is a playbook your agents load when a task matches it.",
-  "set.skills.emptyCommands": "No command yet. A command is a prompt template you run with /name."
+  "set.skills.emptyCommands": "No command yet. A command is a prompt template you run with /name.",
+  "set.agents.emptyAgents": "No agent yet. An agent is a model with an instruction, tools and skills.",
+  "set.agents.emptySquads": "No squad yet. A squad groups a leader and the agents it can delegate to.",
+  "set.models.emptyProviders": "No provider yet. A provider is the endpoint and key your models are reached through.",
+  "set.models.emptyModels": "No model yet. Add a model, then pick it for your agents."
 }

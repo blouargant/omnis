@@ -1723,5 +1723,9 @@
   "set.conn.emptyMcp": "Noch kein MCP-Server. Ein MCP-Server gibt Ihren Agenten neue Werkzeuge.",
   "set.conn.emptyA2a": "Noch kein A2A-Peer. Ein A2A-Peer lässt Ihre Agenten einen anderen Agentenserver aufrufen.",
   "set.skills.emptySkills": "Noch kein Skill. Ein Skill ist eine Anleitung, die Ihre Agenten laden, wenn eine Aufgabe passt.",
-  "set.skills.emptyCommands": "Noch kein Befehl. Ein Befehl ist eine Prompt-Vorlage, die Sie mit /name ausführen."
+  "set.skills.emptyCommands": "Noch kein Befehl. Ein Befehl ist eine Prompt-Vorlage, die Sie mit /name ausführen.",
+  "set.agents.emptyAgents": "Noch kein Agent. Ein Agent ist ein Modell mit einer Anweisung, Werkzeugen und Skills.",
+  "set.agents.emptySquads": "Noch keine Squad. Eine Squad fasst einen Leiter und die Agenten zusammen, an die er delegieren kann.",
+  "set.models.emptyProviders": "Noch kein Anbieter. Ein Anbieter ist der Endpunkt und Schlüssel, über den Ihre Modelle erreicht werden.",
+  "set.models.emptyModels": "Noch kein Modell. Fügen Sie ein Modell hinzu und wählen Sie es dann für Ihre Agenten."
 }

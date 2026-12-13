@@ -358,10 +358,12 @@
     });
   }
 
-  function sectionMenu() {
-    const out = [{ label: T("set.auto.newSchedule"), onClick: () => go({ section: "automations", item: "new:schedule" }) }];
-    if (src.watcher) out.push({ label: T("set.auto.newEvent"), onClick: () => go({ section: "automations", item: "new:event" }) });
-    return out;
+  // addActions are the visible add buttons of a tab. Loops have none: a loop
+  // is started with /loop in the chat it belongs to.
+  function addActions(tab) {
+    if (tab === "schedules") return [{ label: T("set.auto.newSchedule"), onClick: () => go({ section: "automations", item: "new:schedule" }) }];
+    if (tab === "events" && src.watcher) return [{ label: T("set.auto.newEvent"), onClick: () => go({ section: "automations", item: "new:event" }) }];
+    return [];
   }
 
   // ---- list page ----
@@ -379,7 +381,8 @@
       tabs,
       activeTab: tab,
       onTab: (id) => { setTab(id); paintList(host); },
-      sectionMenu: sectionMenu(),
+      primaryActions: addActions(tab),
+      emptyState: { text: T("set.auto.empty." + tab) },
       groups: OS.ui.groupItems(items, (it) => it.state),
       renderRow: tab === "events" ? renderSubRow : renderJobRow,
     });
@@ -396,9 +399,6 @@
     const addNote = (text, cls) => page.insertBefore(el("p", "settings-hint sx-conn-note" + (cls ? " " + cls : ""), text), groups);
     const err = tab === "events" ? src.subsError : src.error;
     if (err) addNote(T("set.auto.loadFailed", { error: err }), "is-error");
-    // The list's own empty line names what this tab holds and how to add one.
-    const empty = page.querySelector(".sx-empty");
-    if (empty && !items.length) empty.textContent = T("set.auto.empty." + tab);
     page.appendChild(el("p", "settings-hint sx-auto-hint", T("set.auto.hint")));
   }
 
