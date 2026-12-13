@@ -2378,7 +2378,7 @@ function setSendButtonMode(panel) {
 
 // paneTabTitle resolves a tab's label: the session's title (falling back to id).
 function paneTabTitle(sessionId) {
-  if (!sessionId) return "New Chat";
+  if (!sessionId) return tr("newchat.label");
   return sessionTitles.get(sessionId) || sessionId;
 }
 
@@ -2397,7 +2397,7 @@ function renderPaneTabs(panel) {
     const draft = isDraft(key);
     const editor = isEditorTab(key);
     const abs = editor ? editorPathOf(key) : null;
-    const label = draft ? "New Chat" : editor ? baseName(abs) : paneTabTitle(key);
+    const label = draft ? tr("newchat.label") : editor ? baseName(abs) : paneTabTitle(key);
     const tab = document.createElement("div");
     tab.className = "pane-tab"
       + (draft ? " pane-tab-draft" : "")
@@ -2406,7 +2406,7 @@ function renderPaneTabs(panel) {
       + (key === panel.activeTab ? " active" : "");
     tab.setAttribute("role", "tab");
     tab.dataset.tab = key;
-    tab.setAttribute("data-tip", draft ? "New chat" : editor ? abs : label);
+    tab.setAttribute("data-tip", draft ? tr("newchat.label") : editor ? abs : label);
     // Session tabs wear their collection's colour as the top accent line (CSS
     // .pane-tab.active), so an open chat's collection is recognisable at a glance.
     if (!draft && !editor) {
