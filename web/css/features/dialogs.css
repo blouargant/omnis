@@ -1592,3 +1592,9 @@
 .collections-manage-btn.danger:hover { color: var(--danger-fg); }
 /* The footer's left button is "New collection", not Cancel: push it left. */
 .collections-manage-modal .collections-manage-new { margin-right: auto; }
+
+.collection-ctx-modal .cc-env-list { display: flex; flex-direction: column; gap: var(--space-2); }
+.collection-ctx-modal .cc-env-row { display: flex; align-items: center; gap: var(--space-3); }
+.collection-ctx-modal .cc-env-name { min-width: 8rem; font-size: var(--fs-sm); }
+.collection-ctx-modal .cc-env-row select { flex: 1; min-width: 0; }
+.collection-ctx-modal .cc-env[hidden] { display: none; }

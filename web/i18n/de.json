@@ -1701,5 +1701,11 @@
   "set.regs.tokenPlaceholder": "Zugriffstoken",
   "set.regs.urlHint": "GitHub, GitLab oder Gitea (Cloud oder selbst gehostet); eine URL tree/<Branch>/<Pfad> zeigt auf einen Ordner.",
   "set.regs.reloadFailedWarn": "Die Konfiguration wurde nicht neu geladen: {error}",
-  "set.regs.warnCount": "{count} Warnung(en)"
+  "set.regs.warnCount": "{count} Warnung(en)",
+  "collections.env.title": "Konnektoren",
+  "collections.env.help": "Wählen Sie für jeden Konnektor mit mehreren Umgebungen, welche diese Sammlung nutzt.",
+  "collections.env.default": "Standard ({label})",
+  "collections.env.none": "Keine",
+  "collections.env.noneLower": "keine",
+  "env.mcpEnv.none": "{connector}: keine Umgebung ausgewählt"
 }

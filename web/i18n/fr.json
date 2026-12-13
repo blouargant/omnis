@@ -1701,5 +1701,11 @@
   "set.regs.tokenPlaceholder": "Jeton d'accès",
   "set.regs.urlHint": "GitHub, GitLab ou Gitea (cloud ou auto-hébergé) ; une URL tree/<branche>/<chemin> pointe vers un dossier.",
   "set.regs.reloadFailedWarn": "La configuration n'a pas été rechargée : {error}",
-  "set.regs.warnCount": "{count} avertissement(s)"
+  "set.regs.warnCount": "{count} avertissement(s)",
+  "collections.env.title": "Connecteurs",
+  "collections.env.help": "Pour chaque connecteur ayant plusieurs environnements, choisissez celui que cette collection utilise.",
+  "collections.env.default": "Par défaut ({label})",
+  "collections.env.none": "Aucun",
+  "collections.env.noneLower": "aucun",
+  "env.mcpEnv.none": "{connector} : aucun environnement sélectionné"
 }

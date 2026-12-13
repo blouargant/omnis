@@ -9224,6 +9224,7 @@ async function editCollectionContext(c, opts = {}) {
   const chosen = await collectionContextDialog(c.name, { ...snap, ...initial }, opts);
   if (chosen == null) return;
   const patch = { squad: chosen.squad, cwd: chosen.cwd };
+  if (Object.keys(chosen.mcp_environments || {}).length) patch.mcp_environments = chosen.mcp_environments;
   if (chosen.name && chosen.name !== c.name) patch.name = chosen.name;
   if (chosen.color !== initial.color) patch.color = chosen.color;
   if (chosen.icon !== initial.icon) patch.icon = chosen.icon;
@@ -9422,7 +9423,18 @@ async function openMemoryReview(collection) {
 function openCollectionMemory(collection) {
   const key = memoryCollectionKey(collection);
   if (key === GENERAL_COLLECTION) {
-    collectionContextDialog(GENERAL_COLLECTION, {}, { memoryOnly: true });
+    collectionContextDialog(GENERAL_COLLECTION, {}, { memoryOnly: true }).then(async (chosen) => {
+      const envs = chosen && chosen.mcp_environments;
+      if (!envs || !Object.keys(envs).length) return;
+      try {
+        const p = await apiFetch(`/api/collections/${encodeURIComponent(GENERAL_COLLECTION)}`, {
+          method: "PATCH", body: JSON.stringify({ mcp_environments: envs }),
+        });
+        const pb = await p.json().catch(() => ({}));
+        if (!p.ok) showToast(pb.error || tr("collections.contextFailed"), "err");
+        else { showToast(tr("collections.contextSaved"), "ok"); await loadCollections(); }
+      } catch (e) { console.error(e); }
+    });
     return;
   }
   editCollectionContext({ name: key }, { focusMemory: true });
@@ -9524,7 +9536,12 @@ function collectionContextDialog(name, snap, opts = {}) {
         </div>
         <div class="cc-mem-list"></div>
       </div>`;
-    body.innerHTML = memoryOnly ? memSection : `
+    const envSection = `
+      <div class="user-cmd-field cc-env" hidden>
+        <span class="user-cmd-field-label cc-label-row cc-env-label">${escHtml(tr("collections.env.title"))}</span>
+        <div class="cc-env-list"></div>
+      </div>`;
+    body.innerHTML = memoryOnly ? envSection + memSection : `
       <div class="cc-identity">
         <label class="user-cmd-field">
           <span class="user-cmd-field-label">${escHtml(tr("collections.name"))}</span>
@@ -9545,7 +9562,7 @@ function collectionContextDialog(name, snap, opts = {}) {
       <label class="user-cmd-field cc-grow-instr">
         <span class="user-cmd-field-label cc-label-row cc-instr-label">${escHtml(tr("collections.instructions"))}</span>
         <textarea class="cc-instr" spellcheck="false" placeholder="${escHtml(tr("collections.instructionsPlaceholder"))}"></textarea>
-      </label>${memSection}`;
+      </label>${envSection}${memSection}`;
     // A "?" help button before each title explains what the field is for, how to
     // fill it, and how it differs from the other — so a user knows when to reach
     // for Instructions (how the agent should behave) vs Memory (durable facts).
@@ -9564,6 +9581,11 @@ function collectionContextDialog(name, snap, opts = {}) {
       body.querySelector(".cc-instr-label").prepend(ccHelpButton(tr("collections.instructionsHelp")));
     }
 
+    body.querySelector(".cc-env-label").prepend(ccHelpButton(tr("collections.env.help")));
+    const envBind = { initial: {}, selects: {} };
+    loadCollectionEnvSection(body.querySelector(".cc-env"), name, envBind).then((shown) => {
+      if (shown && memoryOnly) { ok.hidden = false; ok.textContent = tr("common.save"); }
+    });
     const memList = buildMemoryList(body.querySelector(".cc-mem-list"), name);
     body.querySelector(".cc-mem-add").addEventListener("click", () => memList.add());
     body.querySelector(".cc-mem-review").addEventListener("click", () => openMemoryReview(name));
@@ -9602,6 +9624,7 @@ function collectionContextDialog(name, snap, opts = {}) {
       if (go) close(typeof val === "function" ? val() : val);
     };
     const submit = () => {
+      if (memoryOnly) { tryClose(() => ({ mcp_environments: collectionEnvChanges(envBind) })); return; }
       const nameEl = body.querySelector(".cc-name");
       if (!nameEl.value.trim()) { nameEl.focus(); return; }
       tryClose(() => ({
@@ -9611,9 +9634,10 @@ function collectionContextDialog(name, snap, opts = {}) {
       squad: body.querySelector(".cc-squad").value,
       cwd: body.querySelector(".cc-cwd").value.trim(),
       instructions: body.querySelector(".cc-instr").value,
+      mcp_environments: collectionEnvChanges(envBind),
       }));
     };
-    if (!memoryOnly) ok.addEventListener("click", submit);
+    ok.addEventListener("click", submit);
     cancel.addEventListener("click", () => tryClose(null));
     overlay.querySelector(".ui-modal-close").addEventListener("click", () => tryClose(null));
     overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) tryClose(null); });
@@ -9635,6 +9659,53 @@ function collectionContextDialog(name, snap, opts = {}) {
       setTimeout(() => body.querySelector(".cc-instr").focus(), 0);
     }
   });
+}
+
+// loadCollectionEnvSection fills the collection editor's Connectors section:
+// one select per connector that has environments (GET /api/mcp/environments),
+// preset from the collection's stored bindings. The section stays hidden when
+// no connector has environments. bind receives {initial, selects}; resolves
+// whether the section is shown.
+async function loadCollectionEnvSection(sec, name, bind) {
+  let conns = [];
+  let stored = {};
+  try {
+    const [r1, r2] = await Promise.all([apiFetch("/api/mcp/environments"), apiFetch("/api/collections")]);
+    if (r1.ok) conns = ((await r1.json()).connectors || []).filter((c) => (c.environments || []).length);
+    if (r2.ok) {
+      const rows = (await r2.json()).collections || [];
+      const row = rows.find((c) => (c.name || "").toLowerCase() === name.toLowerCase());
+      stored = (row && row.mcp_environments) || {};
+    }
+  } catch (_) { return false; }
+  if (!conns.length || !sec.isConnected) return false;
+  const list = sec.querySelector(".cc-env-list");
+  for (const c of conns) {
+    const cur = stored[c.name.toLowerCase()] || "";
+    bind.initial[c.name.toLowerCase()] = cur;
+    const row = document.createElement("label");
+    row.className = "cc-env-row";
+    const lab = document.createElement("span");
+    lab.className = "cc-env-name";
+    lab.textContent = c.name;
+    const sel = document.createElement("select");
+    for (const o of CollectionEnv.bindingOptions(c, cur, tr)) {
+      const opt = document.createElement("option");
+      opt.value = o.value; opt.textContent = o.label; opt.selected = o.selected;
+      sel.appendChild(opt);
+    }
+    bind.selects[c.name.toLowerCase()] = sel;
+    row.append(lab, sel);
+    list.appendChild(row);
+  }
+  sec.hidden = false;
+  return true;
+}
+
+function collectionEnvChanges(bind) {
+  const next = {};
+  for (const k of Object.keys(bind.selects)) next[k] = bind.selects[k].value;
+  return CollectionEnv.changedBindings(bind.initial, next);
 }
 
 // ── Collection memory list (context dialog) ─────────────────────────────────
@@ -15637,6 +15708,10 @@ function envTaskRow(t, sessionId) {
 }
 
 // envRow builds one icon + text row of an environment card.
+// envMcpEnvs: session id → {<connector>: {server,label}|null}, kept from the
+// Connectors card's /api/sessions/:id/mcp fetch for the Environment card.
+const envMcpEnvs = new Map();
+
 function envRow(icon, html, tip, cls) {
   return `<div class="env-row${cls ? " " + cls : ""}"${tip ? ` data-tip="${escHtml(tip)}"` : ""}>` +
     `<span class="env-row-icon">${icon}</span><span class="env-row-text">${html}</span></div>`;
@@ -15698,6 +15773,10 @@ function registerEnvCards() {
         const col = effectiveCollection(meta) || "General";
         const accent = collectionAccentVar(sessionCollectionColor(ctx.sessionId));
         rows.push(envRow(`<span class="env-col-glyph" style="${accent ? `color:${accent}` : ""}">${collectionGlyphByName(col)}</span>`, escHtml(collectionLabel(col)), tr("env.collection")));
+      }
+      const menv = ctx.sessionId ? envMcpEnvs.get(ctx.sessionId) : null;
+      if (menv) for (const k of Object.keys(menv).sort()) {
+        rows.push(envRow(ENV_ICON.command, escHtml(CollectionEnv.envRowText(k, menv[k], tr)), ""));
       }
       body.innerHTML = rows.join("");
       const f = body.querySelector(".env-folder");
@@ -15820,7 +15899,15 @@ function registerEnvCards() {
       let servers = [];
       try {
         const res = await apiFetch(`/api/sessions/${ctx.sessionId}/mcp`);
-        if (res.ok) servers = (await res.json()).servers || [];
+        if (res.ok) {
+          const j = await res.json();
+          servers = j.servers || [];
+          const had = envMcpEnvs.has(ctx.sessionId);
+          const nextEnv = j.environments && Object.keys(j.environments).length ? j.environments : null;
+          const changed = JSON.stringify(nextEnv) !== JSON.stringify(envMcpEnvs.get(ctx.sessionId) || null);
+          if (nextEnv) envMcpEnvs.set(ctx.sessionId, nextEnv); else envMcpEnvs.delete(ctx.sessionId);
+          if (changed && (had || nextEnv) && window.EnvPanel) EnvPanel.refresh("environment");
+        }
       } catch (_) { /* keep empty */ }
       if (ctx.stale()) return;
       ctx.setVisible(servers.length > 0);

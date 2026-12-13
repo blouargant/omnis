@@ -1701,5 +1701,11 @@
   "set.regs.tokenPlaceholder": "Token de acceso",
   "set.regs.urlHint": "GitHub, GitLab o Gitea (nube o autoalojado); una URL tree/<rama>/<ruta> apunta a una carpeta.",
   "set.regs.reloadFailedWarn": "La configuración no se recargó: {error}",
-  "set.regs.warnCount": "{count} aviso(s)"
+  "set.regs.warnCount": "{count} aviso(s)",
+  "collections.env.title": "Conectores",
+  "collections.env.help": "Para cada conector con varios entornos, elija el que usa esta colección.",
+  "collections.env.default": "Por defecto ({label})",
+  "collections.env.none": "Ninguno",
+  "collections.env.noneLower": "ninguno",
+  "env.mcpEnv.none": "{connector}: ningún entorno seleccionado"
 }
