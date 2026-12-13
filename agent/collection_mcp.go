@@ -96,6 +96,8 @@ const collectionNamesMax = 256
 type collectionMember struct {
 	Server  string
 	Toolset tool.Toolset
+	// Handle is the real server's pool handle (deferred flag, cached listing).
+	Handle *mcpcfg.Handle
 }
 
 // collectionToolset offers, per session, the tools of the session's
@@ -114,6 +116,12 @@ type collectionToolset struct {
 
 	namesMu sync.Mutex
 	names   map[string]map[string]string // session\x00invocation → tool → server
+
+	// deferBudget is the agent's mcp_deferred_budget (set at build), used
+	// when the agent carries tool_search (collection_mcp_defer.go).
+	deferBudget int
+	// deferral is set by attachDeferral; nil ⇒ every server declared.
+	deferral *collectionDeferral
 }
 
 // newCollectionToolset builds the collection toolset of agent over the
@@ -197,7 +205,7 @@ func (t *collectionToolset) members(sessionID string) []collectionMember {
 				continue
 			}
 			seen[key] = true
-			out = append(out, collectionMember{Server: m.Server, Toolset: m.Handle.Toolset})
+			out = append(out, collectionMember{Server: m.Server, Toolset: m.Handle.Toolset, Handle: m.Handle})
 			continue
 		}
 		if t.readOnly && !h.ReadOnly {
@@ -210,7 +218,7 @@ func (t *collectionToolset) members(sessionID string) []collectionMember {
 			continue
 		}
 		seen[name] = true
-		out = append(out, collectionMember{Server: h.Name, Toolset: h.Toolset})
+		out = append(out, collectionMember{Server: h.Name, Toolset: h.Toolset, Handle: h})
 	}
 	return out
 }
@@ -232,9 +240,15 @@ func (t *collectionToolset) Servers(sessionID string) []string {
 // list lists the session's collection tools, a tool name taken by an earlier
 // server in the list being dropped, and the tool → server map.
 func (t *collectionToolset) list(ctx adk.ReadonlyContext) ([]tool.Tool, map[string]string, error) {
+	out, names, _, err := t.listMembers(ctx)
+	return out, names, err
+}
+
+// listMembers is list plus the members listed.
+func (t *collectionToolset) listMembers(ctx adk.ReadonlyContext) ([]tool.Tool, map[string]string, []collectionMember, error) {
 	ms := t.members(envSessionID(ctx))
 	if len(ms) == 0 {
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
 	var out []tool.Tool
 	names := map[string]string{}
@@ -252,7 +266,7 @@ func (t *collectionToolset) list(ctx adk.ReadonlyContext) ([]tool.Tool, map[stri
 			out = append(out, tl)
 		}
 	}
-	return out, names, nil
+	return out, names, ms, nil
 }
 
 // Tools returns the session's collection tools (none without servers). It
@@ -260,12 +274,20 @@ func (t *collectionToolset) list(ctx adk.ReadonlyContext) ([]tool.Tool, map[stri
 // the toolset sits before the agent's own MCP toolsets, so their filters,
 // called after it in the same model call, read fresh names even when a
 // server's listing changed since an earlier call of the invocation.
+//
+// When the agent carries tool_search (attachDeferral), the tools of the
+// servers deferred for this session are returned wrapped as deferredTool:
+// callable, declared once activated. Their names still count as the
+// collection's, so the agent's own duplicates stay hidden.
 func (t *collectionToolset) Tools(ctx adk.ReadonlyContext) ([]tool.Tool, error) {
-	out, names, err := t.list(ctx)
+	out, names, ms, err := t.listMembers(ctx)
 	if names == nil {
 		names = map[string]string{}
 	}
 	t.storeNames(namesKey(ctx), names)
+	if dec := t.decision(ctx, ms); len(dec) > 0 {
+		out = t.wrapDeferred(out, names, dec)
+	}
 	return out, err
 }
 

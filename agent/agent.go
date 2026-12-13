@@ -272,6 +272,7 @@ func toolsForAgentConfig(ctx context.Context, cfg RuntimeAgentConfig, runtime Ru
 	collAppended := false
 	if cfg.CollectionConnectors {
 		collTS = newCollectionToolset(cfg.Name, leaderMCPHandles, cfg.ReadOnly)
+		collTS.deferBudget = runtime.MCPDeferredBudget
 	}
 	for _, key := range keys {
 		switch key {
