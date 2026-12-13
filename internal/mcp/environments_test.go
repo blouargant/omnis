@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -122,5 +123,50 @@ func TestEnvironmentRoundTripsJSON(t *testing.T) {
 	var back Server
 	if err := json.Unmarshal(out, &back); err != nil || back.Environment == nil || back.Environment.Label != "B" {
 		t.Fatalf("roundtrip %s %v", out, err)
+	}
+}
+
+func TestConnectorDefaultAbsentMeansNone(t *testing.T) {
+	c := envCfg(map[string]Server{
+		"p":   {Type: "http", URL: "https://a"},
+		"p-x": {Type: "http", URL: "https://b", Environment: &Environment{Of: "p"}},
+	})
+	if _, ok := Connectors(c)["p"].Default(); ok {
+		t.Fatal("no flagged default must mean none")
+	}
+}
+
+func TestNormalizeDropsEnvironmentOfStdioParent(t *testing.T) {
+	c := envCfg(map[string]Server{
+		"p":   {Command: "x"},
+		"p-x": {Type: "http", URL: "https://b", Environment: &Environment{Of: "p"}},
+	})
+	if w := NormalizeEnvironments(c); len(w) != 1 {
+		t.Fatalf("warnings %v", w)
+	}
+	if c.Servers["p-x"].Environment != nil || len(Connectors(c)) != 0 {
+		t.Fatal("stdio parent must not group")
+	}
+}
+
+func TestNormalizeNestingIsOrderIndependent(t *testing.T) {
+	for _, names := range [][2]string{{"a", "b"}, {"b", "a"}} {
+		c := envCfg(map[string]Server{
+			"root":   {Type: "http", URL: "u"},
+			names[0]: {Type: "http", URL: "u", Environment: &Environment{Of: "missing"}},
+			names[1]: {Type: "http", URL: "u", Environment: &Environment{Of: names[0]}},
+		})
+		w := NormalizeEnvironments(c)
+		if len(w) != 2 || c.Servers["a"].Environment != nil || c.Servers["b"].Environment != nil {
+			t.Fatalf("order %v: warnings %v", names, w)
+		}
+	}
+}
+
+func TestNormalizeSelfParentWarning(t *testing.T) {
+	c := envCfg(map[string]Server{"a": {Type: "http", URL: "u", Environment: &Environment{Of: "a"}}})
+	w := NormalizeEnvironments(c)
+	if len(w) != 1 || !strings.Contains(w[0], "itself") || strings.Contains(w[0], "does not exist") {
+		t.Fatalf("warnings %v", w)
 	}
 }

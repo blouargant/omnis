@@ -24,15 +24,12 @@ type Connector struct {
 	Envs []Server
 }
 
-// Default returns the environment flagged default, else the first one.
+// Default returns the environment flagged default; none flagged means no default.
 func (c Connector) Default() (Server, bool) {
 	for _, s := range c.Envs {
 		if s.Environment != nil && s.Environment.Default {
 			return s, true
 		}
-	}
-	if len(c.Envs) > 0 {
-		return c.Envs[0], true
 	}
 	return Server{}, false
 }
@@ -102,6 +99,13 @@ func NormalizeEnvironments(c *Config) []string {
 		c.Servers[n] = s
 		warns = append(warns, fmt.Sprintf("server %q: environment dropped: %s", n, why))
 	}
+	// Nesting is judged on the config as loaded, not on what earlier drops left.
+	hadOf := map[string]bool{}
+	for _, n := range names {
+		if e := c.Servers[n].Environment; e != nil && e.Of != "" {
+			hadOf[n] = true
+		}
+	}
 	for _, n := range names {
 		s := c.Servers[n]
 		if s.Environment == nil {
@@ -114,12 +118,17 @@ func NormalizeEnvironments(c *Config) []string {
 		if s.Environment.Of == "" {
 			continue
 		}
-		p, ok := c.Servers[s.Environment.Of]
+		of := s.Environment.Of
+		p, ok := c.Servers[of]
 		switch {
-		case !ok || s.Environment.Of == n:
-			drop(n, s, fmt.Sprintf("parent %q does not exist", s.Environment.Of))
-		case p.Environment != nil && p.Environment.Of != "":
-			drop(n, s, fmt.Sprintf("parent %q is itself an environment", s.Environment.Of))
+		case of == n:
+			drop(n, s, "it names itself as its parent")
+		case !ok:
+			drop(n, s, fmt.Sprintf("parent %q does not exist", of))
+		case p.TransportKind() != TransportHTTP:
+			drop(n, s, fmt.Sprintf("parent %q is not an http server", of))
+		case hadOf[of]:
+			drop(n, s, fmt.Sprintf("parent %q is itself an environment", of))
 		}
 	}
 	// Parent read_only applies to every environment; one default per connector.
