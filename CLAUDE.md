@@ -2868,6 +2868,91 @@ self-written test apps** (no third-party app, no ext-apps SDK download).
   with no UI tools ⇒ byte-identical. No `apps_origin` ⇒ sealed mode, no extra
   listener, the apps-host middleware is a no-op.
 
+### Per-collection MCP environments
+
+One MCP connector, several deployments (test/lab/preprod, each with its own
+tools); a **collection** picks which one its chats use. Design:
+[docs/superpowers/specs/2026-12-13-collection-mcp-environments-design.md](docs/superpowers/specs/2026-12-13-collection-mcp-environments-design.md).
+Each environment is an ordinary http server entry in `mcp_config.json`, so
+OAuth, skills cache, Events, Apps, status and permission rules
+(`mcp__<server>__<tool>`) stay keyed by the real server.
+
+- **Config**: `Server.Environment` = `{of, label, default}`
+  ([internal/mcp/environments.go](internal/mcp/environments.go)). The parent has
+  no `of`; a connector = the parent + every entry whose `of` names it
+  (`Connectors`, `ConnectorsOf(handles)` — the latter derives from pool handles,
+  one source of truth for the agent build; `Handle.Environment` is set by
+  `Pool.Acquire`). `NormalizeEnvironments` (in `parseConfig`) drops environments
+  of a non-http parent, self/ missing parents and nesting, with warnings; at most
+  one default (`Connector.Default()`: no flag ⇒ none, never a fallback). The pool
+  `configKey` includes server name + environment **only for environment
+  servers**, so plain servers keep their keys.
+- **Binding**: `collections.json` profile `mcp_environments` (connector → real
+  server, lower-cased connector key; `"none"` literal = no environment; `""`
+  removes), plus `GeneralMCPEnvironments` for General
+  ([internal/sessions/collections.go](internal/sessions/collections.go):
+  `MCPEnvironments`/`SetMCPEnvironment`/`BindingsTo`); renamed/dropped/archived
+  with the collection (`archive.json` keeps it).
+- **Resolution** ([agent/mcp_environments.go](agent/mcp_environments.go)):
+  binding → connector default → none. `"none"` = none; a binding naming a
+  missing environment = none (logged once per session+connector), never another
+  env. The server installs `agent.SetMCPBindingResolver` (session → collection as
+  agents see it → bindings; owner root in cookie mode); CLI/TUI install General's
+  bindings (`installGeneralMCPBindings`). `agent.ResolveSessionEnvironment` is
+  the exported rule the routes reuse.
+- **Environment toolset**: `mountConnectors(agent, handles, allow, readOnly)`
+  mounts a connector with ≥2 environments as one `environmentToolset` whose
+  `Tools(ctx)` — re-evaluated by ADK on every model call — delegates to the
+  resolved member's toolset (session id: steer tag → root-session tag →
+  `ctx.SessionID()`); none ⇒ no tools. An environment named directly in an
+  agent's `mcp_servers` mounts as a plain server. Read-only agents keep only
+  `read_only` members. Deferral composes: connector `deferred` comes from the
+  parent; sizing uses the largest **cached** listing (`EstimatedTokens` never
+  lists, an unlisted env counts 0), so an unchosen environment is never
+  connected for sizing.
+- **Telling the agent**: plugin `mcp_env` ([agent/mcp_env_plugin.go](agent/mcp_env_plugin.go),
+  non-router roots with ≥1 connector) appends to the system instruction a line
+  per connector (environment label, or "no environment selected … ask the user
+  to pick one"), and a note when the resolved environment changed between turns
+  (one prompt-cache miss per switch; per-session state bounded at 256).
+  **Events tools** resolve a connector name to the session's real server
+  (`list_events`/`event_cursor`); `watch_event` stores the real server so a
+  subscription keeps polling the environment it was made on. **Skills**:
+  `ToolsetOptions.ExtraDirsFor` ([internal/skills/skills.go](internal/skills/skills.go))
+  gives each call its own extra dirs, so an agent sees only the resolved
+  environment's server skills (plain servers always; none ⇒ none of the
+  connector's).
+- **Server** ([server/mcp_environments.go](server/mcp_environments.go)): `GET
+  /api/mcp/environments` → `{connectors:[{name, environments:[{server,label,url,
+  default}]}], default_locked}` (`default_locked` = cookie mode); `PATCH
+  /api/collections/:name` (and General) accepts `mcp_environments`, validated
+  whole before any write (unknown collection 404, bad key/value 400); `GET
+  /api/sessions/:id/mcp` carries `environments` (`{server,label}` or null per
+  mounted connector). Guards on `PUT /api/config/parsed/mcp` → 409
+  `{error, blockers}`: removing a parent that still has environments; removing a
+  server a collection binds (caller's own collections named, other users'
+  counted only); cookie mode: switching/dropping the default of a pre-existing
+  connector (creating or removing a whole connector is allowed, else "Add
+  environment" would be impossible). **Archived collections' bindings do not
+  block deleting an environment**: on restore the binding resolves to none.
+- **Web**: Settings → Connectors → connector page **Environments** block
+  (add/rename/default/delete/open; "Add environment" copies the parent's
+  settings, rewrites `${input:}` refs to new per-environment inputs;
+  [web/settings/connectors-model.js](web/settings/connectors-model.js)
+  `environmentGroups`/`addEnvironment`…); collection editor **Connectors**
+  section ([web/collection-env.js](web/collection-env.js): `bindingOptions` —
+  a stored binding to a vanished env stays selected as "Missing: …"); the
+  Environment card shows `connector: label`. i18n `collections.env.*`,
+  `env.mcpEnv.*`, `set.conn.env*`.
+- **Known limits**: a parent handle that fails to acquire unmounts the whole
+  connector (other environments unusable too); environments are http-only;
+  `read_only` is a connector-level setting copied nowhere per environment;
+  PATCH applies bindings after rename/colour, so a late error can leave a
+  partial apply; a restored archived collection silently loses a binding whose
+  environment was deleted meanwhile.
+- **No-op contract**: no `environment` key anywhere ⇒ no connector, no plugin,
+  no resolver call, prompts and pool keys byte-identical.
+
 ### MCP client layer (media, annotations)
 
 omnis owns its MCP toolset ([internal/mcp/toolset.go](internal/mcp/toolset.go))
@@ -4027,7 +4112,7 @@ per-user `agents.json` no longer freezes the whole config. The engine lives in
 | `registry/agents/<name>/instruction.md` | Per-agent system instruction (markdown) |
 | `registry/agents/default.md` | Fallback system instruction for agents without their own |
 | `registry/skills/<name>/SKILL.md` | Authored skill playbooks (YAML front matter: name, description) |
-| `mcp_config.json` | MCP server definitions (name, command, args, env, `deferred`: `true` = tools loaded on demand via `tool_search`, `false` = always declared, absent = automatic under `mcp_deferred_budget`; a server's tool annotations are honoured, see "MCP client layer"; `auth: "oauth"` + `oauth: {client_id, client_secret, scopes}` make an HTTP server per-user OAuth, see "MCP OAuth per user"; `server.yaml` `public_url` is its web callback base; `skills: false` stops syncing an HTTP server's skills, absent = auto, see "Skills over MCP"; `apps: false` turns off MCP Apps cards for a server and makes its app-only tools uncallable, absent = on, see "MCP Apps") |
+| `mcp_config.json` | MCP server definitions (name, command, args, env, `deferred`: `true` = tools loaded on demand via `tool_search`, `false` = always declared, absent = automatic under `mcp_deferred_budget`; a server's tool annotations are honoured, see "MCP client layer"; `auth: "oauth"` + `oauth: {client_id, client_secret, scopes}` make an HTTP server per-user OAuth, see "MCP OAuth per user"; `server.yaml` `public_url` is its web callback base; `skills: false` stops syncing an HTTP server's skills, absent = auto, see "Skills over MCP"; `apps: false` turns off MCP Apps cards for a server and makes its app-only tools uncallable, absent = on, see "MCP Apps"; `environment: {of, label, default}` makes an http server an environment of a connector, chosen per collection, see "Per-collection MCP environments") |
 | `a2a_config.json` | Remote A2A agent endpoints; each entry becomes an `a2a_<name>` tool on the leader |
 | `claude_model_map` (in `models.json`) | Overrides, alias by alias, which catalogue model a Claude Code plugin agent's `model:` alias (`haiku`/`sonnet`/`opus`) stands for; built-in `haiku→hosted, sonnet→high, opus→premium`. See "Claude Code plugins" |
 | `disabled_plugins` (in `agents.json`) | Names of installed Claude Code plugins that are switched off (agents, squad, skills, hooks not loaded). Toggled from Settings → Agents → Plugins (`PUT /api/plugins/:name`) |
@@ -4309,7 +4394,7 @@ Two roots, resolved by [internal/paths/paths.go](internal/paths/paths.go):
   ├── event_subscriptions.json  # MCP event subscriptions of the owner (internal/eventsub; users/<login>/ in cookie mode)
   ├── cache/mcp-skills/ # skills of HTTP MCP servers, <server>/<server>-<name>/ (internal/mcpskills; shared by all users, not in the skill search chain)
   ├── archive/          # archived collections: archive.json (name, archived_at, color, icon, squad, cwd — no session index) + collections/<name>/ (instructions + memory moved here)
-  ├── collections.json  # ordered user-created session collections + colours + per-collection {squad,cwd} profiles (General is virtual)
+  ├── collections.json  # ordered user-created session collections + colours + per-collection {squad,cwd,mcp_environments} profiles (General is virtual; its own mcp_environments sit at the top level)
   ├── collections/      # per collection: <name>/instructions.md (internal/collectionctx)
   │                    #   + <name>/memory/<mem>.md, one file per memory (internal/collmem)
   ├── general-memory/   # General's memories, <mem>.md (internal/collmem)

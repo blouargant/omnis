@@ -130,6 +130,11 @@ its **name**, **colour** and **icon**, then:
   **Router** to let Omnis choose as usual.
 - **Default folder** — the working directory new chats in the collection start
   in (optional).
+- **Connectors** — shown only when an MCP connector has two or more
+  environments (see [MCP Servers](12-mcp.md#environments-one-connector-several-deployments)):
+  one select per connector to choose which environment this collection's chats
+  use — **Default**, a specific environment, or **None**. Changing it applies to
+  the collection's chats from their next message.
 
 Instructions and memory are injected into the assistant's context on every turn;
 the squad/folder defaults apply when you start a new chat while the collection is

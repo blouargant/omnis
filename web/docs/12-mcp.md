@@ -183,6 +183,52 @@ pane.
   add omnis's callback URL (`<public base>/api/mcp/oauth/callback`) to the app's
   settings. If your public base changes, update it there too.
 
+## Environments (one connector, several deployments)
+
+The same MCP connector often exists in several places: a test, a lab and a
+preprod deployment of one service, each with its own tools (sometimes in
+different versions). Omnis lets a **collection** decide which one a chat uses,
+so the same agents and squads talk to the lab in a "Lab" collection and to
+preprod in a "Preprod" one.
+
+**Add an environment.** Settings → Connectors → open an HTTP connector →
+**Environments** → **Add environment**: give it a label (and a URL). The first
+time, you also name the connector's own deployment (its first environment).
+The new environment copies the connector's settings (sign-in, headers…) but
+never shares a credential: sign in to each environment on its own. Each
+environment can be renamed, opened (it is an ordinary server entry), deleted,
+and one can be marked **Default**. Environments appear under their connector,
+not as separate connectors. Only HTTP servers can have environments.
+
+**Pick one per collection.** Collection **⋯** → **Edit** → **Connectors**: one
+select per connector that has two or more environments — **Default (label)**,
+each environment, or **None**. Miscellaneous (General) has the same section
+from its **Memory…** dialog, and it is what the CLI and TUI use.
+
+**What a chat sees.** Only the tools of the chosen environment, and every call
+goes to that environment — for the agent and its sub-agents alike. The
+Environment card of the side panel shows `Connector: label`, and the agent is
+told which environment is active. If you move a chat to another collection (or
+change the binding), the agent is told the environment changed so it does not
+reuse the old results as current.
+
+**Resolution.** The collection's choice, else the connector's default
+environment, else **none**: with no default and no choice the connector's
+tools are unavailable and the agent is told to ask you to pick one. A choice
+naming an environment that has since been deleted also resolves to none, never
+to another environment. A connector with a single environment is unchanged.
+
+**Safety rules.** Deleting an environment that a collection uses, or a
+connector that still has environments, is refused (the message names what uses
+it). Skills a server publishes, event subscriptions made by the agent and
+permission rules follow the real environment (`mcp__<server>__<tool>`), so you
+can be stricter on preprod than on the lab.
+
+**Shared server (cookie mode).** Environments are shared by every user, but
+each user's **choice** is their own, stored with their collections. Ordinary
+users cannot change a connector's **default** environment (it would switch
+everyone's unbound collections); adding environments is allowed.
+
 ## Subprocess pool
 
 MCP servers are deduplicated by `(command, args, env)` hash in
