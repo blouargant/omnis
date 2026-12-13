@@ -445,6 +445,14 @@ func toolsForAgentConfig(ctx context.Context, cfg RuntimeAgentConfig, runtime Ru
 		}
 	}
 
+	// MCP servers the session's collection adds (agent/collection_mcp.go):
+	// resolved per model call against the squad's global handles, never the
+	// agent's own mcp_config_path. Declares nothing for a session whose
+	// collection lists no server, and adds no instruction text.
+	if cfg.CollectionConnectors {
+		toolsets = append(toolsets, newCollectionToolset(cfg.Name, leaderMCPHandles, cfg.ReadOnly))
+	}
+
 	extraInstruction := ""
 	if len(instructionParts) > 0 {
 		extraInstruction = strings.Join(instructionParts, "\n") + "\n"

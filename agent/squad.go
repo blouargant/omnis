@@ -171,8 +171,10 @@ func buildSquadInstance(
 	sessIdx := sessionIndexFn(func() *sessindex.Index { return infra.SessionIndex(ctx, runtime) })
 
 	// ── Root capability tools — config-driven from rootCfg.Tools ──
+	// The router root never receives the collection's MCP servers: it only routes.
+	routerRoot := runtime.RouterSquad != "" && squad.Name == runtime.RouterSquad
 	capTools, capToolsets, capInstruction, capHandles := toolsForAgentConfig(
-		ctx, rootCfg, runtime, skillTS, leaderHandles,
+		ctx, rootToolsConfig(rootCfg, routerRoot), runtime, skillTS, leaderHandles,
 		infra.MCPPool, codeIdx, regIdx, docIdx, sessIdx, infra.Attest)
 	allMCPHandles = append(allMCPHandles, capHandles...)
 
