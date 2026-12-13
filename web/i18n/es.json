@@ -1736,5 +1736,16 @@
   "set.form.reset": "Restablecer",
   "set.form.unsaved": "Cambios sin aplicar",
   "set.conn.signInBanner": "Inicio de sesión necesario: este servidor usa OAuth.",
-  "set.conn.oauthAfterApply": "Tras Aplicar, tendrá que iniciar sesión en este servidor."
+  "set.conn.oauthAfterApply": "Tras Aplicar, tendrá que iniciar sesión en este servidor.",
+  "collections.servers.label": "Servidores MCP disponibles en esta colección",
+  "collections.servers.none": "Aún no hay ningún servidor MCP declarado.",
+  "collections.servers.open": "Abrir Ajustes → Connectors",
+  "collections.servers.conflictUrl": "{server} usa la misma URL que {with}.",
+  "collections.servers.conflictTools": "{server} y {with} proporcionan ambos estas herramientas: {tools}.",
+  "collections.servers.unchecked": "No se pudieron comprobar las herramientas de {servers}.",
+  "collections.servers.confirmTitle": "Servidores MCP que se solapan",
+  "collections.servers.confirmIntro": "Esta selección tiene solapamientos. Si un nombre de herramienta se repite, gana el primer servidor de la lista.",
+  "collections.servers.validate": "Validar",
+  "collections.servers.refuse": "Rechazar",
+  "env.collectionBadge": "colección"
 }

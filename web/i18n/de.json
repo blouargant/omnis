@@ -1736,5 +1736,16 @@
   "set.form.reset": "Zurücksetzen",
   "set.form.unsaved": "Nicht angewendete Änderungen",
   "set.conn.signInBanner": "Anmeldung erforderlich: Dieser Server verwendet OAuth.",
-  "set.conn.oauthAfterApply": "Nach dem Anwenden müssen Sie sich bei diesem Server anmelden."
+  "set.conn.oauthAfterApply": "Nach dem Anwenden müssen Sie sich bei diesem Server anmelden.",
+  "collections.servers.label": "In dieser Sammlung verfügbare MCP-Server",
+  "collections.servers.none": "Es ist noch kein MCP-Server deklariert.",
+  "collections.servers.open": "Einstellungen → Connectors öffnen",
+  "collections.servers.conflictUrl": "{server} verwendet dieselbe URL wie {with}.",
+  "collections.servers.conflictTools": "{server} und {with} stellen beide diese Tools bereit: {tools}.",
+  "collections.servers.unchecked": "Die Tools von {servers} konnten nicht geprüft werden.",
+  "collections.servers.confirmTitle": "Sich überschneidende MCP-Server",
+  "collections.servers.confirmIntro": "Diese Auswahl enthält Überschneidungen. Bei gleichem Tool-Namen gewinnt der erste Server der Liste.",
+  "collections.servers.validate": "Bestätigen",
+  "collections.servers.refuse": "Ablehnen",
+  "env.collectionBadge": "Sammlung"
 }

@@ -1736,5 +1736,16 @@
   "set.form.reset": "Réinitialiser",
   "set.form.unsaved": "Modifications non appliquées",
   "set.conn.signInBanner": "Connexion requise : ce serveur utilise OAuth.",
-  "set.conn.oauthAfterApply": "Après Appliquer, il faudra vous connecter à ce serveur."
+  "set.conn.oauthAfterApply": "Après Appliquer, il faudra vous connecter à ce serveur.",
+  "collections.servers.label": "Serveurs MCP disponibles dans cette collection",
+  "collections.servers.none": "Aucun serveur MCP n'est encore déclaré.",
+  "collections.servers.open": "Ouvrir Réglages → Connectors",
+  "collections.servers.conflictUrl": "{server} utilise la même URL que {with}.",
+  "collections.servers.conflictTools": "{server} et {with} fournissent tous deux ces outils : {tools}.",
+  "collections.servers.unchecked": "Les outils de {servers} n'ont pas pu être vérifiés.",
+  "collections.servers.confirmTitle": "Serveurs MCP qui se recoupent",
+  "collections.servers.confirmIntro": "Cette sélection comporte des recoupements. Pour un nom d'outil commun, le premier serveur de la liste l'emporte.",
+  "collections.servers.validate": "Valider",
+  "collections.servers.refuse": "Refuser",
+  "env.collectionBadge": "collection"
 }

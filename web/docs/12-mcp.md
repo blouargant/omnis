@@ -235,6 +235,30 @@ users cannot change a connector's **default** environment (it would switch
 everyone's unbound collections); adding environments is allowed, as long as
 the connector's own server stays the default.
 
+## Servers per collection
+
+A collection can add MCP servers of its own: open the collection's **⋯** menu →
+**Edit**, and in **Connectors** tick the servers it should use (Miscellaneous
+has the same section). Every chat filed under that collection then gets those
+servers' tools, on top of the tools its agents already have; the router squad's
+routing step never does. Servers must already be declared in Settings →
+Connectors; with none declared the section says so and links there.
+
+- **Order matters.** If two selected servers expose a tool with the same name,
+  the first one in the list wins; a collection tool also replaces an agent's own
+  tool of the same name.
+- **Overlap warning.** When you save a changed selection, Omnis checks whether
+  servers share a URL or tool names. You are asked to **Validate** or **Refuse**
+  only when there is an overlap, or when a server you just added could not be
+  checked; removing a server never asks.
+- **Read-only agents** only get servers declared `read_only`. An agent can opt
+  out with `"collection_connectors": false` in its `agent.json`.
+- **Large servers** are loaded on demand with `tool_search` on agents that
+  already use it, like other deferred MCP servers.
+- Permissions, skills and event subscriptions follow the real server
+  (`mcp__<server>__<tool>`). The environment panel's Connectors card marks these
+  servers with a **collection** badge.
+
 ## Subprocess pool
 
 MCP servers are deduplicated by `(command, args, env)` hash in

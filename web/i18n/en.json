@@ -1736,5 +1736,16 @@
   "set.form.reset": "Reset",
   "set.form.unsaved": "Unsaved changes",
   "set.conn.signInBanner": "Sign-in needed: this server uses OAuth.",
-  "set.conn.oauthAfterApply": "After Apply, you will need to sign in to this server."
+  "set.conn.oauthAfterApply": "After Apply, you will need to sign in to this server.",
+  "collections.servers.label": "MCP servers available in this collection",
+  "collections.servers.none": "No MCP server is declared yet.",
+  "collections.servers.open": "Open Settings → Connectors",
+  "collections.servers.conflictUrl": "{server} uses the same URL as {with}.",
+  "collections.servers.conflictTools": "{server} and {with} both provide these tools: {tools}.",
+  "collections.servers.unchecked": "The tools of {servers} could not be checked.",
+  "collections.servers.confirmTitle": "Overlapping MCP servers",
+  "collections.servers.confirmIntro": "This selection has overlaps. For a shared tool name the first server in the list wins.",
+  "collections.servers.validate": "Validate",
+  "collections.servers.refuse": "Refuse",
+  "env.collectionBadge": "collection"
 }

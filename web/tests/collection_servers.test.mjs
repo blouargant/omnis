@@ -1,0 +1,54 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const { serverRows, selectionChanged, newlyAdded, needsConfirm, conflictText } = require("../collection-servers.js");
+
+const t = (k, v) => (v ? `${k}:${JSON.stringify(v)}` : k);
+
+test("rows: declared servers sorted, checked case-insensitively", () => {
+  const rows = serverRows([{ name: "zeta" }, { name: "Alpha" }, { name: "mid" }], ["alpha", "ZETA"]);
+  assert.deepEqual(rows, [
+    { name: "Alpha", checked: true },
+    { name: "mid", checked: false },
+    { name: "zeta", checked: true },
+  ]);
+});
+
+test("rows: a stored name that is no longer declared is not listed", () => {
+  assert.deepEqual(serverRows([{ name: "a" }], ["a", "gone"]), [{ name: "a", checked: true }]);
+});
+
+test("selectionChanged ignores order and case", () => {
+  assert.equal(selectionChanged(["a", "B"], ["b", "A"]), false);
+  assert.equal(selectionChanged(["a"], ["a", "b"]), true);
+  assert.equal(selectionChanged(undefined, []), false);
+});
+
+test("newlyAdded keeps only servers absent from the initial list", () => {
+  assert.deepEqual(newlyAdded(["a"], ["a", "B", "c"]), ["B", "c"]);
+});
+
+test("needsConfirm: conflicts, or a newly added unchecked server only", () => {
+  assert.equal(needsConfirm({ conflicts: [], unchecked: [] }, ["x"]), false);
+  assert.equal(needsConfirm({ conflicts: [{ server: "x" }], unchecked: [] }, ["x"]), true);
+  assert.equal(needsConfirm({ conflicts: [], unchecked: ["x"] }, ["x"]), true);
+  assert.equal(needsConfirm({ conflicts: [], unchecked: ["old"] }, ["x"]), false);
+  assert.equal(needsConfirm(null, ["x"]), false);
+});
+
+test("conflictText names each conflict and the unchecked new servers", () => {
+  const txt = conflictText(
+    { conflicts: [
+      { server: "a", with: "b", kind: "url" },
+      { server: "c", with: "d", kind: "tools", tools: ["t1", "t2"] },
+    ], unchecked: ["e", "old"] },
+    ["a", "c", "e"],
+    t,
+  );
+  assert.match(txt, /collections.servers.conflictUrl:\{"server":"a","with":"b"\}/);
+  assert.match(txt, /collections.servers.conflictTools:\{"server":"c","with":"d","tools":"t1, t2"\}/);
+  assert.match(txt, /collections.servers.unchecked:\{"servers":"e"\}/);
+  assert.doesNotMatch(txt, /old/);
+});
