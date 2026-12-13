@@ -4,6 +4,7 @@ import (
 	"log"
 	"net/http"
 	"sort"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -18,6 +19,8 @@ type mcpServerView struct {
 	// session owner's state ("connected" / "needs_auth").
 	Auth       string `json:"auth,omitempty"`
 	OAuthState string `json:"oauth_state,omitempty"`
+	// From is "collection" for a server the session's collection adds.
+	From string `json:"from,omitempty"`
 }
 
 // mcpStatusView joins a squad's MCP server names with the pool's connection
@@ -69,8 +72,35 @@ func handleSessionMCP(d serverDeps) gin.HandlerFunc {
 		if names == nil {
 			names = []string{}
 		}
+		views := mcpStatusView(names, status, oauthState)
+		// Servers the session's collection adds (not on the router squad).
+		if meta.Squad != d.Manager.RouterSquad() || d.Manager.RouterSquad() == "" {
+			have := map[string]bool{}
+			for _, n := range names {
+				have[strings.ToLower(n)] = true
+			}
+			var extra []string
+			cfg, _ := mcpcfg.LoadMerged()
+			for _, n := range collectionServerList(d.Registry, func(owner string) string { return userRoot(d.ownerRootLogin(owner)) }, id) {
+				if cfg == nil || have[n] {
+					continue
+				}
+				for k := range cfg.Servers {
+					if strings.EqualFold(k, n) {
+						have[n] = true
+						extra = append(extra, k)
+						break
+					}
+				}
+			}
+			cv := mcpStatusView(extra, status, oauthState)
+			for i := range cv {
+				cv[i].From = "collection"
+			}
+			views = append(views, cv...)
+		}
 		c.JSON(http.StatusOK, gin.H{
-			"servers": mcpStatusView(names, status, oauthState),
+			"servers": views,
 			// Per connector the squad mounts: the environment this session
 			// resolves to ({server, label}), or null for none.
 			"environments": sessionMCPEnvironments(id, names),

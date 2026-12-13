@@ -261,3 +261,27 @@ func (c *CachedToolset) Close() error {
 	}
 	return nil
 }
+
+// ListedToolNames returns the tool names of the last successful listing (the
+// union over every key) and whether any listing succeeded. It never lists.
+func (c *CachedToolset) ListedToolNames() ([]string, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	seen := map[string]bool{}
+	var out []string
+	add := func(lc *listCache) {
+		for _, t := range lc.tools {
+			if n := t.Name(); !seen[n] {
+				seen[n] = true
+				out = append(out, n)
+			}
+		}
+	}
+	listed := c.single.listed
+	add(&c.single)
+	for _, lc := range c.byKey {
+		listed = listed || lc.listed
+		add(lc)
+	}
+	return out, listed
+}

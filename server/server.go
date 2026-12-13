@@ -822,6 +822,7 @@ func newEngine(d serverDeps) *gin.Engine {
 	auth.PATCH("/collections/:name", handleUpdateCollection(d))
 	auth.DELETE("/collections/:name", handleDeleteCollection(d))
 	auth.POST("/collections/:name/archive", handleArchiveCollection(d))
+	auth.POST("/collections/:name/mcp-check", handleCollectionMCPCheck(d))
 	auth.GET("/archive/collections", handleListArchivedCollections(d))
 	auth.POST("/archive/collections/:name/restore", handleRestoreArchivedCollection(d))
 	auth.DELETE("/archive/collections/:name", handleDeleteArchivedCollection(d))
