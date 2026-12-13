@@ -47,11 +47,33 @@ func (c Connector) Has(server string) bool {
 // Connectors groups servers into connectors, keyed by the lower-cased parent
 // name. Only connectors with at least two environments are returned.
 func Connectors(c *Config) map[string]Connector {
-	out := map[string]Connector{}
 	if c == nil {
-		return out
+		return map[string]Connector{}
 	}
-	list := c.ServerList()
+	return groupConnectors(c.ServerList())
+}
+
+// ConnectorsOf groups pooled handles into connectors by the environment each
+// carries, with the same rules as Connectors. Envs hold the handles' name,
+// environment, read_only and deferred only.
+func ConnectorsOf(handles []*Handle) map[string]Connector {
+	list := make([]Server, 0, len(handles))
+	seen := map[string]bool{}
+	for _, h := range handles {
+		if h == nil || seen[h.Name] {
+			continue
+		}
+		seen[h.Name] = true
+		list = append(list, Server{Name: h.Name, Environment: copyEnvironment(h.Environment), ReadOnly: h.ReadOnly, Deferred: h.Deferred})
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].Name < list[j].Name })
+	return groupConnectors(list)
+}
+
+// groupConnectors groups list (sorted by name) into connectors: a parent and
+// the servers naming it in Of, parent first.
+func groupConnectors(list []Server) map[string]Connector {
+	out := map[string]Connector{}
 	for _, s := range list {
 		if s.Environment != nil && s.Environment.Of != "" {
 			continue
@@ -67,6 +89,14 @@ func Connectors(c *Config) map[string]Connector {
 		}
 	}
 	return out
+}
+
+func copyEnvironment(e *Environment) *Environment {
+	if e == nil {
+		return nil
+	}
+	c := *e
+	return &c
 }
 
 // ConnectorOf returns the connector (parent) name server belongs to, or "".

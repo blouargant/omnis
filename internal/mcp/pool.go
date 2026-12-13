@@ -31,7 +31,11 @@ type Handle struct {
 	Deferred *bool
 	// Cached is the caching wrapper around the server's toolset (== Toolset).
 	Cached *CachedToolset
-	key    string
+	// Environment mirrors Server.Environment (a copy; nil for a server that is
+	// not part of a connector). Part of the dedup key, with the server name,
+	// so a shared handle never carries another server's environment.
+	Environment *Environment
+	key         string
 	// oauth is the per-owner toolset of an `auth: oauth` server (nil otherwise).
 	oauth *oauthServer
 	// set is the shared toolset of any other server (nil for OAuth).
@@ -97,7 +101,7 @@ func (p *Pool) Acquire(s Server, inputs []Input) (*Handle, error) {
 		cached := newCachedToolset(s.Name, o)
 		cached.keyOf = ownerCacheKey
 		o.cached = cached
-		h := &Handle{Name: s.Name, Toolset: cached, Cached: cached, ReadOnly: s.ReadOnly, Deferred: s.Deferred, key: key, oauth: o}
+		h := &Handle{Name: s.Name, Toolset: cached, Cached: cached, ReadOnly: s.ReadOnly, Deferred: s.Deferred, Environment: copyEnvironment(s.Environment), key: key, oauth: o}
 		p.seq++
 		p.entries[key] = &poolEntry{handle: h, refcount: 1, seq: p.seq, srv: s, inputs: inputs}
 		return h, nil
@@ -121,7 +125,7 @@ func (p *Pool) Acquire(s Server, inputs []Input) (*Handle, error) {
 	set.appsOff = !s.appsOn()
 	set.onList = p.recordTools
 	cached = newCachedToolset(s.Name, set)
-	h := &Handle{Name: s.Name, Toolset: cached, Cached: cached, ReadOnly: s.ReadOnly, Deferred: s.Deferred, key: key, set: set}
+	h := &Handle{Name: s.Name, Toolset: cached, Cached: cached, ReadOnly: s.ReadOnly, Deferred: s.Deferred, Environment: copyEnvironment(s.Environment), key: key, set: set}
 	p.seq++
 	p.entries[key] = &poolEntry{handle: h, refcount: 1, seq: p.seq, srv: s, inputs: inputs}
 	return h, nil
@@ -218,6 +222,15 @@ func configKey(s Server) string {
 		} else {
 			h.Write([]byte("deferred=false\x00"))
 		}
+	}
+	if e := s.Environment; e != nil {
+		// The handle carries the environment and its server name: two
+		// environments never share a handle with each other or a plain server.
+		d := "0"
+		if e.Default {
+			d = "1"
+		}
+		h.Write([]byte("env=" + s.Name + "\x00" + e.Of + "\x00" + e.Label + "\x00" + d + "\x00"))
 	}
 	if a := strings.ToLower(strings.TrimSpace(s.Auth)); a != "" && a != "none" {
 		h.Write([]byte("auth=" + a + "\x00"))

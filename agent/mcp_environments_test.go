@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"testing"
 
 	"google.golang.org/adk/v2/tool"
@@ -147,7 +148,7 @@ func connectorHandles(c *mcpcfg.Config) []*mcpcfg.Handle {
 	var hs []*mcpcfg.Handle
 	for _, s := range c.ServerList() {
 		ct := &mcpcfg.CachedToolset{}
-		hs = append(hs, &mcpcfg.Handle{Name: s.Name, Toolset: ct, Cached: ct, ReadOnly: s.ReadOnly})
+		hs = append(hs, &mcpcfg.Handle{Name: s.Name, Toolset: ct, Cached: ct, ReadOnly: s.ReadOnly, Environment: s.Environment})
 	}
 	return hs
 }
@@ -155,7 +156,7 @@ func connectorHandles(c *mcpcfg.Config) []*mcpcfg.Handle {
 func TestAgentMountingConnectorGetsOneToolset(t *testing.T) {
 	c := connectorConfig(false)
 	hs := connectorHandles(c)
-	mounts := mountConnectors(hs, c, []string{"iaparc", "github"}, false)
+	mounts := mountConnectors("a", hs, []string{"iaparc", "github"}, false)
 	if len(mounts) != 2 {
 		t.Fatalf("mounts = %+v", mounts)
 	}
@@ -188,30 +189,36 @@ func TestAgentMountingConnectorGetsOneToolset(t *testing.T) {
 		t.Fatalf("no toolset named iaparc: %v", names)
 	}
 	// Naming an environment directly mounts that environment alone.
-	direct := mountConnectors(hs, c, []string{"iaparc-lab"}, false)
+	direct := mountConnectors("a", hs, []string{"iaparc-lab"}, false)
 	if len(direct) != 1 || direct[0].Name != "iaparc-lab" {
 		t.Fatalf("direct = %+v", direct)
 	}
 	if _, isEnv := direct[0].Toolset.(*environmentToolset); isEnv {
 		t.Fatal("an environment named directly is a plain mount")
 	}
-	// No connector config: identical to the old handle mount.
-	plain := mountConnectors(hs, nil, []string{"iaparc"}, false)
+	// Handles carrying no environment: identical to the old handle mount.
+	var bare []*mcpcfg.Handle
+	for _, h := range hs {
+		b := *h
+		b.Environment = nil
+		bare = append(bare, &b)
+	}
+	plain := mountConnectors("a", bare, []string{"iaparc"}, false)
 	if len(plain) != 1 || plain[0].Name != "iaparc" {
 		t.Fatalf("plain = %+v", plain)
 	}
 	if _, isEnv := plain[0].Toolset.(*environmentToolset); isEnv {
-		t.Fatal("without config there is no connector")
+		t.Fatal("without environments there is no connector")
 	}
 }
 
 func TestReadOnlyAgentAndNonReadOnlyConnector(t *testing.T) {
 	c := connectorConfig(false)
-	if got := mountConnectors(connectorHandles(c), c, []string{"iaparc"}, true); len(got) != 0 {
+	if got := mountConnectors("a", connectorHandles(c), []string{"iaparc"}, true); len(got) != 0 {
 		t.Fatalf("read-only agent must not mount a non read-only connector: %+v", got)
 	}
 	ro := connectorConfig(true)
-	got := mountConnectors(connectorHandles(ro), ro, []string{"iaparc"}, true)
+	got := mountConnectors("a", connectorHandles(ro), []string{"iaparc"}, true)
 	if len(got) != 1 {
 		t.Fatalf("got %+v", got)
 	}
@@ -237,5 +244,72 @@ func TestDeferredConnectorListsResolvedEnvironmentOnly(t *testing.T) {
 	}
 	if lists["iaparc"].calls.Load() != 0 || lists["iaparc-preprod"].calls.Load() != 0 {
 		t.Fatal("an environment the session did not resolve was listed")
+	}
+}
+
+// Handles alone (no config file) carry the connector: the parent and its
+// environment mount as one toolset, and a "none" binding gives no tools.
+func TestHandlesCarryConnectorWithoutConfig(t *testing.T) {
+	prod := &fakeListing{name: "iaparc", tools: []tool.Tool{echoTool(t, "tool_prod", "prod")}}
+	lab := &fakeListing{name: "iaparc-lab", tools: []tool.Tool{echoTool(t, "tool_lab", "lab")}}
+	hs := []*mcpcfg.Handle{
+		{Name: "iaparc", Toolset: prod, Environment: &mcpcfg.Environment{Label: "prod", Default: true}},
+		{Name: "iaparc-lab", Toolset: lab, Environment: &mcpcfg.Environment{Of: "iaparc", Label: "lab"}},
+	}
+	mounts := mountConnectors("a", hs, []string{"iaparc"}, false)
+	if len(mounts) != 1 {
+		t.Fatalf("mounts = %+v", mounts)
+	}
+	ets, ok := mounts[0].Toolset.(*environmentToolset)
+	if !ok || ets.Name() != "iaparc" || len(ets.members) != 2 {
+		t.Fatalf("mount = %#v", mounts[0])
+	}
+	withBindings(t, map[string]map[string]string{"s1": {"iaparc": "none"}, "s2": {"iaparc": "iaparc-lab"}})
+	if got := envToolNames(t, ets, fakeToolCtx{sid: "s1"}); got != nil {
+		t.Fatalf("none: got %v", got)
+	}
+	if got := envToolNames(t, ets, fakeToolCtx{sid: "s2"}); len(got) != 1 || got[0] != "tool_lab" {
+		t.Fatalf("lab: got %v", got)
+	}
+	if got := envToolNames(t, ets, fakeToolCtx{sid: "s3"}); len(got) != 1 || got[0] != "tool_prod" {
+		t.Fatalf("default: got %v", got)
+	}
+}
+
+// steerCtx plants a steering session tag, as a surface does before Run.
+type steerCtx struct {
+	fakeToolCtx
+	steer string
+}
+
+func (s steerCtx) Value(key any) any {
+	return WithSteerSession(context.Background(), s.steer).Value(key)
+}
+
+func TestEnvSessionIDPrefersSteerSession(t *testing.T) {
+	ctx := steerCtx{fakeToolCtx: fakeToolCtx{sid: "ephemeral"}, steer: "s1"}
+	if got := envSessionID(ctx); got != "s1" {
+		t.Fatalf("envSessionID = %q", got)
+	}
+	ets, _ := envFixture(t, true)
+	withBindings(t, map[string]map[string]string{"s1": {"iaparc": "iaparc-preprod"}})
+	list, err := ets.Tools(ctx)
+	if err != nil || len(list) != 1 || list[0].Name() != "tool_iaparc-preprod" {
+		t.Fatalf("Tools = %v, %v", list, err)
+	}
+}
+
+func TestBadBindingLogIsBounded(t *testing.T) {
+	for i := 0; i < badBindingLogMax+10; i++ {
+		logBadBindingOnce(string(rune('a'+i%26))+string(rune(i)), "c")
+	}
+	badBindingMu.Lock()
+	n := len(badBindingLogged)
+	badBindingMu.Unlock()
+	if n > badBindingLogMax {
+		t.Fatalf("%d entries", n)
+	}
+	if !logBadBindingOnce("fresh", "c") || logBadBindingOnce("fresh", "c") {
+		t.Fatal("a pair is logged once")
 	}
 }

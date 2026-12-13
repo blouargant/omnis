@@ -36,7 +36,11 @@ var (
 )
 
 // SetMCPBindingResolver installs the session → MCP environment bindings
-// resolver. Pass nil to clear it. Safe for concurrent use.
+// resolver. The map it returns is keyed by lower-cased connector name; a
+// value is the real server name of one of the connector's environments, or
+// "none" for no environment (even when the connector has a default). An
+// absent key, or an empty value, means the connector's default environment.
+// Pass nil to clear it. Safe for concurrent use.
 func SetMCPBindingResolver(f func(sessionID string) map[string]string) {
 	mcpBindingMu.Lock()
 	mcpBindingResolver = f
@@ -77,8 +81,30 @@ func (m envMember) src() mcpListing {
 
 // badBindingLogged remembers the (session, connector) pairs already logged
 // for a binding naming a server that is not one of the connector's
-// environments.
-var badBindingLogged sync.Map
+// environments. Bounded: reset past badBindingLogMax entries (a pair may then
+// be logged again).
+var (
+	badBindingMu     sync.Mutex
+	badBindingLogged = map[string]bool{}
+)
+
+const badBindingLogMax = 1024
+
+// logBadBindingOnce reports whether the (session, connector) pair is to be
+// logged now, recording it.
+func logBadBindingOnce(sessionID, connector string) bool {
+	k := sessionID + "\x00" + connector
+	badBindingMu.Lock()
+	defer badBindingMu.Unlock()
+	if badBindingLogged[k] {
+		return false
+	}
+	if len(badBindingLogged) >= badBindingLogMax {
+		badBindingLogged = map[string]bool{}
+	}
+	badBindingLogged[k] = true
+	return true
+}
 
 // resolveEnvironment picks the environment of connector for sessionID: the
 // session's binding, else the default environment, else none. A binding to
@@ -97,7 +123,7 @@ func resolveEnvironment(sessionID, connector string, envs []envMember) (envMembe
 					return m, true
 				}
 			}
-			if _, done := badBindingLogged.LoadOrStore(sessionID+"\x00"+key, true); !done {
+			if logBadBindingOnce(sessionID, key) {
 				log.Printf("mcp: session %q binds connector %q to %q, which is not one of its environments: no environment", sessionID, connector, b)
 			}
 			return envMember{}, false
@@ -231,23 +257,4 @@ func newEnvironmentMount(con mcpcfg.Connector, byName map[string]*mcpcfg.Handle,
 		return mcpMount{}, false
 	}
 	return mcpMount{Name: con.Name, Deferred: deferred, Listing: ets, Toolset: ets}, true
-}
-
-// agentMCPConfig loads the MCP config an agent's handles come from, to know
-// its connectors: the agent's own mcp_config_path when set, else the merged
-// chain (as buildLeaderToolsets and mountedSkillServers do). A load error
-// means no connectors (every server mounts as itself), logged.
-func agentMCPConfig(cfg RuntimeAgentConfig) *mcpcfg.Config {
-	var mc *mcpcfg.Config
-	var err error
-	if cfg.MCPConfigPath != "" {
-		mc, err = mcpcfg.Load(cfg.MCPConfigPath)
-	} else {
-		mc, err = mcpcfg.LoadMerged()
-	}
-	if err != nil {
-		log.Printf("agent %q: MCP environments not resolved: %v", cfg.Name, err)
-		return nil
-	}
-	return mc
 }

@@ -170,3 +170,32 @@ func TestNormalizeSelfParentWarning(t *testing.T) {
 		t.Fatalf("warnings %v", w)
 	}
 }
+
+func TestConnectorsOfHandlesMatchesConnectors(t *testing.T) {
+	c := &Config{Servers: map[string]Server{
+		"iaparc":     {Name: "iaparc", Type: "http", URL: "https://a", Environment: &Environment{Label: "prod", Default: true}},
+		"iaparc-lab": {Name: "iaparc-lab", Type: "http", URL: "https://b", Environment: &Environment{Of: "iaparc", Label: "lab"}},
+		"github":     {Name: "github", Type: "http", URL: "https://g"},
+	}}
+	p := NewPool(nil)
+	_, hs, err := p.AcquireAll(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := ConnectorsOf(hs)
+	con, ok := got["iaparc"]
+	if len(got) != 1 || !ok || len(con.Envs) != 2 || con.Envs[1].Name != "iaparc-lab" || con.Envs[1].Environment.Label != "lab" {
+		t.Fatalf("ConnectorsOf = %+v", got)
+	}
+	if d, ok := con.Default(); !ok || d.Name != "iaparc" {
+		t.Fatalf("default = %+v %v", d, ok)
+	}
+}
+
+func TestEnvironmentInPoolKey(t *testing.T) {
+	a := Server{Name: "a", Type: "http", URL: "https://same"}
+	b := Server{Name: "b", Type: "http", URL: "https://same", Environment: &Environment{Of: "a", Label: "lab"}}
+	if configKey(a) == configKey(b) {
+		t.Fatal("an environment must not share a plain server's handle")
+	}
+}

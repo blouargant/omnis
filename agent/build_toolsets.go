@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"log"
 	"strings"
 
 	"google.golang.org/adk/v2/tool"
@@ -84,17 +85,18 @@ func filterMCPHandles(handles []*mcpcfg.Handle, allow []string) []*mcpcfg.Handle
 
 // mountConnectors returns, for each handle whose name is in allow (in handle
 // order, matched like filterMCPHandles), either its own mount or — when the
-// name is a connector of mc with at least two environments — one environment
-// toolset over the connector's environments. An environment named directly
-// mounts alone, like any server. A read-only agent keeps only read_only
-// servers (for a connector, its read_only environments: all or none). A nil
-// mc has no connectors, so every handle mounts as before.
-func mountConnectors(handles []*mcpcfg.Handle, mc *mcpcfg.Config, allow []string, readOnly bool) []mcpMount {
+// handle is the parent of a connector with at least two environments among
+// handles (mcpcfg.ConnectorsOf: the environment each handle carries) — one
+// environment toolset over the connector's environments. An environment named
+// directly mounts alone, like any server. A read-only agent keeps only
+// read_only servers (a connector's environments share its read_only); each
+// server it skips is logged for agent.
+func mountConnectors(agent string, handles []*mcpcfg.Handle, allow []string, readOnly bool) []mcpMount {
 	selected := filterMCPHandles(handles, allow)
 	if len(selected) == 0 {
 		return nil
 	}
-	cons := mcpcfg.Connectors(mc)
+	cons := mcpcfg.ConnectorsOf(handles)
 	var byName map[string]*mcpcfg.Handle
 	if len(cons) > 0 {
 		byName = make(map[string]*mcpcfg.Handle, len(handles))
@@ -104,13 +106,14 @@ func mountConnectors(handles []*mcpcfg.Handle, mc *mcpcfg.Config, allow []string
 	}
 	out := make([]mcpMount, 0, len(selected))
 	for _, h := range selected {
+		if readOnly && !h.ReadOnly {
+			log.Printf("agent %q is read_only: MCP server %q is not mounted (declare \"read_only\": true on it in mcp_config.json if its tools change nothing)", agent, h.Name)
+			continue
+		}
 		if con, ok := cons[strings.ToLower(strings.TrimSpace(h.Name))]; ok {
 			if m, ok := newEnvironmentMount(con, byName, readOnly); ok {
 				out = append(out, m)
 			}
-			continue
-		}
-		if readOnly && !h.ReadOnly {
 			continue
 		}
 		out = append(out, handleMount(h))
