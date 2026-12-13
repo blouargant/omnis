@@ -1708,5 +1708,13 @@
   "collections.env.none": "Ninguno",
   "collections.env.noneLower": "ninguno",
   "env.mcpEnv.none": "{connector}: ningún entorno seleccionado",
-  "collections.env.missing": "No disponible: {server}"
+  "collections.env.missing": "No disponible: {server}",
+  "common.ok": "Aceptar",
+  "common.areYouSure": "¿Está seguro?",
+  "app.notify.offerTitle": "¿Activar las notificaciones de escritorio?",
+  "app.notify.offerMsg": "Reciba una notificación de escritorio cuando una conversación termine de responder mientras está en otra sesión u otra aplicación, y cuando termine una tarea en segundo plano. Puede cambiarlo en cualquier momento en Ajustes → Preferencias.",
+  "app.notify.offerOk": "Activar notificaciones",
+  "app.notify.reofferTitle": "¿Reactivar las notificaciones de escritorio?",
+  "app.notify.reofferMsg": "Las notificaciones están activadas en Omnis, pero su navegador ya no tiene permiso para este sitio (ocurre cuando se borran los datos o los permisos del sitio). ¿Permitirlas de nuevo?",
+  "app.notify.reofferOk": "Permitir notificaciones"
 }

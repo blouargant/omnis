@@ -12076,9 +12076,9 @@ async function maybePromptNotifications() {
       }
       // permission === "default" (e.g. site data was cleared): re-offer the grant.
       await offerNotificationGrant({
-        title: "Re-enable desktop notifications?",
-        message: "Notifications are turned on in Omnis, but your browser no longer has permission for this site (this happens when the site's data or permissions are cleared). Allow them again?",
-        confirmText: "Allow notifications",
+        title: tr("app.notify.reofferTitle"),
+        message: tr("app.notify.reofferMsg"),
+        confirmText: tr("app.notify.reofferOk"),
       }, save);
       return;
     }
@@ -12086,9 +12086,9 @@ async function maybePromptNotifications() {
     // First run — no recorded choice yet.
     if (!supported) { save(false); return; }
     await offerNotificationGrant({
-      title: "Enable desktop notifications?",
-      message: "Get a desktop notification when a chat finishes replying while you're on another session or app — and when a background task completes. You can change this any time in Settings → Appearance.",
-      confirmText: "Enable notifications",
+      title: tr("app.notify.offerTitle"),
+      message: tr("app.notify.offerMsg"),
+      confirmText: tr("app.notify.offerOk"),
     }, save);
   } catch (e) { console.error("notification opt-in failed:", e); }
 }
@@ -16417,13 +16417,13 @@ function uiModalShell(titleText) {
     <div class="ui-modal" role="dialog" aria-modal="true">
       <div class="user-cmd-modal-header">
         <span class="ui-modal-title"></span>
-        <button type="button" class="ui-modal-close" aria-label="Close">
+        <button type="button" class="ui-modal-close" aria-label="${escHtml(tr("common.close"))}">
           <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>
       <div class="user-cmd-modal-body"></div>
       <div class="user-cmd-modal-footer">
-        <button type="button" class="ui-modal-cancel">Cancel</button>
+        <button type="button" class="ui-modal-cancel">${escHtml(tr("common.cancel"))}</button>
         <button type="button" class="primary ui-modal-ok"></button>
       </div>
     </div>`;
@@ -16437,12 +16437,12 @@ function uiPrompt({ title, label, value, placeholder, confirmText }) {
     const overlay = uiModalShell(title);
     const body = overlay.querySelector(".user-cmd-modal-body");
     body.innerHTML = `<label class="user-cmd-field"><span class="user-cmd-field-label"></span><input type="text" autocomplete="off" spellcheck="false" /></label>`;
-    body.querySelector(".user-cmd-field-label").textContent = label || "Name";
+    body.querySelector(".user-cmd-field-label").textContent = label || tr("common.name");
     const input = body.querySelector("input");
     input.value = value || "";
     input.placeholder = placeholder || "";
     const ok = overlay.querySelector(".ui-modal-ok");
-    ok.textContent = confirmText || "OK";
+    ok.textContent = confirmText || tr("common.ok");
     let done = false;
     const close = (val) => { if (done) return; done = true; overlay.remove(); document.removeEventListener("keydown", onKey, true); resolve(val); };
     const submit = () => close(input.value.trim() || null);
@@ -16470,14 +16470,14 @@ function uiConfirm({ title, message, confirmText, cancelText, danger, checkbox }
       ? `<label class="ui-modal-check"><input type="checkbox"${checkbox.checked ? " checked" : ""}> <span></span></label>`
       : "";
     overlay.querySelector(".user-cmd-modal-body").innerHTML = `<div class="ui-modal-message"></div>${cbHtml}`;
-    overlay.querySelector(".ui-modal-message").textContent = message || "Are you sure?";
+    overlay.querySelector(".ui-modal-message").textContent = message || tr("common.areYouSure");
     let cbEl = null;
     if (checkbox) {
       cbEl = overlay.querySelector(".ui-modal-check input");
       overlay.querySelector(".ui-modal-check span").textContent = checkbox.label || "";
     }
     const ok = overlay.querySelector(".ui-modal-ok");
-    ok.textContent = confirmText || "OK";
+    ok.textContent = confirmText || tr("common.ok");
     if (cancelText) overlay.querySelector(".ui-modal-cancel").textContent = cancelText;
     if (danger) ok.classList.add("danger");
     let done = false;

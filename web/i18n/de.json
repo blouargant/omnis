@@ -1708,5 +1708,13 @@
   "collections.env.none": "Keine",
   "collections.env.noneLower": "keine",
   "env.mcpEnv.none": "{connector}: keine Umgebung ausgewählt",
-  "collections.env.missing": "Nicht vorhanden: {server}"
+  "collections.env.missing": "Nicht vorhanden: {server}",
+  "common.ok": "OK",
+  "common.areYouSure": "Sind Sie sicher?",
+  "app.notify.offerTitle": "Desktop-Benachrichtigungen aktivieren?",
+  "app.notify.offerMsg": "Erhalten Sie eine Desktop-Benachrichtigung, wenn ein Chat seine Antwort beendet, während Sie in einer anderen Sitzung oder App sind, und wenn eine Hintergrundaufgabe abgeschlossen ist. Sie können dies jederzeit unter Einstellungen → Präferenzen ändern.",
+  "app.notify.offerOk": "Benachrichtigungen aktivieren",
+  "app.notify.reofferTitle": "Desktop-Benachrichtigungen wieder aktivieren?",
+  "app.notify.reofferMsg": "Benachrichtigungen sind in Omnis aktiviert, aber Ihr Browser hat für diese Website keine Berechtigung mehr (das passiert, wenn die Daten oder Berechtigungen der Website gelöscht wurden). Wieder erlauben?",
+  "app.notify.reofferOk": "Benachrichtigungen erlauben"
 }

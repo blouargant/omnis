@@ -1708,5 +1708,13 @@
   "collections.env.none": "None",
   "collections.env.noneLower": "none",
   "env.mcpEnv.none": "{connector}: no environment selected",
-  "collections.env.missing": "Missing: {server}"
+  "collections.env.missing": "Missing: {server}",
+  "common.ok": "OK",
+  "common.areYouSure": "Are you sure?",
+  "app.notify.offerTitle": "Enable desktop notifications?",
+  "app.notify.offerMsg": "Get a desktop notification when a chat finishes replying while you're on another session or app — and when a background task completes. You can change this any time in Settings → Preferences.",
+  "app.notify.offerOk": "Enable notifications",
+  "app.notify.reofferTitle": "Re-enable desktop notifications?",
+  "app.notify.reofferMsg": "Notifications are turned on in Omnis, but your browser no longer has permission for this site (this happens when the site's data or permissions are cleared). Allow them again?",
+  "app.notify.reofferOk": "Allow notifications"
 }

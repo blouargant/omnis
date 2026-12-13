@@ -1708,5 +1708,13 @@
   "collections.env.none": "Aucun",
   "collections.env.noneLower": "aucun",
   "env.mcpEnv.none": "{connector} : aucun environnement sélectionné",
-  "collections.env.missing": "Introuvable : {server}"
+  "collections.env.missing": "Introuvable : {server}",
+  "common.ok": "OK",
+  "common.areYouSure": "Êtes-vous sûr ?",
+  "app.notify.offerTitle": "Activer les notifications de bureau ?",
+  "app.notify.offerMsg": "Recevez une notification de bureau quand une conversation a fini de répondre alors que vous êtes sur une autre session ou une autre application, et quand une tâche de fond se termine. Vous pouvez changer ce choix à tout moment dans Paramètres → Préférences.",
+  "app.notify.offerOk": "Activer les notifications",
+  "app.notify.reofferTitle": "Réactiver les notifications de bureau ?",
+  "app.notify.reofferMsg": "Les notifications sont activées dans Omnis, mais votre navigateur n'a plus l'autorisation pour ce site (cela arrive quand les données ou les autorisations du site ont été effacées). Les autoriser à nouveau ?",
+  "app.notify.reofferOk": "Autoriser les notifications"
 }
