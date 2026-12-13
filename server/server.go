@@ -844,6 +844,7 @@ func newEngine(d serverDeps) *gin.Engine {
 	auth.GET("/sessions/:id/git", handleSessionGit(d))
 	auth.GET("/sessions/:id/mcp", handleSessionMCP(d))
 	auth.GET("/mcp/status", handleMCPStatus(d))
+	auth.GET("/mcp/environments", handleMCPEnvironments(d))
 	auth.GET("/sessions/:id/tasks", handleSessionTasks(d))
 	auth.POST("/sessions/:id/tasks/:tid/cancel", handleCancelSessionTask(d))
 	auth.GET("/sessions/:id/tasks/:tid/output", handleSessionTaskOutput(d))

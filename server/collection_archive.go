@@ -92,7 +92,7 @@ func handleListArchivedCollections(d serverDeps) gin.HandlerFunc {
 			k := strings.ToLower(e.Name)
 			out = append(out, gin.H{
 				"name": e.Name, "archived_at": e.ArchivedAt, "color": e.Color, "icon": e.Icon,
-				"squad": e.Squad, "cwd": e.Cwd,
+				"squad": e.Squad, "cwd": e.Cwd, "mcp_environments": e.MCPEnvironments,
 				"restorable": restorable[k], "archived_sessions": archived[k],
 			})
 		}

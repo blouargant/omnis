@@ -844,6 +844,15 @@ func registerConfigRoutes(rg *gin.RouterGroup, files configFiles, restart *resta
 			c.JSON(http.StatusUnprocessableEntity, gin.H{"error": msg})
 			return
 		}
+		// MCP environments: refuse removing a connector's parent while its
+		// environments stay, removing an environment a collection binds, and
+		// (cookie mode) changing a shared default environment.
+		if name == "mcp" {
+			if blockers := mcpEnvironmentBlockers(req.Data, requestLogin(c)); len(blockers) > 0 {
+				c.JSON(http.StatusConflict, gin.H{"error": "this change would break MCP connector environments", "blockers": blockers})
+				return
+			}
+		}
 
 		// Track which layers we wrote per-agent files into so we can sweep
 		// orphans from each layer after the agents list shrinks.

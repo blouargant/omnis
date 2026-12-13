@@ -53,7 +53,8 @@ func handleSessionMCP(d serverDeps) gin.HandlerFunc {
 			return
 		}
 		if d.Manager == nil {
-			c.JSON(http.StatusOK, gin.H{"servers": []mcpServerView{}})
+			// No agents to read the squad from: every connector is reported.
+			c.JSON(http.StatusOK, gin.H{"servers": []mcpServerView{}, "environments": sessionMCPEnvironments(id, nil)})
 			return
 		}
 		names := d.Manager.SquadMCPServers(id, meta.Squad)
@@ -65,7 +66,15 @@ func handleSessionMCP(d serverDeps) gin.HandlerFunc {
 			owner := d.ownerRootLogin(meta.UserID)
 			oauthState = func(name string) string { return pool.OAuthState(name, owner) }
 		}
-		c.JSON(http.StatusOK, gin.H{"servers": mcpStatusView(names, status, oauthState)})
+		if names == nil {
+			names = []string{}
+		}
+		c.JSON(http.StatusOK, gin.H{
+			"servers": mcpStatusView(names, status, oauthState),
+			// Per connector the squad mounts: the environment this session
+			// resolves to ({server, label}), or null for none.
+			"environments": sessionMCPEnvironments(id, names),
+		})
 	}
 }
 

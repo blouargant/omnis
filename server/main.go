@@ -345,6 +345,16 @@ func run() error {
 		return userRoot(owner)
 	}))
 	defer agent.SetCollectionResolver(nil)
+	// MCP environments: an agent mounting a connector uses the environment the
+	// session's collection binds (else the connector's default), read from the
+	// session owner's collections.json.
+	agent.SetMCPBindingResolver(mcpBindingResolver(registry, func(owner string) string {
+		if cookie == nil {
+			return userRoot("")
+		}
+		return userRoot(owner)
+	}))
+	defer agent.SetMCPBindingResolver(nil)
 	// Hidden utility sessions (Settings assistant, drafting assistants, session
 	// search) get no collection memory block; their turns are also memory
 	// read-only (memoryReadOnlyForSession).

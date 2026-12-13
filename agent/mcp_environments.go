@@ -258,3 +258,16 @@ func newEnvironmentMount(con mcpcfg.Connector, byName map[string]*mcpcfg.Handle,
 	}
 	return mcpMount{Name: con.Name, Deferred: deferred, Listing: ets, Toolset: ets}, true
 }
+
+// ResolveSessionEnvironment names the environment of connector con that
+// sessionID resolves to, by the same rule the agents' toolsets use: the
+// session's binding, else the connector's default, else none (a binding to a
+// server that is not one of con's environments is none). For surfaces that
+// report the environment in use.
+func ResolveSessionEnvironment(sessionID string, con mcpcfg.Connector) (server, label string, ok bool) {
+	m, ok := resolveEnvironment(sessionID, con.Name, envMembersOf(con))
+	if !ok {
+		return "", "", false
+	}
+	return m.Server, m.Label, true
+}

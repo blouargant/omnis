@@ -196,6 +196,7 @@ func runCLI(ctx context.Context, opts options, promptArgs []string) error {
 	// closed before InstallOAuth's uninstall.
 	defer infra.MCPSkills.Close()
 	checkPermissionModeFlag(opts, infra.PermModes)
+	installGeneralMCPBindings()
 	if agentOpts.Repo == "" {
 		agentOpts.Repo = infra.Repo
 	}
@@ -275,6 +276,7 @@ func runTUI(ctx context.Context, opts options) error {
 	// closed before InstallOAuth's uninstall.
 	defer infra.MCPSkills.Close()
 	checkPermissionModeFlag(opts, infra.PermModes)
+	installGeneralMCPBindings()
 	if agentOpts.Repo == "" {
 		agentOpts.Repo = infra.Repo
 	}
@@ -449,4 +451,12 @@ func checkPermissionModeFlag(opts options, store *permissions.ModeStore) {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		os.Exit(2)
 	}
+}
+
+// installGeneralMCPBindings makes CLI/TUI sessions (all in General) use
+// General's MCP environment bindings from the shared collections.json.
+func installGeneralMCPBindings() {
+	agent.SetMCPBindingResolver(func(string) map[string]string {
+		return sessions.CollectionsIn(paths.ConfigWriteDir()).MCPEnvironments("")
+	})
 }

@@ -37,6 +37,9 @@ type collectionInfo struct {
 	Squad      string `json:"squad,omitempty"`
 	Cwd        string `json:"cwd,omitempty"`
 	HasContext bool   `json:"has_context,omitempty"`
+	// MCPEnvironments binds an MCP connector (lower-cased) to the environment
+	// (real server name, or "none") the collection's chats use; General too.
+	MCPEnvironments map[string]string `json:"mcp_environments,omitempty"`
 	// Memories is the number of memories saved for the collection (General
 	// included), from internal/collmem.
 	Memories int `json:"memories"`
@@ -105,11 +108,12 @@ func handleListCollections(d serverDeps) gin.HandlerFunc {
 		counts, active := collectionCounts(d, requestLogin(c), known)
 		out := make([]collectionInfo, 0, len(known)+1)
 		out = append(out, collectionInfo{
-			Name:     sessions.GeneralCollection,
-			Count:    counts[sessions.GeneralCollection],
-			Active:   active[sessions.GeneralCollection],
-			General:  true,
-			Memories: len(mems.List("")),
+			Name:            sessions.GeneralCollection,
+			Count:           counts[sessions.GeneralCollection],
+			Active:          active[sessions.GeneralCollection],
+			General:         true,
+			Memories:        len(mems.List("")),
+			MCPEnvironments: cols.MCPEnvironments(""),
 		})
 		for _, n := range known {
 			squad, cwd := cols.CollectionProfile(n)
@@ -126,6 +130,8 @@ func handleListCollections(d serverDeps) gin.HandlerFunc {
 				Cwd:        cwd,
 				HasContext: store.HasContext(n),
 				Memories:   len(mems.List(n)),
+				// Per-call read: collections.json is small and the list is too.
+				MCPEnvironments: cols.MCPEnvironments(n),
 			})
 		}
 		c.JSON(http.StatusOK, gin.H{"collections": out})
@@ -191,10 +197,6 @@ func handleCreateCollection(d serverDeps) gin.HandlerFunc {
 func handleUpdateCollection(d serverDeps) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		old := strings.TrimSpace(c.Param("name"))
-		if old == "" || strings.EqualFold(old, sessions.GeneralCollection) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "the General collection cannot be modified"})
-			return
-		}
 		// Unknown keys (memory_size / auto_update from an older client) are
 		// ignored by the JSON binding.
 		var body struct {
@@ -203,8 +205,35 @@ func handleUpdateCollection(d serverDeps) gin.HandlerFunc {
 			Icon  *string `json:"icon"`
 			Squad *string `json:"squad"`
 			Cwd   *string `json:"cwd"`
+			// MCPEnvironments binds connectors to environments: a real
+			// environment server, "none", or "" (remove the binding).
+			MCPEnvironments map[string]string `json:"mcp_environments"`
 		}
 		_ = c.ShouldBindJSON(&body)
+		general := old == "" || strings.EqualFold(old, sessions.GeneralCollection)
+		// General takes MCP environment bindings and nothing else.
+		if general && (old == "" || body.Name != "" || body.Color != nil || body.Icon != nil || body.Squad != nil || body.Cwd != nil || body.MCPEnvironments == nil) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "the General collection cannot be modified"})
+			return
+		}
+		// Validated before anything is written, so a bad binding refuses the
+		// whole PATCH.
+		bindings, err := validateMCPBindings(body.MCPEnvironments)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		if general {
+			if err := applyMCPBindings(collectionsFor(c), "", bindings); err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+				return
+			}
+			if d.PushEvents != nil {
+				d.PushEvents.broadcastOwned("collections_changed", "", requestLogin(c))
+			}
+			c.JSON(http.StatusOK, gin.H{"name": sessions.GeneralCollection, "mcp_environments": collectionsFor(c).MCPEnvironments("")})
+			return
+		}
 		if body.Icon != nil {
 			if ic := strings.TrimSpace(*body.Icon); ic != "" && !collicons.Valid(ic) {
 				c.JSON(http.StatusBadRequest, gin.H{"error": "unknown icon"})
@@ -294,10 +323,20 @@ func handleUpdateCollection(d serverDeps) gin.HandlerFunc {
 			}
 		}
 
+		if len(bindings) > 0 {
+			if err := applyMCPBindings(cols, current, bindings); err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+				return
+			}
+		}
+
 		if d.PushEvents != nil {
 			d.PushEvents.broadcastOwned("collections_changed", "", requestLogin(c))
 		}
 		out := gin.H{"name": current}
+		if body.MCPEnvironments != nil {
+			out["mcp_environments"] = cols.MCPEnvironments(current)
+		}
 		if body.Color != nil {
 			out["color"] = strings.TrimSpace(*body.Color)
 		}
