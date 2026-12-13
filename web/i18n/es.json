@@ -537,6 +537,7 @@
   "collections.colorFailed": "No se pudo cambiar el color.",
   "collections.icon": "Icono",
   "collections.iconChoose": "Elegir un icono",
+  "collections.colorChoose": "Elegir un color",
   "collections.iconNone": "Sin icono",
   "collections.iconSearch": "Buscar iconos (nombres en inglés)",
   "collections.iconSuggested": "Sugerencias",

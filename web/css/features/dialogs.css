@@ -294,9 +294,60 @@
   flex: 1 1 0;
   min-width: 0;
 }
-/* Collection identity (name, colour, icon) on top; natural height. */
-.collection-ctx-modal .cc-identity { flex: none; }
-.collection-ctx-modal .cc-identity .collection-color-field { margin-top: var(--space-2); }
+/* Collection identity on top, natural height: name, colour and icon on one
+   row (the .cc-look wrapper is flattened so its fields join the row). Colour
+   and icon are buttons that open their choices in a popup. */
+.collection-ctx-modal .cc-identity {
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-4);
+}
+.collection-ctx-modal .cc-identity > .user-cmd-field { flex: 1 1 auto; min-width: 0; }
+.collection-ctx-modal .cc-look { display: contents; }
+.collection-ctx-modal .cc-identity .collection-color-field,
+.collection-ctx-modal .cc-identity .collection-icon-field {
+  margin-top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+/* The colour/icon labels match the name field's label (same row). */
+.collection-ctx-modal .cc-identity .collection-color-label {
+  margin-bottom: 0;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text);
+}
+/* The selected colour as a button the size of the other controls. */
+.collection-color-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-h);
+  height: var(--control-h);
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-raised);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.collection-color-btn:hover { background: var(--bg-raised-hover); }
+.collection-color-btn .collection-swatch { width: 20px; height: 20px; /* h-exempt: colour chip, not a control */ cursor: inherit; pointer-events: none; }
+.collection-color-btn .collection-swatch:hover { transform: none; }
+/* Popup holding the colour grid or the icon picker, above the dialogs. */
+.collection-look-pop {
+  position: fixed;
+  z-index: 1150;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22);
+  padding: var(--space-3);
+}
+.collection-look-pop.collection-swatches { max-width: 260px; }
+.collection-look-pop.icon-picker { width: min(440px, calc(100vw - 16px)); margin-top: 0; }
 .collection-ctx-modal .cc-grow-instr,
 .collection-ctx-modal .cc-grow-mem { min-height: 0; }
 .collection-ctx-modal .cc-grow-instr { flex: 1 1 0; }

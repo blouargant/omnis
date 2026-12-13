@@ -9553,8 +9553,10 @@ function collectionContextDialog(name, snap, opts = {}) {
     let look = null;
     if (!memoryOnly) {
       body.querySelector(".cc-name").value = name;
+      // Name, colour and icon share one row; colour and icon open their
+      // choices in a popup.
       look = buildCollectionLook(body.querySelector(".cc-look"), {
-        color: snap.color || "", icon: snap.icon || "", existing: true, nameFn: () => name,
+        color: snap.color || "", icon: snap.icon || "", existing: true, nameFn: () => name, compact: true,
       });
       body.querySelector(".cc-cwd").value = snap.cwd || "";
       body.querySelector(".cc-instr").value = snap.instructions || "";
@@ -9584,6 +9586,7 @@ function collectionContextDialog(name, snap, opts = {}) {
       if (done) return;
       done = true;
       closeCcHelpPopup();
+      if (look) look.destroy();
       memList.destroy();
       overlay.remove();
       document.removeEventListener("keydown", onKey, true);
@@ -10086,15 +10089,25 @@ function wireCollectionAssistant(overlay, name) {
 // buildCollectionLook fills host with the colour swatch grid (including a "no
 // colour" chip) and the icon field (a button unfolding the icon picker). nameFn
 // gives the collection's name for the picker's suggestions; existing says the
-// collection is already saved under that name. Returns the current choices and
-// the picker's state, so the dialog's Escape can fold the picker first.
-function buildCollectionLook(host, { color = "", icon = "", nameFn = () => "", existing = false }) {
+// collection is already saved under that name. compact (the collection editor)
+// shows only the selected colour and the icon as two buttons, each opening its
+// choices in a popup (lookPopover). Returns the current choices and the
+// popup/picker state, so the dialog's Escape can fold it first.
+function buildCollectionLook(host, { color = "", icon = "", nameFn = () => "", existing = false, compact = false }) {
   const swatches = [
     `<button type="button" class="collection-swatch collection-swatch-none" data-color="" data-tip="${escHtml(tr("collections.noColor"))}" aria-label="${escHtml(tr("collections.noColor"))}"></button>`,
     ...COLLECTION_COLORS.map((k) =>
       `<button type="button" class="collection-swatch" data-color="${k}" style="--sw: var(--collection-${k})" aria-label="${k}"></button>`),
   ].join("");
-  host.insertAdjacentHTML("beforeend", `
+  host.insertAdjacentHTML("beforeend", compact ? `
+    <div class="collection-color-field">
+      <span class="collection-color-label">${escHtml(tr("collections.color"))}</span>
+      <button type="button" class="collection-color-btn" aria-haspopup="true" aria-expanded="false" data-tip="${escHtml(tr("collections.colorChoose"))}"><span class="collection-swatch"></span></button>
+    </div>
+    <div class="collection-icon-field">
+      <span class="collection-color-label">${escHtml(tr("collections.icon"))}</span>
+      <button type="button" class="collection-icon-btn" aria-haspopup="true" aria-expanded="false"></button>
+    </div>` : `
     <div class="collection-color-field">
       <span class="collection-color-label">${escHtml(tr("collections.color"))}</span>
       <div class="collection-swatches">${swatches}</div>
@@ -10105,19 +10118,65 @@ function buildCollectionLook(host, { color = "", icon = "", nameFn = () => "", e
       <div class="icon-picker" hidden></div>
     </div>`);
   let selIcon = icon || "";
+  let sel = COLLECTION_COLORS.includes(color) ? color : "";
   const iconBtn = host.querySelector(".collection-icon-btn");
-  const pickerEl = host.querySelector(".icon-picker");
   const paintIcon = () => {
     iconBtn.innerHTML = `<span class="collection-icon-preview">${collectionGlyph({ icon: selIcon })}</span><span>${escHtml(selIcon || tr("collections.iconNone"))}</span>`;
     iconBtn.setAttribute("data-tip", tr("collections.iconChoose"));
   };
   paintIcon();
+
+  // The open popup (compact mode): { el, btn }, or null.
+  let pop = null;
+  const closePop = () => {
+    if (!pop) return;
+    const { el, btn } = pop;
+    pop = null;
+    el.remove();
+    btn.setAttribute("aria-expanded", "false");
+    document.removeEventListener("mousedown", onDocDown, true);
+    window.removeEventListener("resize", closePop);
+  };
+  const onDocDown = (e) => {
+    if (pop && !pop.el.contains(e.target) && !pop.btn.contains(e.target)) closePop();
+  };
+  // openPop shows el in a body-level popup under btn (above when there is no
+  // room below), kept inside the viewport.
+  const openPop = (btn, el) => {
+    closePop();
+    el.classList.add("collection-look-pop");
+    document.body.appendChild(el);
+    pop = { el, btn };
+    btn.setAttribute("aria-expanded", "true");
+    const r = btn.getBoundingClientRect();
+    const w = el.offsetWidth, h = el.offsetHeight;
+    const left = Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8));
+    const below = r.bottom + 6;
+    const top = below + h <= window.innerHeight - 8 ? below : Math.max(8, r.top - 6 - h);
+    el.style.left = left + "px";
+    el.style.top = top + "px";
+    document.addEventListener("mousedown", onDocDown, true);
+    window.addEventListener("resize", closePop);
+  };
+
   let picker = null;
-  const closePicker = () => { pickerEl.hidden = true; iconBtn.setAttribute("aria-expanded", "false"); };
+  let pickerEl;
+  if (compact) {
+    pickerEl = document.createElement("div");
+    pickerEl.className = "icon-picker";
+  } else {
+    pickerEl = host.querySelector(".icon-picker");
+  }
+  const closePicker = () => {
+    if (compact) { if (pop && pop.btn === iconBtn) closePop(); return; }
+    pickerEl.hidden = true;
+    iconBtn.setAttribute("aria-expanded", "false");
+  };
+  const pickerShown = () => (compact ? !!pop && pop.btn === iconBtn : !pickerEl.hidden);
   iconBtn.addEventListener("click", () => {
-    if (!pickerEl.hidden) { closePicker(); return; }
-    pickerEl.hidden = false;
-    iconBtn.setAttribute("aria-expanded", "true");
+    if (pickerShown()) { closePicker(); return; }
+    if (compact) openPop(iconBtn, pickerEl);
+    else { pickerEl.hidden = false; iconBtn.setAttribute("aria-expanded", "true"); }
     const forName = nameFn();
     if (!picker || picker.forName !== forName) {
       picker = buildIconPicker(pickerEl, {
@@ -10130,17 +10189,45 @@ function buildCollectionLook(host, { color = "", icon = "", nameFn = () => "", e
     }
     picker.focus();
   });
-  let sel = COLLECTION_COLORS.includes(color) ? color : "";
-  const swEls = [...host.querySelectorAll(".collection-swatch")];
+
+  let swEls;
   const paint = () => swEls.forEach((el) => el.classList.toggle("selected", el.dataset.color === sel));
+  if (compact) {
+    const colorBtn = host.querySelector(".collection-color-btn");
+    const chip = colorBtn.querySelector(".collection-swatch");
+    const paintChip = () => {
+      chip.classList.toggle("collection-swatch-none", !sel);
+      chip.style.setProperty("--sw", sel ? `var(--collection-${sel})` : "");
+      colorBtn.setAttribute("aria-label", sel || tr("collections.noColor"));
+    };
+    paintChip();
+    const grid = document.createElement("div");
+    grid.className = "collection-swatches";
+    grid.innerHTML = swatches;
+    swEls = [...grid.querySelectorAll(".collection-swatch")];
+    swEls.forEach((el) => el.addEventListener("click", () => {
+      sel = el.dataset.color; paint(); paintChip(); closePop(); colorBtn.focus();
+    }));
+    colorBtn.addEventListener("click", () => {
+      if (pop && pop.btn === colorBtn) { closePop(); return; }
+      paint();
+      openPop(colorBtn, grid);
+    });
+  } else {
+    swEls = [...host.querySelectorAll(".collection-swatch")];
+    swEls.forEach((el) => el.addEventListener("click", () => { sel = el.dataset.color; paint(); }));
+  }
   paint();
-  swEls.forEach((el) => el.addEventListener("click", () => { sel = el.dataset.color; paint(); }));
   return {
     color: () => sel,
     icon: () => selIcon,
     pickerEl,
-    pickerOpen: () => !pickerEl.hidden,
-    closePicker: () => { closePicker(); iconBtn.focus(); },
+    pickerOpen: () => (compact ? !!pop : !pickerEl.hidden),
+    closePicker: () => {
+      if (compact) { const b = pop && pop.btn; closePop(); if (b) b.focus(); return; }
+      closePicker(); iconBtn.focus();
+    },
+    destroy: closePop,
   };
 }
 
