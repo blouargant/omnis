@@ -193,6 +193,16 @@ type envDoc struct {
 	} `json:"servers"`
 }
 
+// config is d as an mcp config holding names and environments only, for
+// grouping into connectors.
+func (d envDoc) config() *mcpcfg.Config {
+	c := &mcpcfg.Config{Servers: map[string]mcpcfg.Server{}}
+	for n, s := range d.Servers {
+		c.Servers[n] = mcpcfg.Server{Name: n, Environment: s.Environment}
+	}
+	return c
+}
+
 func parseEnvDoc(raw []byte) envDoc {
 	var d envDoc
 	_ = json.Unmarshal(raw, &d)
@@ -223,8 +233,8 @@ func collectionRoots(cookieMode bool) []string {
 // desired document) with the current merged config and returns what makes it
 // unsafe: a parent removed while an environment still names it; a removed
 // server a collection binds (every collections root is scanned; another
-// user's collections are counted, not named); in cookie mode, any change of
-// an environment's default flag. login is the caller ("" outside cookie mode).
+// user's collections are counted, not named); in cookie mode, a change of
+// which environment is the default of a connector kept by the save. login is the caller ("" outside cookie mode).
 func mcpEnvironmentBlockers(data any, login string) []mcpEnvBlocker {
 	cookieMode := login != ""
 	beforeRaw, err := configedit.MergedBytes("mcp_config.json")
@@ -289,28 +299,30 @@ func mcpEnvironmentBlockers(data any, login string) []mcpEnvBlocker {
 		}
 	}
 
-	// Cookie mode: the default environment is shared by every user.
+	// Cookie mode: a connector's default environment is shared by every user,
+	// so switching which environment is the default of a connector that exists
+	// before and after the save is refused. A connector created by the save
+	// (the "Add environment" flow flags its parent default) or removed whole by
+	// it is not a default change.
 	if cookieMode {
-		def := func(d envDoc, n string) bool {
-			s, ok := d.Servers[n]
-			return ok && s.Environment != nil && s.Environment.Default
-		}
-		names := map[string]bool{}
-		for n := range before.Servers {
-			names[n] = true
-		}
-		for n := range after.Servers {
-			names[n] = true
-		}
-		var changed []string
-		for n := range names {
-			if def(before, n) != def(after, n) {
-				changed = append(changed, n)
+		bc, ac := mcpcfg.Connectors(before.config()), mcpcfg.Connectors(after.config())
+		keys := make([]string, 0, len(bc))
+		for k := range bc {
+			if _, ok := ac[k]; ok {
+				keys = append(keys, k)
 			}
 		}
-		sort.Strings(changed)
-		for _, n := range changed {
-			out = append(out, mcpEnvBlocker{Server: n, Reason: "the default environment of a connector is shared by every user and cannot be changed here"})
+		sort.Strings(keys)
+		for _, k := range keys {
+			defName := func(con mcpcfg.Connector) string {
+				if s, ok := con.Default(); ok {
+					return s.Name
+				}
+				return ""
+			}
+			if was, now := defName(bc[k]), defName(ac[k]); was != now {
+				out = append(out, mcpEnvBlocker{Server: ac[k].Name, Reason: fmt.Sprintf("the default environment of %s is shared by every user and cannot be changed here", ac[k].Name)})
+			}
 		}
 	}
 	return out

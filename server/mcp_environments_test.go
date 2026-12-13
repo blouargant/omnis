@@ -363,3 +363,84 @@ func TestCookieModeRefusesDefaultChange(t *testing.T) {
 		t.Fatalf("delete bound in another root: want 409, got %d %s", w.Code, w.Body.String())
 	}
 }
+
+// cookieConfigEngine is the config routes as user alice in cookie mode.
+func cookieConfigEngine() *gin.Engine {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.Use(func(c *gin.Context) {
+		c.Request = c.Request.WithContext(identity.WithIdentity(c.Request.Context(), identity.Identity{Login: "alice"}))
+	})
+	registerConfigRoutes(r.Group("/api"), editorFiles(), newRestartCoordinator(), nil, agent.Options{})
+	return r
+}
+
+// The "Add environment" flow on a plain server flags the parent default in
+// the same save: in cookie mode that creates a connector, it changes no
+// shared default.
+func TestCookieModeAllowsCreatingConnector(t *testing.T) {
+	seedConfigFile(t, "mcp_config.json", `{"servers":{"iaparc":{"type":"http","url":"https://t.example/mcp"}}}`)
+	r := cookieConfigEngine()
+	w := putMCP(t, r, map[string]any{
+		"iaparc":     map[string]any{"type": "http", "url": "https://t.example/mcp", "environment": map[string]any{"label": "test", "default": true}},
+		"iaparc-lab": map[string]any{"type": "http", "url": "https://l.example/mcp", "environment": map[string]any{"of": "iaparc", "label": "lab"}},
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("create connector in cookie mode: want 200, got %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestCookieModeAllowsRemovingWholeConnector(t *testing.T) {
+	seedConfigFile(t, "mcp_config.json", envTestConfig)
+	r := cookieConfigEngine()
+	servers := envServers(t)
+	delete(servers, "iaparc")
+	delete(servers, "iaparc-lab")
+	if w := putMCP(t, r, servers); w.Code != http.StatusOK {
+		t.Fatalf("remove whole connector in cookie mode: want 200, got %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestCookieModeRefusesDroppingDefault(t *testing.T) {
+	seedConfigFile(t, "mcp_config.json", envTestConfig)
+	r := cookieConfigEngine()
+	servers := envServers(t)
+	servers["iaparc"].(map[string]any)["environment"] = map[string]any{"label": "test"}
+	if w := putMCP(t, r, servers); w.Code != http.StatusConflict {
+		t.Fatalf("default → none in cookie mode: want 409, got %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestMCPEnvironmentsDefaultLockedInCookieMode(t *testing.T) {
+	seedConfigFile(t, "mcp_config.json", envTestConfig)
+	h := handleMCPEnvironments(serverDeps{Cookie: &cookieAuth{}})
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.GET("/api/mcp/environments", h)
+	w := envServe(t, r, http.MethodGet, "/api/mcp/environments", nil)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"default_locked":true`) {
+		t.Fatalf("want default_locked true, got %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestPatchCollectionBindsAndRenames(t *testing.T) {
+	seedConfigFile(t, "mcp_config.json", envTestConfig)
+	if _, _, err := sessions.AddCollection("Lab"); err != nil {
+		t.Fatal(err)
+	}
+	engine := newEngine(serverDeps{Registry: sessions.NewEmptyRegistry(), rootCtx: context.Background()})
+	w := envServe(t, engine, http.MethodPatch, "/api/collections/Lab", map[string]any{"name": "Lab2", "mcp_environments": map[string]string{"iaparc": "iaparc-lab"}})
+	if w.Code != http.StatusOK {
+		t.Fatalf("bind+rename: %d %s", w.Code, w.Body.String())
+	}
+	cols := sessions.CollectionsIn(paths.ConfigWriteDir())
+	if got := cols.MCPEnvironments("Lab2"); got["iaparc"] != "iaparc-lab" {
+		t.Fatalf("binding not on the new name: %v", got)
+	}
+
+	// Bindings for an unknown collection: 404, like the rest of the handler.
+	w = envServe(t, engine, http.MethodPatch, "/api/collections/Nope", map[string]any{"mcp_environments": map[string]string{"iaparc": "iaparc-lab"}})
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("unknown collection: want 404, got %d %s", w.Code, w.Body.String())
+	}
+}

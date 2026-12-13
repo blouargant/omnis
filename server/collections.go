@@ -241,6 +241,11 @@ func handleUpdateCollection(d serverDeps) gin.HandlerFunc {
 			}
 		}
 		cols := collectionsFor(c)
+		// Bindings for an unknown collection: 404 before anything is written.
+		if len(bindings) > 0 && !collectionKnown(cols, old) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "collection not found"})
+			return
+		}
 
 		// Resolve the collection's name after any rename — colour/profile edits key off it.
 		current := old
@@ -539,4 +544,18 @@ func handleMoveSession(d serverDeps) gin.HandlerFunc {
 		meta, _ := d.Registry.Get(id)
 		c.JSON(http.StatusOK, meta)
 	}
+}
+
+// collectionKnown reports whether name is one of cols' collections (any case).
+func collectionKnown(cols *sessions.Collections, name string) bool {
+	known, err := cols.ListCollections()
+	if err != nil {
+		return false
+	}
+	for _, n := range known {
+		if strings.EqualFold(n, name) {
+			return true
+		}
+	}
+	return false
 }
