@@ -466,7 +466,6 @@ textarea.sx-input.sx-skill-md-input {
   font-family: var(--font-mono, ui-monospace, monospace); overflow-wrap: anywhere; word-break: break-word;
 }
 .sx-hook-row .sx-main { min-width: 0; }
-.sx-hook-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .sx-hook-cmds { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; width: 100%; }
 .sx-hook-cmd-list { display: flex; flex-direction: column; gap: 6px; width: 100%; }
 .sx-hook-cmd { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; width: 100%; }
@@ -480,7 +479,6 @@ textarea.sx-input.sx-skill-md-input {
 .sx-reg-kinds { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--text); }
 .sx-reg-kind { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
 .sx-reg-error { margin: 8px 0; font-size: 13px; color: var(--danger-fg); overflow-wrap: anywhere; white-space: pre-wrap; }
-.sx-reg-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 8px 0; }
 .sx-reg-browse { display: flex; flex-direction: column; gap: 10px; }
 .sx-reg-count { margin-bottom: 2px; }
 .sx-reg-browse-group { display: flex; flex-direction: column; }

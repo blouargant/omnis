@@ -218,7 +218,7 @@
       filterPlaceholder: T("set.regs.filter"),
       sectionMenu: sectionMenu(),
       primaryActions: [{ label: T("set.regs.add"), onClick: () => go({ section: "registries", item: "new:registry" + (kind ? ":" + kind : "") }) }],
-      emptyState: { text: T("set.regs.empty") },
+      emptyState: { text: kind ? T("set.regs.emptyKind", { kind: kindLabel(kind) }) : T("set.regs.empty") },
       groups: {},
       extraGroups: [{ label: kind ? kindLabel(kind) : T("settings.nav.registries"), items: list }],
       renderRow: (r) => OS.ui.rowEl({
@@ -237,17 +237,6 @@
     const page = host.querySelector(".sx-list");
     const groups = page.querySelector(".sx-groups");
     if (src.error) page.insertBefore(el("p", "settings-hint sx-conn-note sx-reg-error", T("set.regs.loadFailed", { error: src.error })), groups);
-    if (!list.length) {
-      const empty = el("div", "sx-reg-empty");
-      empty.appendChild(el("p", "settings-hint", T(kind ? "set.regs.emptyKind" : "set.regs.empty", { kind: kind ? kindLabel(kind) : "" })));
-      const add = el("button", "sx-action", T("set.regs.add"));
-      add.type = "button";
-      add.addEventListener("click", () => go({ section: "registries", item: "new:registry" + (kind ? ":" + kind : "") }));
-      empty.appendChild(add);
-      const def = groups.querySelector(".sx-empty");
-      if (def) def.remove();
-      groups.appendChild(empty);
-    }
   }
 
   async function renderList(host, kind) {

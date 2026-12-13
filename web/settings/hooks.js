@@ -304,18 +304,6 @@
       const hint = el("p", "sx-hook-hint", T("hook.hint." + events[i]));
       if (title) title.after(hint); else sec.prepend(hint);
     });
-    if (!events.length) {
-      const empty = page.querySelector(".sx-empty");
-      if (empty) {
-        empty.textContent = "";
-        empty.classList.add("sx-hook-empty");
-        empty.appendChild(el("div", null, T("set.hooks.empty")));
-        const add = el("button", "btn-small", T("set.hooks.addHook"));
-        add.type = "button";
-        add.addEventListener("click", () => go(newRoute));
-        empty.appendChild(add);
-      }
-    }
     const filter = page.querySelector(".sx-filter");
     if (filter) {
       filter.addEventListener("input", () => { filterText = filter.value; });
