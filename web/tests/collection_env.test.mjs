@@ -34,6 +34,13 @@ test("no default environment labels Default (none)", () => {
   assert.equal(bindingOptions(c, "", t)[0].label, 'collections.env.default:{"label":"collections.env.noneLower"}');
 });
 
+test("a stored binding that is no longer an environment stays selected", () => {
+  const o = bindingOptions(conn, "gone", t);
+  assert.deepEqual(o.map((x) => x.value), ["", "iaparc", "iaparc-lab", "gone", "none"]);
+  assert.equal(o[3].label, 'collections.env.missing:{"server":"gone"}');
+  assert.deepEqual(o.map((x) => x.selected), [false, false, false, true, false]);
+});
+
 test("changedBindings sends only changed keys", () => {
   assert.deepEqual(changedBindings({ a: "x", b: "" }, { a: "x", b: "none", c: "" }), { b: "none" });
   assert.deepEqual(changedBindings({ a: "x" }, { a: "" }), { a: "" });

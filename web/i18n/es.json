@@ -1707,5 +1707,6 @@
   "collections.env.default": "Por defecto ({label})",
   "collections.env.none": "Ninguno",
   "collections.env.noneLower": "ninguno",
-  "env.mcpEnv.none": "{connector}: ningún entorno seleccionado"
+  "env.mcpEnv.none": "{connector}: ningún entorno seleccionado",
+  "collections.env.missing": "No disponible: {server}"
 }

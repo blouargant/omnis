@@ -11,6 +11,11 @@ function bindingOptions(connector, current, t) {
   const cur = current || "";
   const out = [{ value: "", label: t("collections.env.default", { label: defLabel }) }];
   for (const e of envs) out.push({ value: e.server, label: e.label });
+  // A stored binding naming a server that is no longer an environment stays
+  // selected and visible, so an untouched Save never drops it.
+  if (cur && cur !== "none" && !envs.some((e) => e.server === cur)) {
+    out.push({ value: cur, label: t("collections.env.missing", { server: cur }) });
+  }
   out.push({ value: "none", label: t("collections.env.none") });
   return out.map((o) => ({ ...o, selected: o.value === cur }));
 }

@@ -9670,9 +9670,10 @@ async function loadCollectionEnvSection(sec, name, bind) {
   let conns = [];
   let stored = {};
   try {
-    const [r1, r2] = await Promise.all([apiFetch("/api/mcp/environments"), apiFetch("/api/collections")]);
+    const r1 = await apiFetch("/api/mcp/environments");
     if (r1.ok) conns = ((await r1.json()).connectors || []).filter((c) => (c.environments || []).length);
-    if (r2.ok) {
+    const r2 = conns.length ? await apiFetch("/api/collections") : null;
+    if (r2 && r2.ok) {
       const rows = (await r2.json()).collections || [];
       const row = rows.find((c) => (c.name || "").toLowerCase() === name.toLowerCase());
       stored = (row && row.mcp_environments) || {};
