@@ -1341,7 +1341,7 @@
   "set.skills.deleteCommandTitle": "Delete command",
   "set.skills.deleteCommandMsg": "Remove command \"/{name}\"?",
   "set.skills.commandDeleted": "Command \"/{name}\" deleted.",
-  "set.skills.noCommands": "No user commands yet. Use ⋯ → New command… to create one.",
+  "set.skills.noCommands": "No user commands yet. Use New command… to create one.",
   "set.skills.browse": "Browse registries",
   "set.skills.loadFailed": "The skills could not be loaded: {error}",
   "set.skills.cmd.description": "Description",

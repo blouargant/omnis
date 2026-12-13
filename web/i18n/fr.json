@@ -1341,7 +1341,7 @@
   "set.skills.deleteCommandTitle": "Supprimer la commande",
   "set.skills.deleteCommandMsg": "Supprimer la commande « /{name} » ?",
   "set.skills.commandDeleted": "Commande « /{name} » supprimée.",
-  "set.skills.noCommands": "Aucune commande utilisateur pour l'instant. Utilisez ⋯ → Nouvelle commande… pour en créer une.",
+  "set.skills.noCommands": "Aucune commande utilisateur pour l'instant. Utilisez Nouvelle commande… pour en créer une.",
   "set.skills.browse": "Parcourir les registres",
   "set.skills.loadFailed": "Les skills n'ont pas pu être chargées : {error}",
   "set.skills.cmd.description": "Description",

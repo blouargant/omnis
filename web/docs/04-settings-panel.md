@@ -55,8 +55,10 @@ Most sections open on a **list**: tabs when the section holds several kinds of
 things (Connectors: All / MCP / A2A; Agents & squads: Agents / Squads / Plugins;
 Skills & commands: Skills / Commands…), a filter box, and rows grouped as
 **Needs attention**, **Active** and **Inactive**. A row's **⋯** menu holds its
-actions; the **⋯** menu next to the section title holds the section's own
-(add, import, **Edit as JSON**…).
+actions. The add buttons sit next to the filter and follow the tab (**Add MCP
+server…** on MCP, **New command…** on Commands…); an empty list explains what it
+holds and shows the same buttons. The **⋯** menu next to them keeps the less
+frequent actions (**Edit as JSON**, inputs, **Reindex**…).
 
 Opening a row shows its **page**, made of blocks. The path above the title
 (e.g. *Agents & squads › coder*) leads back to the list; so does **Escape**.
@@ -113,8 +115,9 @@ suggestions** and **Desktop notifications**. They apply immediately.
 ## Editing Agents
 
 The Agents & squads section lists **Agents**, **Squads** and **Plugins** as
-tabs; each row opens its own page, and the section menu holds **Fleet
-settings** and **Edit as JSON**. See the dedicated
+tabs; each row opens its own page. **Add agent…** / **Import agent…** (Agents
+tab) and **Add squad…** (Squads tab) sit next to the filter; the **⋯** menu holds
+**Fleet settings** and **Edit as JSON**. See the dedicated
 [Agents Settings](19-agents.md) page for full field-by-field reference.
 
 - **Agents** — an agent's page has General, Instruction, Tools, Sub-agents,
@@ -189,7 +192,8 @@ searches the rule, its reason and its tools.
 - **Open a rule** to edit its pattern, reason, tools (they limit a regex rule to
   those tools) and project folder. Fields you do not change are kept as they were.
 - The row's **⋯** menu moves a rule to another group or deletes it. The page's
-  **⋯** menu adds a rule to a group or opens the whole file as JSON.
+  **Add rule** button next to the filter adds a rule to a group (Deny / Ask /
+  Allow); the **⋯** menu opens the whole file as JSON.
 - **Every change asks first**, the mode included, and the toast that follows
   offers **Undo**. Deleting a shipped rule really stops it: your layer records
   the removal, so a later package update does not bring it back.
@@ -209,7 +213,7 @@ UserPromptSubmit, Stop, SubagentStop, SessionStart, SessionEnd, PreCompact,
 Notification), each with a one-line explanation. A row shows the hook's
 **matcher** (or **All**), its first command, and badges: **Blocks on failure**
 (the hook refuses the action when it cannot run), **Shipped** (it comes with
-omnis) and its timeout. The **⋯** menu above the list has **Add hook** and
+omnis) and its timeout. **Add hook** sits next to the filter; the **⋯** menu has
 **Edit as JSON**.
 
 Opening a hook shows its matcher (a tool-name regexp for PreToolUse/PostToolUse,
@@ -237,8 +241,10 @@ concept page for the input/output protocol and examples.
 each row says which agents use it ("Used by …"). **Browse registries** opens the
 Registries section to install more.
 
-The section menu offers **Add MCP server**, **Add A2A peer**, **Import MCP JSON**
-(paste a snippet from another tool; Undo is kept), **Inputs** and **Edit as JSON**.
+The add buttons next to the filter follow the tab: **Add** (a menu: MCP server,
+A2A peer, Import MCP JSON) on All, **Add MCP server…** and **Import MCP JSON…**
+(paste a snippet from another tool; Undo is kept) on MCP, **Add A2A peer…** on
+A2A. The **⋯** menu holds **Inputs** and **Edit as JSON**.
 
 Opening a row shows its page:
 
@@ -287,7 +293,7 @@ run failed; an event subscription that needs a sign-in or input, is in error, or
   produced, delete one run, or **Clear runs**. For a schedule that creates a
   fresh session per run, deleting a run also deletes that session; a schedule
   aimed at a fixed chat, and a loop, never delete the chat.
-- **New schedule** (section menu) asks for **When**, **Prompt**, a squad and an
+- **New schedule…** (button of the Schedules tab) asks for **When**, **Prompt**, a squad and an
   optional maximum number of runs. Loops are created with `/loop` in the chat they
   belong to. A schedule's target and squad cannot be changed afterwards: create
   another one. "Runs" counts scheduled runs; **Run now** does not count towards
@@ -296,7 +302,7 @@ run failed; an event subscription that needs a sign-in or input, is in error, or
   when a sign-in is needed), its arguments and filter, and, for one you made
   (**standing**), its instructions, squad and collection to edit. A subscription
   made by an agent (**chat**) shows the chat it is bound to and can be paused or
-  deleted. **New event subscription** builds one from a server and an event.
+  deleted. **New event subscription…** (button of the Events tab) builds one from a server and an event.
 
 These changes are saved when you act (Save, Run, Delete); there is no Undo except
 for Pause / Resume. If another browser changes the same item, the last save wins.
@@ -318,7 +324,7 @@ rule-sets. The Registries page lists every registry with its kinds and a
 at the bottom of Connectors, Agents & squads, Skills & commands and Permissions
 opens the same list filtered to that kind.
 
-- **Add registry** (section menu, or the button of an empty list): name, URL,
+- **Add registry** (the button next to the filter, or of an empty list): name, URL,
   provider (auto-detected from the URL, or GitHub / GitLab / Gitea), the kinds
   it serves (at least one) and an optional access token. A URL omnis cannot
   read is refused under the form.
@@ -341,7 +347,7 @@ opens the same list filtered to that kind.
   the item's page.
 - **Delete** removes the registry for every kind it serves; items already
   installed from it stay installed.
-- **Reindex** (section menu) rebuilds the semantic index of every registry; it
+- **Reindex** (⋯ menu) rebuilds the semantic index of every registry; it
   is offered only when an embedding model is configured.
 
 Nothing is written when you only look: opening a list, a registry, a tab or an

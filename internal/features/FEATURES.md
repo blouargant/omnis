@@ -19,6 +19,7 @@
 
 ## 2.4 (in development) — Airier interface
 
+- **Clearer add buttons in Settings** — every list shows its add action next to the filter, and an empty list says what it holds and how to add one.
 - **Airier interface** — larger buttons, menus and rows, readable text everywhere, and roomier dialogs (collection context, settings).
 - **Collections menu** — the sidebar's Collections header gave way to a **Collections** entry under Search and Import: new collection, a dialog to manage every collection (context, rename, colour, delete) and the session sort.
 - **Collection icons** — give each collection its own icon from about 2,500 (Lucide), with a search and a few icons the AI suggests from the collection's name, instructions and chats.

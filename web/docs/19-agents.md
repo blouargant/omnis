@@ -7,8 +7,10 @@ definitions and instructions).
 
 The section opens on a list with three tabs — **Agents**, **Squads** and
 **Plugins** — grouped as Needs attention / Active / Inactive, with search. Click
-a row to open its page; the **⋯** menu of a row and the section menu hold the
-other actions (add, duplicate, delete, **Fleet settings**, **Edit as JSON**).
+a row to open its page. **Add agent…**, **Import agent…** and **Add squad…** sit
+next to the filter (per tab); the **⋯** menu of a row and the one next to the
+filter hold the other actions (duplicate, delete, **Fleet settings**, **Edit as
+JSON**).
 Selects, toggles and chips save at once and offer **Undo**; text fields have
 their own Save / Cancel. Remote registries are browsed from **Settings →
 Registries**; models have their own section.
