@@ -16,6 +16,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -259,6 +260,26 @@ func (p *Pool) eventsCall(ctx context.Context, server, owner, method, name strin
 }
 
 // statelessCall posts one JSON-RPC request and returns its result.
+// nameMethods are the methods whose Mcp-Name header is required.
+var nameMethods = map[string]bool{"tools/call": true, "resources/read": true, "prompts/get": true}
+
+// headerValue returns s as an MCP header value: as is when it is visible
+// ASCII without leading/trailing blanks, else Base64-wrapped
+// (=?base64?…?=, SEP-2243), like go-sdk's encodeHeaderValue.
+func headerValue(s string) string {
+	wrap := s != "" && (s[0] == ' ' || s[0] == '\t' || s[len(s)-1] == ' ' || s[len(s)-1] == '\t' ||
+		(strings.HasPrefix(s, "=?base64?") && strings.HasSuffix(s, "?=")))
+	for i := 0; i < len(s) && !wrap; i++ {
+		if c := s[i]; c < 0x20 || c > 0x7e {
+			wrap = true
+		}
+	}
+	if !wrap {
+		return s
+	}
+	return "=?base64?" + base64.StdEncoding.EncodeToString([]byte(s)) + "?="
+}
+
 func (p *Pool) statelessCall(ctx context.Context, server, owner, method, name string, params map[string]any, opt rpcOptions) (json.RawMessage, error) {
 	owner = mcpOwner(owner)
 	t, err := p.eventsTarget(server)
@@ -313,8 +334,10 @@ func (p *Pool) statelessCall(ctx context.Context, server, owner, method, name st
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	req.Header.Set("MCP-Protocol-Version", EventsProtocolVersion)
 	req.Header.Set("Mcp-Method", method)
-	if name != "" {
-		req.Header.Set("Mcp-Name", name)
+	if name != "" || nameMethods[method] {
+		// Required (present, even empty) for these methods by the 2026-07-28
+		// standard headers; a go-sdk server answers -32020 without it.
+		req.Header.Set("Mcp-Name", headerValue(name))
 	}
 
 	resp, err := p.oauthEnv().httpClient().Do(req)

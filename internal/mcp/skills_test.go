@@ -215,3 +215,30 @@ func TestListSkillsRepeatedCursorIsAnError(t *testing.T) {
 		t.Fatal("no error")
 	}
 }
+
+// resources/read must carry Mcp-Name = the resource URI (2026-07-28 standard
+// headers; go-sdk servers answer -32020 "missing required Mcp-Name header"
+// otherwise), Base64-wrapped when not header-safe.
+func TestReadSkillFileSendsMcpName(t *testing.T) {
+	s := newSkillsServer(t, func(method string, params map[string]any) (int, string, int) {
+		return 0, `{"contents":[{"uri":"x","text":"ok"}]}`, 0
+	})
+	pool := skillsPool(t, s)
+	for _, uri := range []string{"skill://iaparc/SKILL.md", "skill://é/SKILL.md"} {
+		if _, err := pool.ReadSkillFile(evCtx(t), "sk", "", uri); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.reqs) != 2 {
+		t.Fatalf("requests = %d", len(s.reqs))
+	}
+	if got := s.reqs[0].header.Values("Mcp-Name"); len(got) != 1 || got[0] != "skill://iaparc/SKILL.md" {
+		t.Errorf("Mcp-Name = %q", got)
+	}
+	want := "=?base64?" + base64.StdEncoding.EncodeToString([]byte("skill://é/SKILL.md")) + "?="
+	if got := s.reqs[1].header.Get("Mcp-Name"); got != want {
+		t.Errorf("non-ASCII Mcp-Name = %q, want %q", got, want)
+	}
+}

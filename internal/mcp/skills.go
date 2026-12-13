@@ -57,8 +57,8 @@ func ConfiguredHTTPServers(c *Config) []Server {
 	return out
 }
 
-func (p *Pool) skillsCall(ctx context.Context, server, owner, method string, params map[string]any, maxBody int) (json.RawMessage, error) {
-	return p.statelessCall(ctx, server, owner, method, "", params, rpcOptions{
+func (p *Pool) skillsCall(ctx context.Context, server, owner, method, name string, params map[string]any, maxBody int) (json.RawMessage, error) {
+	return p.statelessCall(ctx, server, owner, method, name, params, rpcOptions{
 		maxBody: maxBody, extension: SkillsExtension, unsupported: ErrSkillsUnsupported,
 	})
 }
@@ -77,7 +77,7 @@ func (p *Pool) ListSkills(ctx context.Context, server, owner string) ([]ServerSk
 		if cursor != "" {
 			params["cursor"] = cursor
 		}
-		raw, err := p.skillsCall(ctx, server, owner, "skills/list", params, skillsListMaxBody)
+		raw, err := p.skillsCall(ctx, server, owner, "skills/list", "", params, skillsListMaxBody)
 		if err != nil {
 			return nil, err
 		}
@@ -118,7 +118,7 @@ func (p *Pool) ListSkills(ctx context.Context, server, owner string) ([]ServerSk
 // ReadSkillFile reads one file (resources/read): the first content block,
 // text as UTF-8 bytes or a base64 blob decoded.
 func (p *Pool) ReadSkillFile(ctx context.Context, server, owner, uri string) ([]byte, error) {
-	raw, err := p.skillsCall(ctx, server, owner, "resources/read", map[string]any{"uri": uri}, skillsReadMaxBody)
+	raw, err := p.skillsCall(ctx, server, owner, "resources/read", uri, map[string]any{"uri": uri}, skillsReadMaxBody)
 	if err != nil {
 		return nil, err
 	}
