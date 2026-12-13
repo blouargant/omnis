@@ -75,7 +75,7 @@ func TestQualifiedDenyRuleBlocksAgentAndApp(t *testing.T) {
 		t.Fatalf("agent call must be denied under its qualified name: %v", out)
 	}
 	n := 0
-	if ok, _ := g.CheckExternal(context.Background(), "s", "app:srv", "mcp__srv__t", "t", nil, "", false, asking(OutcomeAllowOnce, &n)); ok {
+	if ok, _ := g.CheckExternal(context.Background(), "s", "app:srv", "mcp__srv__t", "t", nil, "", false, nil, asking(OutcomeAllowOnce, &n)); ok {
 		t.Fatal("app call must be denied too")
 	}
 }
@@ -115,7 +115,7 @@ func TestAllowAlwaysFromAgentCardCoversAppCall(t *testing.T) {
 		t.Fatalf("agent call with the same args must be covered: out=%v asks=%d", out, ca.n)
 	}
 	n := 0
-	if ok, why := g2.CheckExternal(context.Background(), "s3", "app:srv", "mcp__srv__t", "t", map[string]any{"n": 1}, "", false, asking(OutcomeDeny, &n)); !ok || n != 0 {
+	if ok, why := g2.CheckExternal(context.Background(), "s3", "app:srv", "mcp__srv__t", "t", map[string]any{"n": 1}, "", false, nil, asking(OutcomeDeny, &n)); !ok || n != 0 {
 		t.Fatalf("app call with the same args must be covered: ok=%v n=%d why=%s", ok, n, why)
 	}
 	// Other arguments: still asks on both paths.
@@ -123,7 +123,7 @@ func TestAllowAlwaysFromAgentCardCoversAppCall(t *testing.T) {
 	if ca.n != 1 {
 		t.Fatalf("agent call with other args must ask, asks=%d", ca.n)
 	}
-	if ok, _ := g2.CheckExternal(context.Background(), "s5", "app:srv", "mcp__srv__t", "t", map[string]any{"n": 2}, "", false, asking(OutcomeDeny, &n)); ok || n != 1 {
+	if ok, _ := g2.CheckExternal(context.Background(), "s5", "app:srv", "mcp__srv__t", "t", map[string]any{"n": 2}, "", false, nil, asking(OutcomeDeny, &n)); ok || n != 1 {
 		t.Fatalf("app call with other args must ask: ok=%v n=%d", ok, n)
 	}
 }
@@ -151,7 +151,7 @@ func TestBareNameRuleStillMatchesMCPToolAndLogsOnce(t *testing.T) {
 	}
 	// R25a: never on the app path, which had no bare-name allow before.
 	n := 0
-	if ok, _ := g.CheckExternal(context.Background(), "s", "app:srv", "mcp__srv__legacy_tool", "legacy_tool", nil, "", false, asking(OutcomeDeny, &n)); ok || n != 1 {
+	if ok, _ := g.CheckExternal(context.Background(), "s", "app:srv", "mcp__srv__legacy_tool", "legacy_tool", nil, "", false, nil, asking(OutcomeDeny, &n)); ok || n != 1 {
 		t.Fatalf("a bare allow must not let an app call through: ok=%v asks=%d", ok, n)
 	}
 }
@@ -203,18 +203,18 @@ func TestAppPathBareFallbackDenyAndAskOnly(t *testing.T) {
 	// An old persisted exact-probe regex on the bare name does not allow an app call.
 	g := externalGate(t, PermSet{Allow: []Rule{{Regex: `^t \{"x":1\}$`}}}, NewModeStore())
 	n := 0
-	if ok, _ := g.CheckExternal(ctx, "s", "app:srv", "mcp__srv__t", "t", map[string]any{"x": 1}, "", false, asking(OutcomeDeny, &n)); ok || n != 1 {
+	if ok, _ := g.CheckExternal(ctx, "s", "app:srv", "mcp__srv__t", "t", map[string]any{"x": 1}, "", false, nil, asking(OutcomeDeny, &n)); ok || n != 1 {
 		t.Fatalf("old bare regex allow must not cover an app call: ok=%v asks=%d", ok, n)
 	}
 	// A bare deny still denies the app.
 	g = externalGate(t, PermSet{Deny: []Rule{{Rule: "t"}}}, NewModeStore())
-	if ok, _ := g.CheckExternal(ctx, "s", "app:srv", "mcp__srv__t", "t", nil, "", false, asking(OutcomeAllowOnce, &n)); ok {
+	if ok, _ := g.CheckExternal(ctx, "s", "app:srv", "mcp__srv__t", "t", nil, "", false, nil, asking(OutcomeAllowOnce, &n)); ok {
 		t.Fatal("bare deny must deny the app call")
 	}
 	// A bare ask asks the app even under an allow rule.
 	g = externalGate(t, PermSet{Ask: []Rule{{Rule: "t"}}, Allow: []Rule{{Rule: "mcp__srv__t"}}}, NewModeStore())
 	n = 0
-	if ok, _ := g.CheckExternal(ctx, "s", "app:srv", "mcp__srv__t", "t", nil, "", false, asking(OutcomeDeny, &n)); ok || n != 1 {
+	if ok, _ := g.CheckExternal(ctx, "s", "app:srv", "mcp__srv__t", "t", nil, "", false, nil, asking(OutcomeDeny, &n)); ok || n != 1 {
 		t.Fatalf("bare ask must ask the app call: ok=%v asks=%d", ok, n)
 	}
 }

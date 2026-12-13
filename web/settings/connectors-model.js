@@ -206,6 +206,8 @@
     return "";
   }
 
+  // `permissions` is not copied: NormalizeEnvironments gives an environment its
+  // parent's value at load, so a copy would be dead data that goes stale.
   const ENV_COPY_KEYS = ["type", "auth", "oauth", "headers", "skills", "apps", "deferred"];
 
   // addEnvironment returns {doc, server}: a copy of doc with a new environment
@@ -383,6 +385,13 @@
     return n ? out : undefined;
   }
 
+  // permissionsOf: the select value for a stored `permissions` (unknown ⇒ ask,
+  // like the server).
+  function permissionsOf(v) {
+    if (v === undefined || v === null || v === "") return "auto";
+    return v === "allow" || v === "read_only" ? v : "ask";
+  }
+
   // mcpPageValues: the form's initial values for one MCP server.
   function mcpPageValues(server, name) {
     const s = isObj(server) ? server : {};
@@ -392,6 +401,7 @@
       type: isHttp(s) ? "http" : "stdio",
       deferred: s.deferred === true ? "on" : s.deferred === false ? "off" : "auto",
       apps: s.apps === false ? "off" : "auto",
+      permissions: permissionsOf(s.permissions),
       url: strOf(s.url),
       headers: pairsOf(s.headers),
       command: strOf(s.command),
@@ -415,10 +425,17 @@
     if (ch("args")) e.args = cleanListOf(values.args);
     if (ch("env")) e.env = cleanMapOf(values.env);
     if (ch("deferred")) e.deferred = values.deferred === "on" ? true : values.deferred === "off" ? false : undefined;
+    // An environment takes its parent's permissions at load: never write one.
+    const isEnv = isObj(server) && envOf(server) && envOf(server).of;
+    const permsChanged = ch("permissions") && !isEnv;
+    if (permsChanged) e.permissions = values.permissions === "auto" ? undefined : values.permissions;
     if (ch("apps")) e.apps = values.apps === "off" ? false : undefined;
     if (ch("skills")) e.skills = values.skills === "off" ? false : undefined;
     if (ch("auth")) e.auth = values.auth === "oauth" ? "oauth" : undefined;
     let out = applyEdit(server, e);
+    // Automatic over a stored value: send "" (= automatic) rather than delete
+    // the key, which could not undo a value a lower config layer sets.
+    if (permsChanged && values.permissions === "auto" && strOf(isObj(server) ? server.permissions : "") !== "") out.permissions = "";
     if (ch("client_id") || ch("scopes")) {
       const oe = {};
       if (ch("client_id")) oe.client_id = strOf(values.client_id).trim();

@@ -19,6 +19,7 @@
 
 ## 2.4 (in development) — Airier interface
 
+- **MCP connector permissions** — MCP tools no longer ask for confirmation unless the server marks them destructive; a new **Permissions** choice on each connector (Automatic, Allow all, Read only, Always ask) changes that. Existing servers become automatic, so their non-destructive tools stop asking; your own permission rules still win.
 - **Apply and Reset on connector pages** — a connector's settings are saved only when you click Apply (Reset drops the changes), and an OAuth server that still needs your sign-in says so at the top of its page.
 - **Clearer add buttons in Settings** — every list shows its add action next to the filter, and an empty list says what it holds and how to add one.
 - **Airier interface** — larger buttons, menus and rows, readable text everywhere, and roomier dialogs (collection context, settings).

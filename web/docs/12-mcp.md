@@ -506,7 +506,11 @@ permission mode such a call is never decided by the small judge model: it
 always goes to you as a permission card. For the other calls, the judge is
 told what the server claims about the read-only and destructive hints, as
 information only; the idempotent and open-world hints are not used. A
-read-only hint never lets a call through that your rules would block. In
+hint never lets a call through that your rules would block. The one exception
+is the connector's **Permissions** setting, which you choose: *Automatic* lets
+through a tool that is not marked destructive (a tool with no annotation counts
+as not destructive), and *Read only* lets through only a tool marked read-only
+and not destructive. In
 `bypassPermissions` mode nothing changes.
 
 ## Reconnection
@@ -546,3 +550,21 @@ regular expression must name the qualified tool from its start
 matchers are regular expressions over the tool name: an unanchored
 `list_repos` still matches `mcp__github__list_repos`, but an anchored
 `^list_repos$` no longer does — write `mcp__github__list_repos`.
+
+## Confirmations for MCP tools
+
+By default a tool of an MCP server runs without a confirmation card, except
+when the server marks it as destructive. In **Settings → Connectors**, each
+server has a **Permissions** choice (`"permissions"` in `mcp_config.json`):
+
+- **Automatic** (no key): every tool runs, except those the server marks
+  destructive, which ask.
+- **Allow all** (`"allow"`): every tool runs, destructive ones included.
+- **Read only** (`"read_only"`): only tools the server marks read-only run;
+  the others ask.
+- **Always ask** (`"ask"`): every tool asks. Any other value is read as this.
+
+Your own rules in **Settings → Permissions** always come first: a `deny` or
+`ask` rule for a tool still applies whatever the connector says, and Plan mode
+still does not run anything. An environment of a connector uses the
+connector's choice.

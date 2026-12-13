@@ -173,6 +173,7 @@ func NormalizeEnvironments(c *Config) []string {
 			parent = n
 		} else {
 			s.ReadOnly = c.Servers[parent].ReadOnly
+			s.Permissions = c.Servers[parent].Permissions
 		}
 		if s.Environment.Default {
 			if seenDefault[parent] {

@@ -8,10 +8,13 @@ import (
 )
 
 // ToolAnnotations are the hints an MCP server declares about one of its tools
-// (read-only, destructive…). They are the server's own claims, never verified,
-// so they may only TIGHTEN a decision: a destructive tool goes to the user
-// instead of the auto-mode judge, and the judge sees them as a hint. A
-// read-only hint never loosens anything.
+// (read-only, destructive…). They are the server's own claims, never verified:
+// on their own they only TIGHTEN a decision (a destructive tool goes to the
+// user instead of the auto-mode judge, and the judge sees them as a hint). The
+// one way they loosen anything is a connector's Permissions setting, chosen by
+// the user: Automatic allows a tool that is not destructive (no annotation
+// counts as not destructive), Read only allows a tool with readOnlyHint that is
+// not destructive.
 type ToolAnnotations = mcp.ToolAnnotations
 
 // annotatedTool mirrors internal/mcp.AnnotatedTool (this package must not
@@ -54,4 +57,35 @@ type SignInPlaceholder interface {
 func IsSignInPlaceholder(t tool.Tool) bool {
 	p, ok := t.(SignInPlaceholder)
 	return ok && p.OmnisSignInPlaceholder()
+}
+
+// ConnectorDefaultAllows is the default rule for an MCP tool no permission
+// rule matched, given its server's `permissions` setting: "" (automatic)
+// allows unless the tool is destructive, "allow" always allows, "read_only"
+// allows only a tool marked read-only, "ask" and any other value never do.
+func ConnectorDefaultAllows(permissions string, ann *ToolAnnotations) bool {
+	switch permissions {
+	case "":
+		return !IsDestructive(ann)
+	case "allow":
+		return true
+	case "read_only":
+		return ann != nil && ann.ReadOnlyHint && !IsDestructive(ann)
+	}
+	return false
+}
+
+// connectorPermissioned mirrors the method internal/mcp's tools carry.
+type connectorPermissioned interface {
+	MCPConnectorPermissions() string
+}
+
+// ConnectorAllows applies ConnectorDefaultAllows to t using its server's
+// setting; a tool that is not an MCP tool never qualifies.
+func ConnectorAllows(t tool.Tool) bool {
+	cp, ok := t.(connectorPermissioned)
+	if !ok {
+		return false
+	}
+	return ConnectorDefaultAllows(cp.MCPConnectorPermissions(), AnnotationsOf(t))
 }

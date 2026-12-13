@@ -1775,6 +1775,7 @@ func ResolveRuntimeSettings(opts Options) (RuntimeSettings, error) {
 		out.Agents[i].PromptProfile = resolvedProfile(out.Agents[i].PromptProfile)
 	}
 	out.ConfigWarnings = append(out.ConfigWarnings, profileWarnings(modelsCfg.Models)...)
+	out.ConfigWarnings = append(out.ConfigWarnings, mcpPermissionWarnings(cfg)...)
 	if ref := out.StopJudgeModelRef; ref != "" {
 		if _, ok := out.Models[ref]; !ok {
 			out.ConfigWarnings = append(out.ConfigWarnings, fmt.Sprintf("stop_judge_model_ref %q is not in the model catalogue; the stop judge uses the evaluator model", ref))
@@ -2058,4 +2059,35 @@ func profileWarnings(models map[string]ModelEntry) []string {
 	}
 	sort.Strings(warns)
 	return warns
+}
+
+// mcpPermissionWarnings reports MCP servers whose `permissions` value is not
+// one of "", allow, read_only, ask (such a server is treated as "ask"). An
+// unreadable MCP config gives no warning here: other paths report it.
+func mcpPermissionWarnings(cfg runtimeConfigFile) []string {
+	var mc *mcpcfg.Config
+	var err error
+	if p := strings.TrimSpace(cfg.MCPConfigPath); p != "" {
+		mc, err = mcpcfg.Load(p)
+	} else {
+		mc, err = mcpcfg.LoadMerged()
+	}
+	if err != nil || mc == nil {
+		return nil
+	}
+	names := make([]string, 0, len(mc.Servers))
+	for n := range mc.Servers {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	var out []string
+	for _, n := range names {
+		if e := mc.Servers[n].Environment; e != nil && e.Of != "" {
+			continue // inherited from the connector's parent: warned there
+		}
+		if _, ok := mcpcfg.NormalizePermissions(mc.Servers[n].Permissions); !ok {
+			out = append(out, fmt.Sprintf("mcp server %q: unknown permissions %q; treated as \"ask\"", n, mc.Servers[n].Permissions))
+		}
+	}
+	return out
 }

@@ -183,6 +183,17 @@ func (p *Pool) newestEntry(server string) *poolEntry {
 	return best
 }
 
+// ConnectorPermissions returns the normalized `permissions` setting of the
+// newest pooled configuration named server ("" automatic, allow, read_only,
+// ask). An unknown server reads as "ask" with ok=false.
+func (p *Pool) ConnectorPermissions(server string) (perm string, ok bool) {
+	e := p.newestEntry(server)
+	if e == nil {
+		return "ask", false
+	}
+	return e.srv.effectivePermissions(), true
+}
+
 // appEntry returns server's pool entry when MCP Apps are on for it.
 func (p *Pool) appEntry(server string) (*poolEntry, error) {
 	e := p.newestEntry(server)

@@ -128,3 +128,10 @@ test("removeEnvironment of the last environment leaves a plain server", () => {
   assert.deepEqual(r.inputs.map((i) => i.id), ["tok"]);
   assert.throws(() => M.removeEnvironment(r, "ia"));
 });
+
+test("addEnvironment does not copy permissions: the runtime takes the parent's", () => {
+  const b = base();
+  b.servers.ia.permissions = "read_only";
+  const r = M.addEnvironment(b, "ia", { label: "Lab", url: "https://l/mcp" });
+  assert.equal("permissions" in r.doc.servers["ia-lab"], false);
+});

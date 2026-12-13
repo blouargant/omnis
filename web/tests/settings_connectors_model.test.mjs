@@ -276,3 +276,35 @@ test("signInNeeded", () => {
   assert.equal(M.signInNeeded({ auth: "oauth" }, [], "s"), false);
   assert.equal(M.signInNeeded({}, [{ name: "s", state: "needs_auth" }], "s"), false);
 });
+
+test("mcpPageValues/Edit permissions: written only when not automatic", () => {
+  assert.equal(M.mcpPageValues({ command: "x" }, "a").permissions, "auto");
+  assert.equal(M.mcpPageValues({ command: "x", permissions: "read_only" }, "a").permissions, "read_only");
+  assert.equal(M.mcpPageValues({ command: "x", permissions: "bogus" }, "a").permissions, "ask");
+  const s = { command: "x", foo: 1 };
+  const init = M.mcpPageValues(s, "a");
+  for (const v of ["allow", "read_only", "ask"]) {
+    assert.equal(M.mcpPageEdit(s, init, { ...init, permissions: v }).permissions, v);
+  }
+  assert.equal("permissions" in M.mcpPageEdit(s, init, { ...init, permissions: "auto" }), false);
+  const s2 = { command: "x", permissions: "allow" };
+  const init2 = M.mcpPageValues(s2, "a");
+  // A stored value is overridden by an explicit "" (= automatic): deleting the
+  // key could not undo a value a lower config layer sets.
+  assert.equal(M.mcpPageEdit(s2, init2, { ...init2, permissions: "auto" }).permissions, "");
+  assert.deepEqual(M.mcpPageEdit(s2, init2, { ...init2 }), s2);
+  // Stored "" stays "" when nothing changes; auto over an absent key writes nothing.
+  const s3 = { command: "x", permissions: "" };
+  const init3 = M.mcpPageValues(s3, "a");
+  assert.deepEqual(M.mcpPageEdit(s3, init3, { ...init3 }), s3);
+});
+
+test("mcpPageEdit never writes permissions on an environment", () => {
+  const env = { type: "http", url: "https://l/mcp", environment: { of: "ia", label: "Lab" } };
+  const init = M.mcpPageValues(env, "ia-lab");
+  const out = M.mcpPageEdit(env, init, { ...init, permissions: "allow" });
+  assert.equal("permissions" in out, false);
+  const withStale = { ...env, permissions: "allow" };
+  const out2 = M.mcpPageEdit(withStale, M.mcpPageValues(withStale, "x"), { ...init, permissions: "ask" });
+  assert.equal(out2.permissions, "allow");
+});

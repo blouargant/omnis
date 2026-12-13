@@ -123,6 +123,7 @@ func (p *Pool) Acquire(s Server, inputs []Input) (*Handle, error) {
 	}))
 	set := newServerToolset(s.Name, client, transport)
 	set.appsOff = !s.appsOn()
+	set.permissions = s.effectivePermissions()
 	set.onList = p.recordTools
 	cached = newCachedToolset(s.Name, set)
 	h := &Handle{Name: s.Name, Toolset: cached, Cached: cached, ReadOnly: s.ReadOnly, Deferred: s.Deferred, Environment: copyEnvironment(s.Environment), key: key, set: set}
@@ -212,6 +213,9 @@ func configKey(s Server) string {
 	h := sha256.New()
 	if s.ReadOnly {
 		h.Write([]byte("read_only\x00"))
+	}
+	if p := s.effectivePermissions(); p != "" {
+		h.Write([]byte("permissions=" + p + "\x00"))
 	}
 	if !s.appsOn() {
 		h.Write([]byte("apps=false\x00"))

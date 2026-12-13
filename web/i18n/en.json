@@ -1748,5 +1748,12 @@
   "collections.servers.uncheckedIntro": "omnis has not contacted this server yet, so it could not check whether its tools have the same names as those of the other MCP servers. If they do, the collection server's tools replace the agent's own.",
   "collections.servers.validate": "Validate",
   "collections.servers.refuse": "Refuse",
-  "env.collectionBadge": "collection"
+  "env.collectionBadge": "collection",
+  "set.mcp.permissions": "Permissions",
+  "set.mcp.permissionsAuto": "Automatic",
+  "set.mcp.permissionsAllow": "Allow all",
+  "set.mcp.permissionsReadOnly": "Read only",
+  "set.mcp.permissionsAsk": "Always ask",
+  "set.mcp.permissionsHint": "Automatic runs every tool without asking except those the server marks destructive (a tool with no annotation counts as not destructive); Read only runs only tools the server marks read-only and not destructive. Your own permission rules always apply first.",
+  "set.mcp.permissionsOf": "Permissions: {value} (set on {parent})"
 }
