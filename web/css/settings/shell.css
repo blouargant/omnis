@@ -286,6 +286,9 @@ textarea.sx-input { resize: vertical; padding: var(--space-2) var(--space-3); li
 /* Page form (ui.pageForm): Apply / Reset bar, always shown, stuck to the
    bottom of the page scroller. */
 .sx-form-bar { position: sticky; bottom: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-top: var(--space-4); padding: var(--space-3) 0; background: var(--bg); border-top: 1px solid var(--border); }
+/* Room on the right for the Settings assistant button, which floats over the
+   bottom-right corner of the page. */
+.sx-form-bar { padding-right: 4rem; }
 .sx-form-status { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
 .sx-form-note { font-size: var(--fs-sm); color: var(--text-muted); }
 .sx-form-note[hidden] { display: none; }
@@ -297,6 +300,7 @@ textarea.sx-input { resize: vertical; padding: var(--space-2) var(--space-3); li
 /* A warning banner at the top of a detail page (sign-in needed). */
 .sx-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); margin: 0 0 var(--space-4); padding: var(--space-3); font-size: var(--fs-sm); color: var(--warn-fg); background: var(--warn-bg); border: 1px solid var(--warn-border); border-radius: var(--radius-sm); }
 .sx-banner-text { font-weight: 600; }
+.sx-banner .sx-connect { background: var(--accent); color: #ffffff; border-color: var(--accent); }
 
 /* Connectors page (web/settings/connectors.js): notes under the list and the
    add/import dialogs (built in the app's .ui-modal shell). */

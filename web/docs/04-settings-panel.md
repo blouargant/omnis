@@ -79,6 +79,9 @@ There is no global Save button.
 - Some changes ask first: a change to a credential (an API key, a base URL, an
   MCP server's environment or headers), every change in **Permissions** and
   **Hooks**, deleting anything.
+- **A connector's page** (an MCP server or an A2A peer) is one form: nothing
+  is saved until you click **Apply** at the bottom of the page; **Reset** puts
+  the saved values back. Both stay greyed while nothing has changed.
 - **Skills & commands**, **Automations** (except Pause / Resume),
   **Registries** and the plugin switch save only when you act (Save, Run,
   Install, Delete) and have no Undo.
@@ -246,17 +249,23 @@ A2A peer, Import MCP JSON) on All, **Add MCP server…** and **Import MCP JSON�
 (paste a snippet from another tool; Undo is kept) on MCP, **Add A2A peer…** on
 A2A. The **⋯** menu holds **Inputs** and **Edit as JSON**.
 
-Opening a row shows its page:
+Opening a row shows its page. Its settings form one whole: change what you
+need, then click **Apply** in the bar at the bottom of the page (or **Reset**
+to drop the changes). Apply and Reset stay greyed until something changes, and
+leaving the page with changes not applied asks first. Actions — **Connect**,
+**Sync**, the environment buttons, Duplicate, Delete — take effect at once.
 
+- **Sign-in needed** — when an OAuth server is not signed in for your account,
+  a banner at the top of the page says so, with a **Connect** button.
 - **General** — **Type** (stdio or http), **Load tools** (automatic, always on
-  demand, always declared) and **Apps** (automatic or off): choices saved at
-  once. Read-only lines show when the server is marked read-only or requires a
-  program; change those in the JSON.
-- **Connection** — command, args, env (or URL and headers) with **Save** /
-  **Cancel**. You can rename a connector; the page warns when agents still use
-  the old name.
+  demand, always declared) and **Apps** (automatic or off). Read-only lines
+  show when the server is marked read-only or requires a program; change those
+  in the JSON.
+- **Connection** — name, command, args, env (or URL and headers). You can
+  rename a connector; the page warns when agents still use the old name.
 - **Authentication** — for HTTP servers, static headers or OAuth (client id,
-  scopes); for OAuth servers, **Connect** / **Sign out** for your own account.
+  scopes). Choosing OAuth says a sign-in will be needed after Apply; once
+  applied, **Connect** / **Sign out** act for your own account.
 - **Skills** (HTTP servers) — whether to sync the skills the server publishes
   (automatic or off), the skills it has, the last sync, and **Sync**.
 - **A2A peers** — URL, description, default squad, session name, "create session

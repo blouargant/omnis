@@ -1732,5 +1732,7 @@
   "set.perms.empty": "Noch keine Regel. Eine Regel erlaubt, erfragt oder verweigert einen Werkzeugaufruf.",
   "set.form.apply": "Anwenden",
   "set.form.reset": "Zurücksetzen",
-  "set.form.unsaved": "Nicht angewendete Änderungen"
+  "set.form.unsaved": "Nicht angewendete Änderungen",
+  "set.conn.signInBanner": "Anmeldung erforderlich: Dieser Server verwendet OAuth.",
+  "set.conn.oauthAfterApply": "Nach dem Anwenden müssen Sie sich bei diesem Server anmelden."
 }

@@ -1732,5 +1732,7 @@
   "set.perms.empty": "No rule yet. A rule allows, asks for or denies a tool call.",
   "set.form.apply": "Apply",
   "set.form.reset": "Reset",
-  "set.form.unsaved": "Unsaved changes"
+  "set.form.unsaved": "Unsaved changes",
+  "set.conn.signInBanner": "Sign-in needed: this server uses OAuth.",
+  "set.conn.oauthAfterApply": "After Apply, you will need to sign in to this server."
 }

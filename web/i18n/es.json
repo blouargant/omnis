@@ -1732,5 +1732,7 @@
   "set.perms.empty": "Aún no hay regla. Una regla permite, pregunta o deniega una llamada a herramienta.",
   "set.form.apply": "Aplicar",
   "set.form.reset": "Restablecer",
-  "set.form.unsaved": "Cambios sin aplicar"
+  "set.form.unsaved": "Cambios sin aplicar",
+  "set.conn.signInBanner": "Inicio de sesión necesario: este servidor usa OAuth.",
+  "set.conn.oauthAfterApply": "Tras Aplicar, tendrá que iniciar sesión en este servidor."
 }

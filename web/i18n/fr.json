@@ -1732,5 +1732,7 @@
   "set.perms.empty": "Aucune règle pour l'instant. Une règle autorise, demande ou refuse un appel d'outil.",
   "set.form.apply": "Appliquer",
   "set.form.reset": "Réinitialiser",
-  "set.form.unsaved": "Modifications non appliquées"
+  "set.form.unsaved": "Modifications non appliquées",
+  "set.conn.signInBanner": "Connexion requise : ce serveur utilise OAuth.",
+  "set.conn.oauthAfterApply": "Après Appliquer, il faudra vous connecter à ce serveur."
 }
