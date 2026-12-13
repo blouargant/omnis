@@ -78,3 +78,17 @@ func TestPooledToolsReportPermissions(t *testing.T) {
 		t.Fatalf("OAuth owner connection tool did not report normalized setting")
 	}
 }
+
+func TestPoolConnectorPermissions(t *testing.T) {
+	p := NewPool(nil)
+	if perm, ok := p.ConnectorPermissions("echo"); ok || perm != "ask" {
+		t.Fatalf("unknown server = %q,%v", perm, ok)
+	}
+	s := Server{Name: "echo", Command: "/bin/echo", Args: []string{"hi"}, Permissions: " Read_Only"}
+	if _, err := p.Acquire(s, nil); err != nil {
+		t.Fatal(err)
+	}
+	if perm, ok := p.ConnectorPermissions("echo"); !ok || perm != "read_only" {
+		t.Fatalf("pooled server = %q,%v", perm, ok)
+	}
+}

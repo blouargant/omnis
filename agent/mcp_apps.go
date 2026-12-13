@@ -88,6 +88,25 @@ var appToolDestructive = func(m *Manager, server, tool string) bool {
 	return permissions.IsDestructive(t.Annotations)
 }
 
+// appToolConnector describes the app tool's server for the gate's connector
+// default: the server's normalized `permissions` setting and the tool's
+// annotations. Nil (no pool, unknown server or tool) ⇒ no default, the call
+// asks. A test seam over the MCP pool.
+var appToolConnector = func(m *Manager, server, tool string) *permissions.ExternalConnector {
+	if m == nil || m.infra == nil || m.infra.MCPPool == nil {
+		return nil
+	}
+	t, ok := m.infra.MCPPool.AppTool(server, tool)
+	if !ok || t == nil {
+		return nil
+	}
+	perm, ok := m.infra.MCPPool.ConnectorPermissions(server)
+	if !ok {
+		return nil
+	}
+	return &permissions.ExternalConnector{Permissions: perm, Annotations: t.Annotations}
+}
+
 func (m *Manager) hooksEngine() *hooks.Reloader {
 	if m == nil || m.infra == nil {
 		return nil
@@ -140,7 +159,7 @@ func (m *Manager) CheckAppToolCall(ctx context.Context, sessionID, server, tool 
 		why := fmt.Sprintf("Requested by the %s app (a page shown in the chat), not by the agent. %s", server, reason)
 		return askPermissionCard(ctx, reg, sessionID, name, input, why)
 	}
-	return sq.PermGate.CheckExternal(ctx, sessionID, appCacheKey(server), name, tool, args, cwd, appToolDestructive(m, server, tool), ask)
+	return sq.PermGate.CheckExternal(ctx, sessionID, appCacheKey(server), name, tool, args, cwd, appToolDestructive(m, server, tool), appToolConnector(m, server, tool), ask)
 }
 
 // runAppPreHooks runs the PreToolUse hooks for an app call. ok=false refuses

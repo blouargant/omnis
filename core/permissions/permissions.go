@@ -1238,6 +1238,15 @@ func NewGate(cfg PluginConfig) (*Gate, error) {
 			logf("default-ask cleared sid=%q tool=%s", sid, name)
 			return nil, nil
 		}
+		// The MCP connector default: an MCP tool no rule matched runs when its
+		// server's `permissions` setting allows it. Only a mode-default ask
+		// (never in plan mode) or dontAsk's unmatched deny qualify, so a
+		// written deny/ask rule always wins; it runs before the auto judge.
+		if v.Unmatched && (decision == DecisionAsk && v.DefaultAsk ||
+			decision == DecisionDeny && mode == ModeDontAsk) && ConnectorAllows(t) {
+			logf("connector ALLOW sid=%q tool=%s", sid, name)
+			return nil, nil
+		}
 		switch decision {
 		case DecisionDeny:
 			logf("DENY sid=%q tool=%s reason=%q", sid, name, reason)

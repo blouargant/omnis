@@ -34,6 +34,9 @@ func defaultAskCleared(ctx context.Context) bool {
 // its server declares destructive) asks whatever the rules say, except a deny
 // and bypassPermissions; in dontAsk, where no card is ever shown, it is denied.
 //
+// conn, when not nil, applies the connector default (ConnectorDefaultAllows)
+// to a call no rule matched, before any card; forceAsk overrides it.
+//
 // toolName is the tool's permission name (mcp__<server>__<tool>); bareName,
 // when not empty, the bare MCP tool name: a deny or ask rule written for it
 // still applies, an allow rule written for it never does (an app's call had no
@@ -42,7 +45,7 @@ func defaultAskCleared(ctx context.Context) bool {
 // Session grants made here are kept under cacheKey only: they never cover an
 // agent's call, and an agent's grants never cover these. Persisted grants
 // ("in this project", "always") are ordinary rules and apply to both.
-func (g *Gate) CheckExternal(ctx context.Context, sessionID, cacheKey, toolName, bareName string, args map[string]any, cwd string, forceAsk bool, ask func(input, reason string) AskOutcome) (allowed bool, reason string) {
+func (g *Gate) CheckExternal(ctx context.Context, sessionID, cacheKey, toolName, bareName string, args map[string]any, cwd string, forceAsk bool, conn *ExternalConnector, ask func(input, reason string) AskOutcome) (allowed bool, reason string) {
 	if g == nil || g.cfg.Source == nil {
 		return false, "no permission gate"
 	}
@@ -56,6 +59,14 @@ func (g *Gate) CheckExternal(ctx context.Context, sessionID, cacheKey, toolName,
 	snap := g.cfg.Source.Snapshot()
 	mode := g.modeFor(snap, sessionID)
 	v := snap.checkToolVerdict(toolName, bareName, true, args, cwd, mode)
+	// The connector default: no rule matched (a mode-default ask, or dontAsk's
+	// unmatched deny) and the server's setting allows the tool. A tool its
+	// server declares destructive (forceAsk) keeps asking, even under "allow".
+	if !forceAsk && conn != nil && v.Unmatched &&
+		(v.Decision == DecisionAsk && v.DefaultAsk || v.Decision == DecisionDeny && mode == ModeDontAsk) &&
+		ConnectorDefaultAllows(conn.Permissions, conn.Annotations) {
+		return true, "allowed by the connector's default"
+	}
 	if v.Decision == DecisionDeny {
 		return false, v.Reason
 	}
@@ -116,6 +127,14 @@ func (g *Gate) CheckExternal(ctx context.Context, sessionID, cacheKey, toolName,
 		return true, "allowed always by the user"
 	}
 	return false, fmt.Sprintf("[REJECTED BY USER] %s", toolName)
+}
+
+// ExternalConnector describes the MCP server of an external call for the
+// connector default: its normalized `permissions` setting and the tool's
+// annotations. Nil ⇒ no connector default (the call asks as before).
+type ExternalConnector struct {
+	Permissions string
+	Annotations *ToolAnnotations
 }
 
 func (g *Gate) persist(toolName, input, cwd string) {
