@@ -269,6 +269,7 @@ func toolsForAgentConfig(ctx context.Context, cfg RuntimeAgentConfig, runtime Ru
 	// The collection toolset (appended after the loop) is built first: the
 	// agent's own MCP mounts hide the tool names it provides.
 	var collTS *collectionToolset
+	collAppended := false
 	if cfg.CollectionConnectors {
 		collTS = newCollectionToolset(cfg.Name, leaderMCPHandles, cfg.ReadOnly)
 	}
@@ -290,6 +291,13 @@ func toolsForAgentConfig(ctx context.Context, cfg RuntimeAgentConfig, runtime Ru
 			// A collection tool replaces the agent's own tool of the same
 			// name (agent/collection_mcp.go), deferred or not.
 			mounted = filterMountsForCollection(mounted, collTS)
+			// The collection toolset goes before the own MCP toolsets: ADK
+			// lists toolsets in order, so its Tools refreshes the names the
+			// filters read in the same model call.
+			if collTS != nil && !collAppended {
+				toolsets = append(toolsets, collTS)
+				collAppended = true
+			}
 			toolsets = append(toolsets, mcpMountToolsets(mounted, runtime.MCPDeferredBudget)...)
 			mayDeferMCP = mcpMountMayDeferNames(mounted, runtime.MCPDeferredBudget)
 		case "Skill":
@@ -458,7 +466,7 @@ func toolsForAgentConfig(ctx context.Context, cfg RuntimeAgentConfig, runtime Ru
 	// resolved per model call against the squad's global handles, never the
 	// agent's own mcp_config_path. Declares nothing for a session whose
 	// collection lists no server, and adds no instruction text.
-	if collTS != nil {
+	if collTS != nil && !collAppended {
 		toolsets = append(toolsets, collTS)
 	}
 

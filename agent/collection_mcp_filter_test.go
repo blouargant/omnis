@@ -154,3 +154,20 @@ func TestCollectionFilterKeepsEnvironmentToolsetVisible(t *testing.T) {
 		t.Fatalf("deferred: env toolsets %v", got)
 	}
 }
+
+func TestCollectionFilterFreshNamesWhenListingRecoversMidInvocation(t *testing.T) {
+	_, _, _, testL, hs := labTestHandles(t)
+	testL.set(func(f *fakeListing) { f.fail = true })
+	withCollectionServers(t, map[string][]string{"s1": {"test"}})
+	cfg := RuntimeAgentConfig{Name: "lead", Tools: []string{"mcp"}, MCPServers: []string{"lab"}, CollectionConnectors: true}
+	_, ts, _, _ := toolsForAgentConfig(context.Background(), cfg, RuntimeSettings{}, nil, hs, nil, nil, nil, nil, nil, nil)
+	// First model call of invocation i1: test fails to list, lab's run shown.
+	if n, run := countNamed(toolsOf(t, ts, "s1"), "run"); n != 1 || run.Description() != "run on lab" {
+		t.Fatalf("call 1: run x%d", n)
+	}
+	// Second model call, same invocation: test lists again.
+	testL.set(func(f *fakeListing) { f.fail = false })
+	if n, run := countNamed(toolsOf(t, ts, "s1"), "run"); n != 1 || run.Description() != "run on test" {
+		t.Fatalf("call 2: run x%d", n)
+	}
+}

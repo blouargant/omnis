@@ -255,14 +255,18 @@ func (t *collectionToolset) list(ctx adk.ReadonlyContext) ([]tool.Tool, map[stri
 	return out, names, nil
 }
 
-// Tools returns the session's collection tools (none without servers).
+// Tools returns the session's collection tools (none without servers). It
+// always stores the names it just computed for this (session, invocation):
+// the toolset sits before the agent's own MCP toolsets, so their filters,
+// called after it in the same model call, read fresh names even when a
+// server's listing changed since an earlier call of the invocation.
 func (t *collectionToolset) Tools(ctx adk.ReadonlyContext) ([]tool.Tool, error) {
 	out, names, err := t.list(ctx)
-	if err != nil || names == nil {
-		return out, err
+	if names == nil {
+		names = map[string]string{}
 	}
 	t.storeNames(namesKey(ctx), names)
-	return out, nil
+	return out, err
 }
 
 // ToolNames maps each collection tool name of this call's session to its
@@ -412,6 +416,8 @@ func filterMountsForCollection(mounts []mcpMount, coll *collectionToolset) []mcp
 			m.Listing = listing
 		}
 		if m.Toolset != nil {
+			// Interface comparison: true only when Toolset and Listing are the
+			// same pointer (an environment toolset), which all MCP toolsets are.
 			if listing != nil && m.Toolset == tool.Toolset(listing.listing) {
 				m.Toolset = listing
 			} else {
