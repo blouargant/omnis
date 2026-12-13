@@ -9180,7 +9180,7 @@ async function fetchSessionMeta(id) {
   return null;
 }
 
-// openCollectionCtxMenu offers Edit context / Rename / Change colour / Archive /
+// openCollectionCtxMenu offers Edit / Rename / Change colour / Archive /
 // Delete for a user collection, reusing the themed context-menu renderer shared with
 // the Folders/session menus. General offers its memories and Select.
 function openCollectionCtxMenu(ev, c) {
@@ -9193,7 +9193,7 @@ function openCollectionCtxMenu(ev, c) {
     return;
   }
   showFolderCtxMenu(ev, [
-    [tr("collections.editContext"), () => editCollectionContext(c), { icon: ICON_FOLDER }],
+    [tr("collections.edit"), () => editCollectionContext(c), { icon: ICON_FOLDER }],
     [tr("common.rename"), () => renameCollection(c.name), { icon: ICON_RENAME }],
     [tr("collections.changeIconColor"), () => changeCollectionColor(c), { icon: ICON_SWATCH }],
     SEP,
@@ -9204,10 +9204,12 @@ function openCollectionCtxMenu(ev, c) {
   ]);
 }
 
-// editCollectionContext loads a collection's snapshot (per-session defaults +
-// instructions) and opens the context editor. Saving splits the write: scalars
-// (squad/cwd) via PATCH, instructions via PUT …/context. The memories are saved
-// one by one from the dialog's memory list, not by its Save button.
+// editCollectionContext loads a collection's snapshot (name, colour, icon,
+// per-session defaults, instructions) and opens the collection editor. Saving
+// splits the write: name/colour/icon/squad/cwd via one PATCH (only the name,
+// colour and icon that changed are sent, so a failed snapshot load never wipes
+// them), instructions via PUT …/context under the (possibly new) name. The
+// memories are saved one by one from the dialog's memory list, not by Save.
 // opts.focusMemory scrolls the dialog to its memory section.
 async function editCollectionContext(c, opts = {}) {
   let snap = {};
@@ -9215,29 +9217,41 @@ async function editCollectionContext(c, opts = {}) {
     const res = await apiFetch(`/api/collections/${encodeURIComponent(c.name)}/context`);
     if (res.ok) snap = await res.json();
   } catch (e) { console.error(e); }
-  const chosen = await collectionContextDialog(c.name, snap, opts);
+  const initial = {
+    color: snap.color ?? c.color ?? "",
+    icon: snap.icon ?? c.icon ?? "",
+  };
+  const chosen = await collectionContextDialog(c.name, { ...snap, ...initial }, opts);
   if (chosen == null) return;
+  const patch = { squad: chosen.squad, cwd: chosen.cwd };
+  if (chosen.name && chosen.name !== c.name) patch.name = chosen.name;
+  if (chosen.color !== initial.color) patch.color = chosen.color;
+  if (chosen.icon !== initial.icon) patch.icon = chosen.icon;
   try {
     const p = await apiFetch(`/api/collections/${encodeURIComponent(c.name)}`, {
       method: "PATCH",
-      body: JSON.stringify({ squad: chosen.squad, cwd: chosen.cwd }),
+      body: JSON.stringify(patch),
     });
+    const pb = await p.json().catch(() => ({}));
     if (!p.ok) {
-      const b = await p.json().catch(() => ({}));
-      showToast(b.error || tr("collections.contextFailed"), "err");
+      showToast(pb.error || tr("collections.contextFailed"), "err");
       return;
     }
-    const q = await apiFetch(`/api/collections/${encodeURIComponent(c.name)}/context`, {
+    const current = pb.name || patch.name || c.name;
+    if (current !== c.name) renameGroupKey(c.name, current);
+    const q = await apiFetch(`/api/collections/${encodeURIComponent(current)}/context`, {
       method: "PUT",
       body: JSON.stringify({ instructions: chosen.instructions }),
     });
     if (!q.ok) {
       const b = await q.json().catch(() => ({}));
       showToast(b.error || tr("collections.contextFailed"), "err");
+      if (current !== c.name) { await loadCollections(); await loadSessions(); }
       return;
     }
     showToast(tr("collections.contextSaved"), "ok");
     await loadCollections();
+    if (current !== c.name) await loadSessions(); // member sessions now carry the new name
   } catch (e) { console.error(e); }
 }
 
@@ -9483,16 +9497,16 @@ function ccHelpButton(text) {
   return btn;
 }
 
-// collectionContextDialog is the per-collection context editor: a starting-squad
-// picker + default-folder field (the seeded per-session defaults), the
-// instructions textarea, and the collection's memory list (each memory saved or
-// deleted on its own, see buildMemoryList). Resolves { squad, cwd, instructions }
-// or null. opts.memoryOnly (General) shows the memory list alone and resolves
+// collectionContextDialog is the collection editor: name, colour and icon, a
+// starting-squad picker + default-folder field (the seeded per-session
+// defaults), the instructions textarea, and the collection's memory list (each
+// memory saved or deleted on its own, see buildMemoryList). Resolves
+// { name, color, icon, squad, cwd, instructions } or null. opts.memoryOnly (General) shows the memory list alone and resolves
 // null; opts.focusMemory scrolls to the memory list.
 function collectionContextDialog(name, snap, opts = {}) {
   return new Promise((resolve) => {
     const memoryOnly = !!opts.memoryOnly;
-    const overlay = uiModalShell(tr(memoryOnly ? "collections.memoryTitle" : "collections.contextTitle", { name: collectionLabel(name) }));
+    const overlay = uiModalShell(tr(memoryOnly ? "collections.memoryTitle" : "collections.editTitle", { name: collectionLabel(name) }));
     overlay.querySelector(".ui-modal").classList.add("collection-ctx-modal");
     if (memoryOnly) overlay.querySelector(".ui-modal").classList.add("cc-memory-only");
     const body = overlay.querySelector(".user-cmd-modal-body");
@@ -9511,6 +9525,13 @@ function collectionContextDialog(name, snap, opts = {}) {
         <div class="cc-mem-list"></div>
       </div>`;
     body.innerHTML = memoryOnly ? memSection : `
+      <div class="cc-identity">
+        <label class="user-cmd-field">
+          <span class="user-cmd-field-label">${escHtml(tr("collections.name"))}</span>
+          <input type="text" class="cc-name" autocomplete="off" spellcheck="false" placeholder="${escHtml(tr("collections.namePlaceholder"))}" />
+        </label>
+        <div class="cc-look"></div>
+      </div>
       <div class="cc-defaults-row">
         <label class="user-cmd-field">
           <span class="user-cmd-field-label cc-label-row cc-squad-label">${escHtml(tr("collections.defaultSquad"))}</span>
@@ -9529,7 +9550,12 @@ function collectionContextDialog(name, snap, opts = {}) {
     // fill it, and how it differs from the other — so a user knows when to reach
     // for Instructions (how the agent should behave) vs Memory (durable facts).
     body.querySelector(".cc-mem-label").prepend(ccHelpButton(tr("collections.memoryHelp")));
+    let look = null;
     if (!memoryOnly) {
+      body.querySelector(".cc-name").value = name;
+      look = buildCollectionLook(body.querySelector(".cc-look"), {
+        color: snap.color || "", icon: snap.icon || "", existing: true, nameFn: () => name,
+      });
       body.querySelector(".cc-cwd").value = snap.cwd || "";
       body.querySelector(".cc-instr").value = snap.instructions || "";
       body.querySelector(".cc-squad-label").prepend(ccHelpButton(tr("collections.defaultSquadHelp")));
@@ -9572,11 +9598,18 @@ function collectionContextDialog(name, snap, opts = {}) {
       closing = false;
       if (go) close(typeof val === "function" ? val() : val);
     };
-    const submit = () => tryClose(() => ({
+    const submit = () => {
+      const nameEl = body.querySelector(".cc-name");
+      if (!nameEl.value.trim()) { nameEl.focus(); return; }
+      tryClose(() => ({
+      name: nameEl.value.trim(),
+      color: look.color(),
+      icon: look.icon(),
       squad: body.querySelector(".cc-squad").value,
       cwd: body.querySelector(".cc-cwd").value.trim(),
       instructions: body.querySelector(".cc-instr").value,
-    }));
+      }));
+    };
     if (!memoryOnly) ok.addEventListener("click", submit);
     cancel.addEventListener("click", () => tryClose(null));
     overlay.querySelector(".ui-modal-close").addEventListener("click", () => tryClose(null));
@@ -9588,6 +9621,7 @@ function collectionContextDialog(name, snap, opts = {}) {
         if (_ccModalBusy) return; // the child uiConfirm handles this Escape
         e.preventDefault();
         if (_ccHelpPopup) { closeCcHelpPopup(); return; }
+        if (look && look.pickerOpen()) { look.closePicker(); return; }
         tryClose(null);
       }
     };
@@ -10049,65 +10083,83 @@ function wireCollectionAssistant(overlay, name) {
   form.addEventListener("submit", (e) => { e.preventDefault(); send(); });
 }
 
+// buildCollectionLook fills host with the colour swatch grid (including a "no
+// colour" chip) and the icon field (a button unfolding the icon picker). nameFn
+// gives the collection's name for the picker's suggestions; existing says the
+// collection is already saved under that name. Returns the current choices and
+// the picker's state, so the dialog's Escape can fold the picker first.
+function buildCollectionLook(host, { color = "", icon = "", nameFn = () => "", existing = false }) {
+  const swatches = [
+    `<button type="button" class="collection-swatch collection-swatch-none" data-color="" data-tip="${escHtml(tr("collections.noColor"))}" aria-label="${escHtml(tr("collections.noColor"))}"></button>`,
+    ...COLLECTION_COLORS.map((k) =>
+      `<button type="button" class="collection-swatch" data-color="${k}" style="--sw: var(--collection-${k})" aria-label="${k}"></button>`),
+  ].join("");
+  host.insertAdjacentHTML("beforeend", `
+    <div class="collection-color-field">
+      <span class="collection-color-label">${escHtml(tr("collections.color"))}</span>
+      <div class="collection-swatches">${swatches}</div>
+    </div>
+    <div class="collection-icon-field">
+      <span class="collection-color-label">${escHtml(tr("collections.icon"))}</span>
+      <button type="button" class="collection-icon-btn" aria-expanded="false"></button>
+      <div class="icon-picker" hidden></div>
+    </div>`);
+  let selIcon = icon || "";
+  const iconBtn = host.querySelector(".collection-icon-btn");
+  const pickerEl = host.querySelector(".icon-picker");
+  const paintIcon = () => {
+    iconBtn.innerHTML = `<span class="collection-icon-preview">${collectionGlyph({ icon: selIcon })}</span><span>${escHtml(selIcon || tr("collections.iconNone"))}</span>`;
+    iconBtn.setAttribute("data-tip", tr("collections.iconChoose"));
+  };
+  paintIcon();
+  let picker = null;
+  const closePicker = () => { pickerEl.hidden = true; iconBtn.setAttribute("aria-expanded", "false"); };
+  iconBtn.addEventListener("click", () => {
+    if (!pickerEl.hidden) { closePicker(); return; }
+    pickerEl.hidden = false;
+    iconBtn.setAttribute("aria-expanded", "true");
+    const forName = nameFn();
+    if (!picker || picker.forName !== forName) {
+      picker = buildIconPicker(pickerEl, {
+        current: selIcon,
+        existing,
+        name: forName,
+        onPick: (ic) => { selIcon = ic; paintIcon(); closePicker(); iconBtn.focus(); },
+      });
+      picker.forName = forName;
+    }
+    picker.focus();
+  });
+  let sel = COLLECTION_COLORS.includes(color) ? color : "";
+  const swEls = [...host.querySelectorAll(".collection-swatch")];
+  const paint = () => swEls.forEach((el) => el.classList.toggle("selected", el.dataset.color === sel));
+  paint();
+  swEls.forEach((el) => el.addEventListener("click", () => { sel = el.dataset.color; paint(); }));
+  return {
+    color: () => sel,
+    icon: () => selIcon,
+    pickerEl,
+    pickerOpen: () => !pickerEl.hidden,
+    closePicker: () => { closePicker(); iconBtn.focus(); },
+  };
+}
+
 // collectionDialog shows a themed modal to create or recolour a collection: an
-// optional name field plus the palette swatch grid (including a "no colour"
-// chip). Resolves { name, color } (color = a palette key or "") or null.
+// optional name field plus the colour and icon fields (buildCollectionLook).
+// Resolves { name, color, icon } (color = a palette key or "") or null.
 function collectionDialog({ title, name = "", color = "", icon = "", withName = true, confirmText }) {
   return new Promise((resolve) => {
     const overlay = uiModalShell(title);
     const body = overlay.querySelector(".user-cmd-modal-body");
-    const nameField = withName
+    body.innerHTML = withName
       ? `<label class="user-cmd-field"><span class="user-cmd-field-label">${escHtml(tr("collections.name"))}</span><input type="text" autocomplete="off" spellcheck="false" placeholder="${escHtml(tr("collections.namePlaceholder"))}" /></label>`
       : "";
-    const swatches = [
-      `<button type="button" class="collection-swatch collection-swatch-none" data-color="" data-tip="${escHtml(tr("collections.noColor"))}" aria-label="${escHtml(tr("collections.noColor"))}"></button>`,
-      ...COLLECTION_COLORS.map((k) =>
-        `<button type="button" class="collection-swatch" data-color="${k}" style="--sw: var(--collection-${k})" aria-label="${k}"></button>`),
-    ].join("");
-    body.innerHTML = `${nameField}
-      <div class="collection-color-field">
-        <span class="collection-color-label">${escHtml(tr("collections.color"))}</span>
-        <div class="collection-swatches">${swatches}</div>
-      </div>
-      <div class="collection-icon-field">
-        <span class="collection-color-label">${escHtml(tr("collections.icon"))}</span>
-        <button type="button" class="collection-icon-btn" aria-expanded="false"></button>
-        <div class="icon-picker" hidden></div>
-      </div>`;
     const input = body.querySelector("input");
     if (input) input.value = name;
-    // Icon: a button showing the current choice that unfolds the picker below.
-    let selIcon = icon || "";
-    const iconBtn = body.querySelector(".collection-icon-btn");
-    const pickerEl = body.querySelector(".icon-picker");
-    const paintIcon = () => {
-      iconBtn.innerHTML = `<span class="collection-icon-preview">${collectionGlyph({ icon: selIcon })}</span><span>${escHtml(selIcon || tr("collections.iconNone"))}</span>`;
-      iconBtn.setAttribute("data-tip", tr("collections.iconChoose"));
-    };
-    paintIcon();
-    let picker = null;
-    const closePicker = () => { pickerEl.hidden = true; iconBtn.setAttribute("aria-expanded", "false"); };
-    iconBtn.addEventListener("click", () => {
-      if (!pickerEl.hidden) { closePicker(); return; }
-      pickerEl.hidden = false;
-      iconBtn.setAttribute("aria-expanded", "true");
-      const forName = withName ? (input ? input.value.trim() : "") : name;
-      if (!picker || picker.forName !== forName) {
-        picker = buildIconPicker(pickerEl, {
-          current: selIcon,
-          existing: !withName,
-          name: forName,
-          onPick: (ic) => { selIcon = ic; paintIcon(); closePicker(); iconBtn.focus(); },
-        });
-        picker.forName = forName;
-      }
-      picker.focus();
+    const look = buildCollectionLook(body, {
+      color, icon, existing: !withName,
+      nameFn: () => (withName ? (input ? input.value.trim() : "") : name),
     });
-    let sel = COLLECTION_COLORS.includes(color) ? color : "";
-    const swEls = [...body.querySelectorAll(".collection-swatch")];
-    const paint = () => swEls.forEach((el) => el.classList.toggle("selected", el.dataset.color === sel));
-    paint();
-    swEls.forEach((el) => el.addEventListener("click", () => { sel = el.dataset.color; paint(); }));
     const ok = overlay.querySelector(".ui-modal-ok");
     ok.textContent = confirmText || tr("common.save");
     let done = false;
@@ -10115,7 +10167,7 @@ function collectionDialog({ title, name = "", color = "", icon = "", withName = 
     const submit = () => {
       const nm = input ? input.value.trim() : name;
       if (withName && !nm) { if (input) input.focus(); return; }
-      close({ name: nm, color: sel, icon: selIcon });
+      close({ name: nm, color: look.color(), icon: look.icon() });
     };
     ok.addEventListener("click", submit);
     overlay.querySelector(".ui-modal-cancel").addEventListener("click", () => close(null));
@@ -10125,10 +10177,10 @@ function collectionDialog({ title, name = "", color = "", icon = "", withName = 
       if (e.key === "Escape") {
         e.preventDefault();
         // Escape closes the icon picker first, the dialog only when it is folded.
-        if (!pickerEl.hidden) { closePicker(); iconBtn.focus(); } else close(null);
+        if (look.pickerOpen()) look.closePicker(); else close(null);
       }
       // Enter inside the icon picker belongs to it (ask the AI, pick a cell).
-      else if (e.key === "Enter" && !pickerEl.contains(e.target) && (!input || document.activeElement === input)) { e.preventDefault(); submit(); }
+      else if (e.key === "Enter" && !look.pickerEl.contains(e.target) && (!input || document.activeElement === input)) { e.preventDefault(); submit(); }
     };
     document.addEventListener("keydown", onKey, true);
     if (input) setTimeout(() => { input.focus(); input.select(); }, 0);
@@ -10568,7 +10620,7 @@ function openManageCollections() {
         acts.append(iconBtn(ICON_FOLDER, tr("collections.memoryMenu"), () => openCollectionMemory(GENERAL_COLLECTION)));
       } else {
         acts.append(
-          iconBtn(ICON_FOLDER, tr("collections.editContext"), () => editCollectionContext(c)),
+          iconBtn(ICON_FOLDER, tr("collections.edit"), () => editCollectionContext(c)),
           iconBtn(ICON_RENAME, tr("common.rename"), () => renameCollection(c.name)),
           iconBtn(ICON_SWATCH, tr("collections.changeIconColor"), () => changeCollectionColor(c)),
           iconBtn(ICON_ARCHIVE, tr("archive.archiveMenu"), () => archiveCollection(c)),

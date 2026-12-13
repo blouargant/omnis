@@ -5412,10 +5412,14 @@ routes are **removed**; a legacy `memory.md` is imported as a memory.)
   memory"). The `:name/context` sub-path nests under the `:name` param (normal
   pattern) — no route-tree clash.
 - **Web UI** ([web/app.js](web/app.js)): the collection rail context menu gained
-  **"Edit context…"** → `editCollectionContext` → `collectionContextDialog` (squad
-  `<select>` + cwd field + instructions textarea + the memory list,
+  **"Edit"** (`collections.edit`) → `editCollectionContext` → `collectionContextDialog`,
+  the whole collection editor (name + colour/icon via `buildCollectionLook`, shared
+  with `collectionDialog`; squad `<select>` + cwd field + instructions textarea +
+  the memory list,
   `.collection-ctx-modal` in [web/css/features/dialogs.css](web/css/features/dialogs.css));
-  Save = PATCH (scalars) then PUT `…/context` (instructions); memories are saved
+  Save = one PATCH (squad/cwd, plus name/colour/icon only when changed, so a failed
+  snapshot load never clears them) then PUT `…/context` under the possibly new
+  name (instructions); memories are saved
   one by one from the list, not by Save. i18n keys under `collections.*`
   (en/fr/es/de); "Squad" is kept untranslated per the glossary.
 - **Drafting assistant (web UI)** — the context editor embeds a small Helper chat
@@ -5715,7 +5719,7 @@ It replaced soft-skills (see "Soft-skills removed" at the end of this section); 
   `memory_save` / `memory_delete` calls + results from the ADK events
   (`injectedMemoryRecorder`, [server/tool_record.go](server/tool_record.go)) —
   enough for the chip to replay. The environment panel's **Memory** card lists the focused
-  session's collection memories (hidden when there are none). Edit context
+  session's collection memories (hidden when there are none). Edit
   (`collectionContextDialog`) holds the **memory list** (`buildMemoryList`:
   grouped by type, a row expands to an editor with a character counter, Save /
   Delete per memory, **Add memory**); General's ⋯ menu → **Memory…** opens the

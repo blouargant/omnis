@@ -294,6 +294,9 @@
   flex: 1 1 0;
   min-width: 0;
 }
+/* Collection identity (name, colour, icon) on top; natural height. */
+.collection-ctx-modal .cc-identity { flex: none; }
+.collection-ctx-modal .cc-identity .collection-color-field { margin-top: var(--space-2); }
 .collection-ctx-modal .cc-grow-instr,
 .collection-ctx-modal .cc-grow-mem { min-height: 0; }
 .collection-ctx-modal .cc-grow-instr { flex: 1 1 0; }

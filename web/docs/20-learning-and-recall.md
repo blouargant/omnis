@@ -22,7 +22,7 @@ doesn't have to go looking for it.
   tool's output or another agent, and secrets.
 - **Visible and editable** — each save or delete shows as a chip in the
   conversation; the environment panel's **Memory** card, the collection's
-  **Edit context** dialog and **`/memory`** let you read, edit, add and delete
+  collection **Edit** dialog and **`/memory`** let you read, edit, add and delete
   memories.
 
 See [Sessions → Collection memory](03-sessions.md#collection-memory) for the

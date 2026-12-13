@@ -114,7 +114,8 @@ removes the collection for good. A deleted collection's name stays on its archiv
 A collection can carry **persistent context** that applies to every chat filed
 under it — useful for a *thematic, cross-repo* workstream (a client, a research
 topic) that a per-directory `AGENT.md` can't cover. Open a collection's
-**⋯** (or right-click) menu → **Edit context…**:
+**⋯** (or right-click) menu → **Edit**. The dialog edits the whole collection:
+its **name**, **colour** and **icon**, then:
 
 - **Instructions** — hand-authored, stable guidance prepended to every chat in
   the collection (tone, stack, do/don't). This is an `AGENT.md` scoped to the
@@ -159,7 +160,7 @@ when you say to forget something it is deleted. Each save or delete shows as a
 small chip in the conversation — **Memory saved: *name*** — click it to read,
 edit or delete that memory. The environment panel's **Memory** card lists the
 current collection's memories, and **`/memory`** opens the current collection's
-memory list (in its **Edit context** dialog; for Miscellaneous, the memory list alone).
+memory list (in its **Edit** dialog; for Miscellaneous, the memory list alone).
 
 There are four types: **Feedback** (how you want the work done), **User** (who
 you are, your preferences), **Project** (decisions, constraints, dates) and
