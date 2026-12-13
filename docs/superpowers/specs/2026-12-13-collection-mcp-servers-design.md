@@ -204,7 +204,10 @@ Each is the designer's call, open to correction.
    and kept until the list changes: same rule (largest first) against what
    is left of `mcp_deferred_budget` after the agent's own declared tools,
    sized from cached listings only. A server never listed counts 0, so it is
-   declared. `tool_search` covers the deferred ones.
+   declared. `tool_search` covers the deferred ones. Deferral applies only to
+   an agent that already carries `tool_search`; on any other agent collection
+   servers are always declared (adding `tool_search` everywhere would break
+   the no-op contract).
 5. **Changes mid-conversation** apply at the next model call, with a
    one-time note ("Collection connectors changed: added X, removed Y."),
    like the environment change note. Earlier calls to a removed server stay
