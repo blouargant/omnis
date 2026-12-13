@@ -206,10 +206,8 @@
   let renderSeq = 0;
   let current = null; // {host, kind} on a list page
 
-  function sectionMenu(kind) {
-    const menu = [{ label: T("set.regs.add"), onClick: () => go({ section: "registries", item: "new:registry" + (kind ? ":" + kind : "") }) }];
-    if (src.reindex) menu.push({ label: T("set.regs.reindex"), onClick: reindex });
-    return menu;
+  function sectionMenu() {
+    return src.reindex ? [{ label: T("set.regs.reindex"), onClick: reindex }] : [];
   }
 
   function paintList(host, kind) {
@@ -218,7 +216,9 @@
     const open = (r) => go({ section: "registries", item: "registry:" + r.id + (kind ? ":" + kind : "") });
     OS.ui.renderListPage(host, {
       filterPlaceholder: T("set.regs.filter"),
-      sectionMenu: sectionMenu(kind),
+      sectionMenu: sectionMenu(),
+      primaryActions: [{ label: T("set.regs.add"), onClick: () => go({ section: "registries", item: "new:registry" + (kind ? ":" + kind : "") }) }],
+      emptyState: { text: T("set.regs.empty") },
       groups: {},
       extraGroups: [{ label: kind ? kindLabel(kind) : T("settings.nav.registries"), items: list }],
       renderRow: (r) => OS.ui.rowEl({

@@ -1572,7 +1572,7 @@
   "set.hooks.more": "+{n}",
   "set.hooks.addHook": "Add hook",
   "set.hooks.editJson": "Edit as JSON",
-  "set.hooks.empty": "No hooks",
+  "set.hooks.empty": "No hook yet. A hook runs a shell command at a moment of the agent's work, such as before a tool call.",
   "set.hooks.newTitle": "New hook",
   "set.hooks.hookBlock": "Hook",
   "set.hooks.shippedHint": "Shipped with omnis. Saving a change stores it in your layer and replaces the shipped hook for you.",
@@ -1633,7 +1633,7 @@
   "set.regs.deleteMsg": "Delete the registry \"{name}\" ({kinds})? It is removed for every kind it serves. Items already installed from it stay installed.",
   "set.regs.deleteTitle": "Delete registry",
   "set.regs.deleted": "Registry {name} deleted",
-  "set.regs.empty": "No registry yet.",
+  "set.regs.empty": "No registry yet. A registry is a Git repository you browse to install skills, agents and connectors.",
   "set.regs.emptyKind": "No registry serves {kind} yet.",
   "set.regs.enableNow": "Enable it now",
   "set.regs.err.badUrl": "This URL is not a repository omnis can read: {error}",
@@ -1727,5 +1727,7 @@
   "set.agents.emptyAgents": "No agent yet. An agent is a model with an instruction, tools and skills.",
   "set.agents.emptySquads": "No squad yet. A squad groups a leader and the agents it can delegate to.",
   "set.models.emptyProviders": "No provider yet. A provider is the endpoint and key your models are reached through.",
-  "set.models.emptyModels": "No model yet. Add a model, then pick it for your agents."
+  "set.models.emptyModels": "No model yet. Add a model, then pick it for your agents.",
+  "set.perms.addRuleBtn": "Add rule",
+  "set.perms.empty": "No rule yet. A rule allows, asks for or denies a tool call."
 }

@@ -274,7 +274,6 @@
   const newRoute = { section: "hooks", item: "new:hook" };
   function sectionMenu() {
     return [
-      { label: T("set.hooks.addHook"), onClick: () => go(newRoute) },
       { label: T("set.hooks.editJson"), onClick: () => go({ section: "hooks", item: "json:hooks" }) },
     ];
   }
@@ -291,6 +290,8 @@
       extraGroups: events.map((e) => ({ label: e, items: all[e] })),
       renderRow,
       sectionMenu: sectionMenu(),
+      primaryActions: [{ label: T("set.hooks.addHook"), onClick: () => go(newRoute) }],
+      emptyState: { text: T("set.hooks.empty") },
     });
     const page = host.querySelector(".sx-list");
     const groupsEl = page.querySelector(".sx-groups");

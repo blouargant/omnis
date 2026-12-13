@@ -1572,7 +1572,7 @@
   "set.hooks.more": "+{n}",
   "set.hooks.addHook": "Ajouter un hook",
   "set.hooks.editJson": "Modifier en JSON",
-  "set.hooks.empty": "Aucun hook",
+  "set.hooks.empty": "Aucun hook pour l'instant. Un hook lance une commande shell à un moment du travail de l'agent, par exemple avant un appel d'outil.",
   "set.hooks.newTitle": "Nouveau hook",
   "set.hooks.hookBlock": "Hook",
   "set.hooks.shippedHint": "Livré avec omnis. Une modification enregistrée va dans votre couche et remplace le hook livré pour vous.",
@@ -1633,7 +1633,7 @@
   "set.regs.deleteMsg": "Supprimer le registre « {name} » ({kinds}) ? Il est retiré pour tous les types qu'il fournit. Les éléments déjà installés depuis ce registre restent installés.",
   "set.regs.deleteTitle": "Supprimer le registre",
   "set.regs.deleted": "Registre {name} supprimé",
-  "set.regs.empty": "Aucun registre pour l'instant.",
+  "set.regs.empty": "Aucun registre pour l'instant. Un registre est un dépôt Git que vous parcourez pour installer skills, agents et connecteurs.",
   "set.regs.emptyKind": "Aucun registre ne fournit encore de {kind}.",
   "set.regs.enableNow": "L'activer maintenant",
   "set.regs.err.badUrl": "Cette URL n'est pas un dépôt lisible par omnis : {error}",
@@ -1727,5 +1727,7 @@
   "set.agents.emptyAgents": "Aucun agent pour l'instant. Un agent est un modèle avec une instruction, des outils et des skills.",
   "set.agents.emptySquads": "Aucune squad pour l'instant. Une squad réunit un chef et les agents à qui il peut déléguer.",
   "set.models.emptyProviders": "Aucun fournisseur pour l'instant. Un fournisseur est l'adresse et la clé par lesquelles vos modèles sont joints.",
-  "set.models.emptyModels": "Aucun modèle pour l'instant. Ajoutez un modèle, puis choisissez-le pour vos agents."
+  "set.models.emptyModels": "Aucun modèle pour l'instant. Ajoutez un modèle, puis choisissez-le pour vos agents.",
+  "set.perms.addRuleBtn": "Ajouter une règle",
+  "set.perms.empty": "Aucune règle pour l'instant. Une règle autorise, demande ou refuse un appel d'outil."
 }

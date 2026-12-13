@@ -1572,7 +1572,7 @@
   "set.hooks.more": "+{n}",
   "set.hooks.addHook": "Añadir hook",
   "set.hooks.editJson": "Editar como JSON",
-  "set.hooks.empty": "Ningún hook",
+  "set.hooks.empty": "Aún no hay hook. Un hook ejecuta un comando de shell en un momento del trabajo del agente, como antes de una llamada a herramienta.",
   "set.hooks.newTitle": "Nuevo hook",
   "set.hooks.hookBlock": "Hook",
   "set.hooks.shippedHint": "Incluido con omnis. Un cambio guardado se almacena en su capa y sustituye el hook incluido para usted.",
@@ -1633,7 +1633,7 @@
   "set.regs.deleteMsg": "¿Eliminar el registro «{name}» ({kinds})? Se quita para todos los tipos que ofrece. Los elementos ya instalados desde él siguen instalados.",
   "set.regs.deleteTitle": "Eliminar registro",
   "set.regs.deleted": "Registro {name} eliminado",
-  "set.regs.empty": "Aún no hay registros.",
+  "set.regs.empty": "Aún no hay registro. Un registro es un repositorio Git que explora para instalar skills, agentes y conectores.",
   "set.regs.emptyKind": "Ningún registro ofrece {kind} todavía.",
   "set.regs.enableNow": "Activarlo ahora",
   "set.regs.err.badUrl": "Esta URL no es un repositorio que omnis pueda leer: {error}",
@@ -1727,5 +1727,7 @@
   "set.agents.emptyAgents": "Aún no hay agente. Un agente es un modelo con una instrucción, herramientas y skills.",
   "set.agents.emptySquads": "Aún no hay squad. Una squad agrupa un líder y los agentes en los que puede delegar.",
   "set.models.emptyProviders": "Aún no hay proveedor. Un proveedor es el endpoint y la clave para acceder a sus modelos.",
-  "set.models.emptyModels": "Aún no hay modelo. Añada un modelo y luego elíjalo para sus agentes."
+  "set.models.emptyModels": "Aún no hay modelo. Añada un modelo y luego elíjalo para sus agentes.",
+  "set.perms.addRuleBtn": "Añadir regla",
+  "set.perms.empty": "Aún no hay regla. Una regla permite, pregunta o deniega una llamada a herramienta."
 }

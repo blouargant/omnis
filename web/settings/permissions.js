@@ -350,13 +350,21 @@
     return out;
   }
 
+  // addActions: one "Add rule" button whose menu picks the tier.
+  function addActions() {
+    return [{
+      label: T("set.perms.addRuleBtn"),
+      items: M.TIERS.map((tier) => ({
+        label: T("set.perms.addRule", { tier: tierWord(tier) }),
+        onClick: () => go({ section: "permissions", item: "new:rule:" + tier }),
+      })),
+    }];
+  }
+
   function sectionMenu() {
-    return M.TIERS.map((tier) => ({
-      label: T("set.perms.addRule", { tier: tierWord(tier) }),
-      onClick: () => go({ section: "permissions", item: "new:rule:" + tier }),
-    })).concat([
+    return [
       { label: T("set.perms.editJson"), onClick: () => go({ section: "permissions", item: "json:permissions" }) },
-    ]);
+    ];
   }
 
   // ---- list page ----
@@ -392,6 +400,8 @@
         .concat([{ label: T("set.hdr.fromSkills"), items: skills }]),
       renderRow,
       sectionMenu: sectionMenu(),
+      primaryActions: addActions(),
+      emptyState: { text: T("set.perms.empty") },
       footerLink: { label: T("set.perms.browseRegistries"), onClick: () => go({ section: "registries", item: "kind:permissions" }) },
     });
     const page = host.querySelector(".sx-list");

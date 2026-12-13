@@ -1572,7 +1572,7 @@
   "set.hooks.more": "+{n}",
   "set.hooks.addHook": "Hook hinzufügen",
   "set.hooks.editJson": "Als JSON bearbeiten",
-  "set.hooks.empty": "Keine Hooks",
+  "set.hooks.empty": "Noch kein Hook. Ein Hook führt zu einem Zeitpunkt der Agentenarbeit einen Shell-Befehl aus, etwa vor einem Werkzeugaufruf.",
   "set.hooks.newTitle": "Neuer Hook",
   "set.hooks.hookBlock": "Hook",
   "set.hooks.shippedHint": "Mit omnis mitgeliefert. Eine gespeicherte Änderung landet in Ihrer Ebene und ersetzt den mitgelieferten Hook für Sie.",
@@ -1633,7 +1633,7 @@
   "set.regs.deleteMsg": "Registry „{name}“ ({kinds}) löschen? Sie wird für alle bereitgestellten Arten entfernt. Bereits daraus installierte Elemente bleiben installiert.",
   "set.regs.deleteTitle": "Registry löschen",
   "set.regs.deleted": "Registry {name} gelöscht",
-  "set.regs.empty": "Noch keine Registry.",
+  "set.regs.empty": "Noch keine Registry. Eine Registry ist ein Git-Repository, aus dem Sie Skills, Agenten und Konnektoren installieren.",
   "set.regs.emptyKind": "Noch keine Registry stellt {kind} bereit.",
   "set.regs.enableNow": "Jetzt aktivieren",
   "set.regs.err.badUrl": "Diese URL ist kein Repository, das omnis lesen kann: {error}",
@@ -1727,5 +1727,7 @@
   "set.agents.emptyAgents": "Noch kein Agent. Ein Agent ist ein Modell mit einer Anweisung, Werkzeugen und Skills.",
   "set.agents.emptySquads": "Noch keine Squad. Eine Squad fasst einen Leiter und die Agenten zusammen, an die er delegieren kann.",
   "set.models.emptyProviders": "Noch kein Anbieter. Ein Anbieter ist der Endpunkt und Schlüssel, über den Ihre Modelle erreicht werden.",
-  "set.models.emptyModels": "Noch kein Modell. Fügen Sie ein Modell hinzu und wählen Sie es dann für Ihre Agenten."
+  "set.models.emptyModels": "Noch kein Modell. Fügen Sie ein Modell hinzu und wählen Sie es dann für Ihre Agenten.",
+  "set.perms.addRuleBtn": "Regel hinzufügen",
+  "set.perms.empty": "Noch keine Regel. Eine Regel erlaubt, erfragt oder verweigert einen Werkzeugaufruf."
 }
