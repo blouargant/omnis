@@ -15,17 +15,15 @@ import (
 )
 
 // envToolsetsOf returns the environment toolsets among an agent's toolsets,
-// looking through the MCP deferral wrapper.
+// looking through the MCP deferral and collection-filter wrappers.
 func envToolsetsOf(sets []tool.Toolset) []*environmentToolset {
 	var out []*environmentToolset
 	for _, ts := range sets {
-		switch t := ts.(type) {
-		case *environmentToolset:
-			out = append(out, t)
-		case *deferredMCPToolset:
-			if e, ok := t.src.(*environmentToolset); ok {
-				out = append(out, e)
-			}
+		if d, ok := ts.(*deferredMCPToolset); ok {
+			ts = d.src
+		}
+		if e, ok := unwrapCollectionFilter(ts).(*environmentToolset); ok {
+			out = append(out, e)
 		}
 	}
 	return out

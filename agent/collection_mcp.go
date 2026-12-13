@@ -319,3 +319,106 @@ func rootToolsConfig(cfg RuntimeAgentConfig, routerRoot bool) RuntimeAgentConfig
 	}
 	return cfg
 }
+
+// collectionFilteredToolset is one of the agent's own MCP toolsets with the
+// tool names the session's collection provides removed: a collection tool
+// replaces the agent's own tool of the same name, so no name is declared
+// twice. Tools pass through unwrapped (their MCPAnnotations/PermissionName
+// are untouched).
+type collectionFilteredToolset struct {
+	inner tool.Toolset
+	coll  *collectionToolset
+}
+
+// Name returns the inner toolset's name.
+func (t *collectionFilteredToolset) Name() string { return t.inner.Name() }
+
+// Tools returns the inner tools minus those the session's collection
+// provides. With no collection tool the inner list is returned as is.
+func (t *collectionFilteredToolset) Tools(ctx adk.ReadonlyContext) ([]tool.Tool, error) {
+	list, err := t.inner.Tools(ctx)
+	if err != nil || len(list) == 0 {
+		return list, err
+	}
+	return t.coll.hide(ctx, list), nil
+}
+
+// collectionFilteredListing is a filtered toolset that the MCP deferral can
+// measure: Listed and EstimatedTokens delegate to the inner listing (the
+// estimate counts the hidden tools too). Because tool_search reads the
+// deferral's listing, a hidden name is never offered there either.
+type collectionFilteredListing struct {
+	collectionFilteredToolset
+	listing mcpListing
+}
+
+// Listed reports whether the inner listing has succeeded once.
+func (t *collectionFilteredListing) Listed() bool { return t.listing.Listed() }
+
+// EstimatedTokens returns the inner listing's estimate.
+func (t *collectionFilteredListing) EstimatedTokens() int { return t.listing.EstimatedTokens() }
+
+// hide drops from list the tools whose name the session's collection
+// provides; list itself is returned when none is dropped.
+func (t *collectionToolset) hide(ctx adk.ReadonlyContext, list []tool.Tool) []tool.Tool {
+	names := t.ToolNames(ctx)
+	if len(names) == 0 {
+		return list
+	}
+	drop := false
+	for _, tl := range list {
+		if _, ok := names[tl.Name()]; ok {
+			drop = true
+			break
+		}
+	}
+	if !drop {
+		return list
+	}
+	out := make([]tool.Tool, 0, len(list))
+	for _, tl := range list {
+		if _, ok := names[tl.Name()]; !ok {
+			out = append(out, tl)
+		}
+	}
+	return out
+}
+
+// unwrapCollectionFilter returns the toolset a collection filter wraps, or ts.
+func unwrapCollectionFilter(ts tool.Toolset) tool.Toolset {
+	switch f := ts.(type) {
+	case *collectionFilteredListing:
+		return f.inner
+	case *collectionFilteredToolset:
+		return f.inner
+	}
+	return ts
+}
+
+// filterMountsForCollection wraps the agent's own MCP mounts so they hide the
+// tools coll provides for the session. coll nil ⇒ mounts unchanged.
+func filterMountsForCollection(mounts []mcpMount, coll *collectionToolset) []mcpMount {
+	if coll == nil || len(mounts) == 0 {
+		return mounts
+	}
+	out := make([]mcpMount, len(mounts))
+	for i, m := range mounts {
+		var listing *collectionFilteredListing
+		if m.Listing != nil {
+			listing = &collectionFilteredListing{
+				collectionFilteredToolset: collectionFilteredToolset{inner: m.Listing, coll: coll},
+				listing:                   m.Listing,
+			}
+			m.Listing = listing
+		}
+		if m.Toolset != nil {
+			if listing != nil && m.Toolset == tool.Toolset(listing.listing) {
+				m.Toolset = listing
+			} else {
+				m.Toolset = &collectionFilteredToolset{inner: m.Toolset, coll: coll}
+			}
+		}
+		out[i] = m
+	}
+	return out
+}
