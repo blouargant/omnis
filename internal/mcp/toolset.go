@@ -59,6 +59,8 @@ type serverToolset struct {
 
 	// appsOff disables MCP Apps for this server (mcp_config.json apps:false).
 	appsOff bool
+	// permissions is the server's `permissions` setting (see Server.Permissions).
+	permissions string
 	// onList, when set, receives every full listing (the pool's registry of
 	// tools a view may call, apps.go).
 	onList func(server string, tools []*mcp.Tool)
@@ -80,12 +82,16 @@ func (s *serverToolset) Tools(ctx adk.ReadonlyContext) ([]tool.Tool, error) {
 	if err != nil {
 		return nil, err
 	}
-	return modelTools(list, s, s.name, s.appsOff), nil
+	return modelToolsWith(list, s, s.name, s.appsOff, s.permissions), nil
 }
 
 // modelTools converts the listed tools the model may see: an app-only tool
 // (MCP Apps visibility without "model") is never declared to the model.
 func modelTools(list []*mcp.Tool, set toolCaller, server string, appsOff bool) []tool.Tool {
+	return modelToolsWith(list, set, server, appsOff, "")
+}
+
+func modelToolsWith(list []*mcp.Tool, set toolCaller, server string, appsOff bool, perms string) []tool.Tool {
 	out := make([]tool.Tool, 0, len(list))
 	for _, t := range list {
 		if t == nil {
@@ -97,6 +103,7 @@ func modelTools(list []*mcp.Tool, set toolCaller, server string, appsOff bool) [
 		}
 		mt := newMCPTool(t, set)
 		mt.server = server
+		mt.permissions = perms
 		if !appsOff {
 			mt.resourceURI = ui.ResourceURI
 		}
@@ -296,6 +303,8 @@ type mcpTool struct {
 	// ("" = none, or apps off for the server).
 	server      string
 	resourceURI string
+	// permissions is the server's `permissions` setting.
+	permissions string
 }
 
 func newMCPTool(t *mcp.Tool, set toolCaller) *mcpTool {
@@ -314,6 +323,9 @@ func (t *mcpTool) Description() string                     { return t.descriptio
 func (t *mcpTool) IsLongRunning() bool                     { return false }
 func (t *mcpTool) Declaration() *genai.FunctionDeclaration { return t.decl }
 func (t *mcpTool) MCPAnnotations() *mcp.ToolAnnotations    { return t.annotations }
+
+// MCPConnectorPermissions is the server's `permissions` setting ("" = automatic).
+func (t *mcpTool) MCPConnectorPermissions() string { return t.permissions }
 
 // PermissionName is the name the tool's calls are evaluated under —
 // mcp__<server>__<tool>, Claude Code's naming, the same as an MCP App's call of

@@ -123,6 +123,7 @@ func (p *Pool) Acquire(s Server, inputs []Input) (*Handle, error) {
 	}))
 	set := newServerToolset(s.Name, client, transport)
 	set.appsOff = !s.appsOn()
+	set.permissions = s.Permissions
 	set.onList = p.recordTools
 	cached = newCachedToolset(s.Name, set)
 	h := &Handle{Name: s.Name, Toolset: cached, Cached: cached, ReadOnly: s.ReadOnly, Deferred: s.Deferred, Environment: copyEnvironment(s.Environment), key: key, set: set}

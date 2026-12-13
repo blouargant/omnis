@@ -93,6 +93,14 @@ func (t *deferredTool) MCPAnnotations() *gomcp.ToolAnnotations {
 	return nil
 }
 
+// MCPConnectorPermissions forwards the wrapped MCP tool's server setting.
+func (t *deferredTool) MCPConnectorPermissions() string {
+	if ct, ok := t.inner.(interface{ MCPConnectorPermissions() string }); ok {
+		return ct.MCPConnectorPermissions()
+	}
+	return ""
+}
+
 // PermissionName forwards the wrapped tool's permission name
 // (mcp__<server>__<tool> for an MCP tool), so the gate, hooks and persisted
 // rules see a deferred MCP tool exactly as a declared one.

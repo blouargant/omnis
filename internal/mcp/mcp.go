@@ -74,6 +74,11 @@ type Server struct {
 	// (agent.json read_only): omnis cannot inspect an MCP tool's effects —
 	// ADK's MCP wrapper drops the protocol's readOnlyHint annotation.
 	ReadOnly bool `json:"read_only,omitempty"`
+	// Permissions sets the default confirmation policy of this connector's
+	// tools when no permission rule matches: "" = automatic (allowed unless
+	// the tool is marked destructive), "allow", "read_only" (allowed only
+	// when marked read-only) or "ask" (always ask). See NormalizePermissions.
+	Permissions string `json:"permissions,omitempty"`
 	// Deferred controls on-demand loading of this server's tools: nil =
 	// automatic (by the deferral budget), true = always deferred, false =
 	// never deferred.
@@ -217,6 +222,17 @@ func LoadMerged() (*Config, error) {
 	return parseConfig(data)
 }
 
+// NormalizePermissions maps a server's `permissions` value to its effective
+// one and reports whether it was valid: "" / "allow" / "read_only" / "ask" are
+// kept (case-insensitive); anything else reads as "ask".
+func NormalizePermissions(v string) (string, bool) {
+	switch p := strings.ToLower(strings.TrimSpace(v)); p {
+	case "", "allow", "read_only", "ask":
+		return p, true
+	}
+	return "ask", false
+}
+
 func parseConfig(data []byte) (*Config, error) {
 	var c Config
 	if err := json.Unmarshal(data, &c); err != nil {
@@ -230,6 +246,11 @@ func parseConfig(data []byte) (*Config, error) {
 	for k, s := range c.Servers {
 		s.Name = k
 		c.Servers[k] = s
+	}
+	for k, s := range c.Servers {
+		if _, ok := NormalizePermissions(s.Permissions); !ok {
+			log.Printf("mcp: server %q: unknown permissions %q; treated as \"ask\"", k, s.Permissions)
+		}
 	}
 	for _, w := range NormalizeEnvironments(&c) {
 		log.Printf("mcp: %s", w)
@@ -263,6 +284,7 @@ func buildToolset(s Server) (tool.Toolset, error) {
 	}
 	set := newServerToolset(s.Name, nil, transport)
 	set.appsOff = !s.appsOn()
+	set.permissions = s.Permissions
 	return set, nil
 }
 

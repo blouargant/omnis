@@ -55,3 +55,34 @@ func IsSignInPlaceholder(t tool.Tool) bool {
 	p, ok := t.(SignInPlaceholder)
 	return ok && p.OmnisSignInPlaceholder()
 }
+
+// ConnectorDefaultAllows is the default rule for an MCP tool no permission
+// rule matched, given its server's `permissions` setting: "" (automatic)
+// allows unless the tool is destructive, "allow" always allows, "read_only"
+// allows only a tool marked read-only, "ask" and any other value never do.
+func ConnectorDefaultAllows(permissions string, ann *ToolAnnotations) bool {
+	switch permissions {
+	case "":
+		return !IsDestructive(ann)
+	case "allow":
+		return true
+	case "read_only":
+		return ann != nil && ann.ReadOnlyHint
+	}
+	return false
+}
+
+// connectorPermissioned mirrors the method internal/mcp's tools carry.
+type connectorPermissioned interface {
+	MCPConnectorPermissions() string
+}
+
+// ConnectorAllows applies ConnectorDefaultAllows to t using its server's
+// setting; a tool that is not an MCP tool never qualifies.
+func ConnectorAllows(t tool.Tool) bool {
+	cp, ok := t.(connectorPermissioned)
+	if !ok {
+		return false
+	}
+	return ConnectorDefaultAllows(cp.MCPConnectorPermissions(), AnnotationsOf(t))
+}
