@@ -1729,5 +1729,8 @@
   "set.models.emptyProviders": "Noch kein Anbieter. Ein Anbieter ist der Endpunkt und Schlüssel, über den Ihre Modelle erreicht werden.",
   "set.models.emptyModels": "Noch kein Modell. Fügen Sie ein Modell hinzu und wählen Sie es dann für Ihre Agenten.",
   "set.perms.addRuleBtn": "Regel hinzufügen",
-  "set.perms.empty": "Noch keine Regel. Eine Regel erlaubt, erfragt oder verweigert einen Werkzeugaufruf."
+  "set.perms.empty": "Noch keine Regel. Eine Regel erlaubt, erfragt oder verweigert einen Werkzeugaufruf.",
+  "set.form.apply": "Anwenden",
+  "set.form.reset": "Zurücksetzen",
+  "set.form.unsaved": "Nicht angewendete Änderungen"
 }

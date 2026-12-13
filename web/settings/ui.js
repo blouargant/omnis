@@ -597,8 +597,117 @@
     return blk;
   }
 
+  // pageForm: one form for a whole page. Its fields are placed by the page
+  // (field(key)); its bar (Apply, Reset) is always shown, disabled while
+  // nothing differs from the saved values. onApply(values) writes once.
+  function pageForm(o) {
+    const diffDoc = window.OmnisSettings && window.OmnisSettings.store && window.OmnisSettings.store.diffDoc;
+    const controls = {};
+    const wraps = {};
+    let initial = {};
+    const listeners = [];
+    for (const f of o.fields) {
+      const ctl = f.kind === "list" ? listControl(f)
+        : f.kind === "map" ? mapControl(f)
+        : f.kind === "select" ? selectControl(f)
+        : f.kind === "toggle" ? toggleControl(f)
+        : textControl(f, f.kind === "textarea");
+      controls[f.key] = ctl;
+      initial[f.key] = ctl.get();
+      let w;
+      if (f.kind === "toggle") {
+        w = el("label", "sx-field sx-field-toggle");
+        const body = el("div", "sx-field-toggle-body");
+        body.appendChild(el("div", "sx-field-label", f.label));
+        if (f.hint) body.appendChild(el("div", "sx-field-hint", f.hint));
+        w.appendChild(ctl.node);
+        w.appendChild(body);
+      } else {
+        w = fieldWrap(f.label, f.hint);
+        w.appendChild(ctl.node);
+      }
+      wraps[f.key] = w;
+      ctl.onInput(refresh);
+    }
+    const bar = el("div", "sx-form-bar");
+    const note = el("span", "sx-form-note", T("set.form.unsaved", "Unsaved changes"));
+    const errEl = el("div", "sx-edit-error");
+    errEl.setAttribute("role", "alert");
+    errEl.hidden = true;
+    const apply = el("button", "btn-small sx-apply", T("set.form.apply", "Apply"));
+    const reset = el("button", "btn-small sx-reset", T("set.form.reset", "Reset"));
+    apply.type = reset.type = "button";
+    const btns = el("div", "sx-form-buttons");
+    btns.appendChild(reset);
+    btns.appendChild(apply);
+    const left = el("div", "sx-form-status");
+    left.appendChild(note);
+    left.appendChild(errEl);
+    bar.appendChild(left);
+    bar.appendChild(btns);
+    let busy = false;
+
+    const values = () => {
+      const v = {};
+      for (const k of Object.keys(controls)) v[k] = controls[k].get();
+      return v;
+    };
+    const dirty = () => (diffDoc ? diffDoc(initial, values()) : JSON.stringify(initial) !== JSON.stringify(values()));
+    const form = { bar, values, dirty };
+    function syncShown() {
+      const v = values();
+      for (const f of o.fields) if (f.showIf) wraps[f.key].hidden = !f.showIf(v);
+    }
+    function paint() {
+      const d = dirty();
+      note.hidden = !d;
+      apply.disabled = reset.disabled = !d || busy;
+      bar.classList.toggle("is-dirty", d);
+      if (d) dirtySet.set(bar, doReset); else dirtySet.delete(bar);
+    }
+    function refresh() {
+      errEl.hidden = true;
+      syncShown();
+      paint();
+      for (const fn of listeners) fn(values());
+    }
+    function doReset() {
+      for (const k of Object.keys(controls)) controls[k].set(initial[k]);
+      refresh();
+    }
+    reset.addEventListener("click", doReset);
+    apply.addEventListener("click", async () => {
+      if (busy || !dirty()) return;
+      busy = true;
+      paint();
+      try {
+        const sent = values();
+        const res = await o.onApply(sent);
+        if (res && res.ok) { initial = sent; errEl.hidden = true; }
+        else if (res && res.reason === "invalid") {
+          errEl.textContent = res.message || "";
+          errEl.hidden = false;
+        }
+      } finally {
+        busy = false;
+        paint();
+      }
+    });
+    form.field = (key) => wraps[key];
+    form.onChange = (fn) => { listeners.push(fn); };
+    // setDraft puts values (a draft kept over a repaint) in the controls; the
+    // saved values stay the initial ones.
+    form.setDraft = (v) => {
+      for (const k of Object.keys(controls)) if (v && Object.prototype.hasOwnProperty.call(v, k)) controls[k].set(v[k]);
+      refresh();
+    };
+    syncShown();
+    paint();
+    return form;
+  }
+
   const ui = { groupItems, filterItems, emptyMode, renderListPage, rowEl, detailPage, toast,
-    cleanList, cleanMap, selectField, toggleField, editBlock, pageDirty, confirmLeave };
+    cleanList, cleanMap, selectField, toggleField, editBlock, pageForm, pageDirty, confirmLeave };
   if (typeof module !== "undefined" && module.exports) module.exports = ui;
   else {
     window.OmnisSettings = window.OmnisSettings || {};

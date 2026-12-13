@@ -1729,5 +1729,8 @@
   "set.models.emptyProviders": "No provider yet. A provider is the endpoint and key your models are reached through.",
   "set.models.emptyModels": "No model yet. Add a model, then pick it for your agents.",
   "set.perms.addRuleBtn": "Add rule",
-  "set.perms.empty": "No rule yet. A rule allows, asks for or denies a tool call."
+  "set.perms.empty": "No rule yet. A rule allows, asks for or denies a tool call.",
+  "set.form.apply": "Apply",
+  "set.form.reset": "Reset",
+  "set.form.unsaved": "Unsaved changes"
 }
