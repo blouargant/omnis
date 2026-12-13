@@ -64,7 +64,7 @@
     return false;
   }
   // A field's default: sending it is the same as not setting it.
-  const AGENT_DEFAULTS = { lessons: true, resumable_sessions: true, max_instances: 1, max_tool_calls: 0, max_tool_calls_per_call: 0, read_only: false };
+  const AGENT_DEFAULTS = { lessons: true, resumable_sessions: true, collection_connectors: true, max_instances: 1, max_tool_calls: 0, max_tool_calls_per_call: 0, read_only: false };
   const SQUAD_DEFAULTS = { hidden: false };
   // applyEdit: set the edited keys. A value that is empty or the default is
   // left out — unless the entry HAD a value for that key (a list with items, a

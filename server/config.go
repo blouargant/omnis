@@ -965,7 +965,7 @@ func registerConfigRoutes(rg *gin.RouterGroup, files configFiles, restart *resta
 								"model_ref", "provider", "base_url", "api_key",
 								"tools", "skills", "allow_file_attachments",
 								"mcp_config_path", "mcp_servers", "permissions_config_path",
-								"a2a_agents", "max_instances", "resumable_sessions",
+								"a2a_agents", "max_instances", "resumable_sessions", "collection_connectors",
 								// A key missing from this list is DROPPED on save. `subagents`
 								// and `max_tool_calls` must be here or editing any unrelated
 								// field of research_critic would silently strip its gatherer
@@ -1429,6 +1429,11 @@ func parsedView(files *configFiles, name string) (data any, warnings []string, s
 					// `resumable_sessions !== false`, so an omitted key shows as checked.
 					if !a.ResumableSessions || declared["resumable_sessions"] {
 						agentMap["resumable_sessions"] = a.ResumableSessions
+					}
+					// Collection connectors are opt-out like lessons: surface only
+					// when off (or declared by some layer).
+					if !a.CollectionConnectors || declared["collection_connectors"] {
+						agentMap["collection_connectors"] = a.CollectionConnectors
 					}
 					// Same discipline for the agent's own team and its per-turn
 					// tool-call cap: surface them only when set, so an agent that has

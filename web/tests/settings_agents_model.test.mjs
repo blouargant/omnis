@@ -203,3 +203,9 @@ test("new*, search entries", () => {
   const e = M.agentsSearchEntries(M.agentItems({ doc: doc(), warnings: [] }));
   assert.equal(e[0].route.section, "agents");
 });
+
+test("applyAgentEdit: collection_connectors default true deletes the key, false is sent", () => {
+  assert.deepEqual(M.applyAgentEdit({ name: "a" }, { collection_connectors: false }), { name: "a", collection_connectors: false });
+  assert.deepEqual(M.applyAgentEdit({ name: "a" }, { collection_connectors: true }), { name: "a" });
+  assert.deepEqual(M.applyAgentEdit({ name: "a", collection_connectors: false }, { collection_connectors: true }), { name: "a", collection_connectors: true });
+});

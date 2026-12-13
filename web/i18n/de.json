@@ -342,6 +342,8 @@
   "set.agent.maxInstancesHint": "1 = seriell (einer nach dem anderen). Höhere Werte lassen so viele Aufrufe dieses Agenten parallel laufen; überzählige Aufrufe warten.",
   "set.agent.resumable": "Fortsetzbare Sitzungen",
   "set.agent.resumableHint": "Standardmäßig aktiviert. Der Agent behält seine Sitzung, sodass der Leader einen früheren Aufruf dort fortsetzen kann, wo er aufgehört hat — und einem laufenden Sub-Agenten so eine Zwischensteuerung übergeben kann, ohne ihn neu zu starten. Deaktivieren für eine frische, zustandslose Sitzung pro Aufruf.",
+  "set.agent.collectionConnectors": "Erhält die Konnektoren der Sammlung",
+  "set.agent.collectionConnectorsHint": "Standardmäßig an. Der Agent erhält die Tools der MCP-Server, die in der Sammlung der Unterhaltung gewählt wurden. Ausschalten, um sie ihm zu entziehen.",
   "set.agent.publicDesc": "Öffentliche Beschreibung",
   "set.agent.builtinReadonly": "Integrierter Agent — schreibgeschützt. Er kann aktiviert oder deaktiviert, aber nicht bearbeitet oder gelöscht werden.",
   "set.agent.descPlaceholder": "Erklären Sie in einem Satz, was dieser Agent tut…",

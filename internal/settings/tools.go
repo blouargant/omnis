@@ -82,7 +82,7 @@ func NewTools(deps Deps) []tool.Tool {
 			"Change one agent's definition (registry/agents/<name>/agent.json) and hot-reload. Argument `name` "+
 				"is required; provide only the fields to change: `model_ref` (a key from models.json), `model` "+
 				"(a raw model id), `enabled`, `description`, `tools` (string list), `skills` (string list), "+
-				"`max_instances`, `max_tool_calls`, `max_tool_calls_per_call`, `resumable_sessions`, `subagents` (string list — the agents "+
+				"`max_instances`, `max_tool_calls`, `max_tool_calls_per_call`, `resumable_sessions`, `collection_connectors`, `subagents` (string list — the agents "+
 				"THIS agent may delegate to; every name must be an enabled agent and the graph must stay acyclic, "+
 				"or the config will fail to reload), `deferred_tools` (string list of tool names or globs such as "+
 				"\"lsp_*\" whose schemas are only sent once the session loads them with tool_search), `read_only` (bool — the agent can change no "+
@@ -292,17 +292,18 @@ func setPreference(_ adk.ToolContext, in setPreferenceIn) (writeResult, error) {
 // ---- set_agent -----------------------------------------------------------
 
 type setAgentIn struct {
-	Name                string    `json:"name"`
-	ModelRef            *string   `json:"model_ref,omitempty"`
-	Model               *string   `json:"model,omitempty"`
-	Enabled             *bool     `json:"enabled,omitempty"`
-	Description         *string   `json:"description,omitempty"`
-	Tools               *[]string `json:"tools,omitempty"`
-	Skills              *[]string `json:"skills,omitempty"`
-	MaxInstances        *int      `json:"max_instances,omitempty"`
-	ResumableSessions   *bool     `json:"resumable_sessions,omitempty"`
-	MaxToolCalls        *int      `json:"max_tool_calls,omitempty"`
-	MaxToolCallsPerCall *int      `json:"max_tool_calls_per_call,omitempty"`
+	Name                 string    `json:"name"`
+	ModelRef             *string   `json:"model_ref,omitempty"`
+	Model                *string   `json:"model,omitempty"`
+	Enabled              *bool     `json:"enabled,omitempty"`
+	Description          *string   `json:"description,omitempty"`
+	Tools                *[]string `json:"tools,omitempty"`
+	Skills               *[]string `json:"skills,omitempty"`
+	MaxInstances         *int      `json:"max_instances,omitempty"`
+	ResumableSessions    *bool     `json:"resumable_sessions,omitempty"`
+	CollectionConnectors *bool     `json:"collection_connectors,omitempty"`
+	MaxToolCalls         *int      `json:"max_tool_calls,omitempty"`
+	MaxToolCallsPerCall  *int      `json:"max_tool_calls_per_call,omitempty"`
 	// SubAgents is the agent's own delegable team. Every name must be an enabled
 	// agent and the graph must stay acyclic — a dangling or circular edge makes the
 	// runtime config fail to resolve, so a bad value here breaks the next reload
@@ -360,6 +361,14 @@ func setAgent(deps Deps) functiontool.Func[setAgentIn, writeResult] {
 				delete(entry, "resumable_sessions")
 			} else {
 				entry["resumable_sessions"] = false
+			}
+		}
+		if in.CollectionConnectors != nil {
+			// On by default; only persist an explicit false.
+			if *in.CollectionConnectors {
+				delete(entry, "collection_connectors")
+			} else {
+				entry["collection_connectors"] = false
 			}
 		}
 		if in.MaxToolCalls != nil {

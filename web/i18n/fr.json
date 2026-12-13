@@ -342,6 +342,8 @@
   "set.agent.maxInstancesHint": "1 = série (un à la fois). Des valeurs plus élevées laissent ce nombre d'appels à cet agent s'exécuter en parallèle ; les appels excédentaires attendent.",
   "set.agent.resumable": "Sessions reprises",
   "set.agent.resumableHint": "Activé par défaut. L'agent conserve sa session afin que le leader puisse reprendre un appel précédent là où il s'était arrêté — ce qui lui permet de transmettre une consigne en cours de tour à un sous-agent en cours d'exécution sans le redémarrer. Désactivez pour une session neuve et sans état à chaque appel.",
+  "set.agent.collectionConnectors": "Reçoit les connecteurs de la collection",
+  "set.agent.collectionConnectorsHint": "Activé par défaut. L'agent reçoit les outils des serveurs MCP choisis dans la collection de la conversation. Désactivez pour l'en priver.",
   "set.agent.publicDesc": "Description publique",
   "set.agent.builtinReadonly": "Agent intégré — lecture seule. Il peut être activé ou désactivé, mais ni modifié ni supprimé.",
   "set.agent.descPlaceholder": "Expliquez en une phrase ce que fait cet agent…",
