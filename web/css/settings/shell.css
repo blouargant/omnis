@@ -499,3 +499,7 @@ textarea.sx-input.sx-skill-md-input {
 
 /* Fixed-height text buttons never wrap (a second line would overflow them). */
 .sx-more { white-space: nowrap; }
+.sx-conn-env-list { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; }
+.sx-conn-env-row { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 12px; }
+.sx-conn-env-head { display: flex; align-items: center; gap: 8px; }
+.sx-conn-env-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }

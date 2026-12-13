@@ -105,6 +105,14 @@
       // quiet (o.quietError): the caller shows the error itself, so no error
       // notify. A conflict is always notified: no caller handles a 409 inline.
       function refused(res, isUndo, quiet) {
+        // A 409 carrying blockers is a refusal with a reason (MCP environments),
+        // not a concurrent edit: it is reported as an error with the blockers.
+        if (res.status === 409 && res.body && Array.isArray(res.body.blockers)) {
+          const message = res.body.blockers.map((b) => (b && (b.reason || b.server)) || "").filter(Boolean).join(" · ") || errMessage(res);
+          if (!quiet) notify({ type: "error", section: name, message });
+          changed();
+          return { ok: false, reason: "error", message, blockers: res.body.blockers };
+        }
         if (res.status === 409) {
           notify(isUndo ? { type: "conflict", section: name, undo: true } : { type: "conflict", section: name });
           changed();

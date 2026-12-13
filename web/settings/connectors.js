@@ -52,21 +52,23 @@
   const forceLoad = (h) => h.load({ force: true }).catch(() => (h.etag() ? h.doc() : undefined));
 
   // Last fetched read-only sources, so a store change repaints without refetching.
-  const src = { agents: undefined, status: undefined, oauth: undefined, apps: undefined, mcpOk: false, a2aOk: false };
+  const src = { envInfo: undefined, agents: undefined, status: undefined, oauth: undefined, apps: undefined, mcpOk: false, a2aOk: false };
 
   // fetchAll(true) reloads the docs from the server: each visit of the page
   // (and refreshMcpAuth) starts with one, so a change made elsewhere (omnis
   // mcp add, the Helper, a Registries install, another browser) shows; within
   // a visit the repaints use the store's copy.
   async function fetchAll(force) {
-    const [mcp, a2a, agent, status, oauth, apps] = await Promise.all([
+    const [mcp, a2a, agent, status, oauth, apps, envInfo] = await Promise.all([
       force ? forceLoad(mcpH()) : safeLoad(mcpH()),
       force ? forceLoad(a2aH()) : safeLoad(a2aH()),
       getJSON("/api/config/parsed/agent"),
       getJSON("/api/mcp/status"),
       getJSON("/api/mcp/oauth"),
       getJSON("/api/mcp/apps"),
+      getJSON("/api/mcp/environments"),
     ]);
+    src.envInfo = envInfo;
     src.mcpOk = mcp !== undefined;
     src.a2aOk = a2a !== undefined;
     src.agents = agent && agent.data ? agent.data.agents : undefined;
@@ -125,7 +127,9 @@
     const used = it.usedBy.length ? T("set.conn.usedBy", { agents: it.usedBy.join(", ") }) : T("set.conn.unused");
     const parts = [];
     if (it.reason === "error" && it.error) parts.push(it.error);
-    parts.push(it.meta, used);
+    parts.push(it.meta);
+    if (it.envCount) parts.push(T("set.conn.env.count", { n: it.envCount }));
+    parts.push(used);
     return parts.filter(Boolean).join(" · ");
   }
 
@@ -792,6 +796,9 @@
       })),
     });
 
+    if (http && !(s.environment && s.environment.of)) {
+      blocks.push({ title: T("set.conn.env.title"), el: environmentsBlock(name, s) });
+    }
     if (http) {
       blocks.push({ title: T("set.mcp.auth"), el: authBlock(name, s) });
       blocks.push({ title: T("set.mcp.skills"), el: skillsBlock(name, s) });
@@ -805,6 +812,117 @@
       blocks,
       menu: entryMenu(it, "mcp", name),
     });
+  }
+
+  // ---- environments of an http connector ----
+  function envErrorText(code) {
+    if (code === "label:none") return T("set.conn.env.err.none");
+    if (code === "label:duplicate") return T("set.conn.env.err.duplicate");
+    if (code === "label:label") return T("set.conn.env.err.label");
+    if (code === "url") return T("set.conn.err.url");
+    return code;
+  }
+
+  // envWrite runs one store save of an environment action; the error (a
+  // refused rule, a 409 with its blockers) is shown inline in box.
+  async function envWrite(box, mutate, opts) {
+    const old = box.querySelector(".sx-edit-error");
+    if (old) old.remove();
+    const res = await mcpH().save(mutate, Object.assign({ quietError: true }, opts || {}));
+    if (res && !res.ok && res.reason !== "cancelled") {
+      const msg = res.reason === "conflict" ? T("set.store.conflict") : envErrorText(res.message || "");
+      const e = el("div", "sx-edit-error", msg);
+      e.setAttribute("role", "alert");
+      box.appendChild(e);
+    }
+    return afterWrite(res);
+  }
+
+  const replaceDoc = (d, next) => { for (const k of Object.keys(d)) delete d[k]; Object.assign(d, next); };
+
+  function environmentsBlock(name, s) {
+    const box = el("div", "sx-conn-envs");
+    box.appendChild(noteLine(T("set.conn.env.hint")));
+    const group = M.environmentGroups(mcpH().doc()).find((g) => g.name === name);
+    const locked = !!(src.envInfo && src.envInfo.default_locked);
+    const oauth = s.auth === "oauth";
+    const list = el("div", "sx-conn-env-list");
+    for (const e of (group ? group.environments : [])) {
+      const row = el("div", "sx-conn-env-row");
+      const head = el("div", "sx-conn-env-head");
+      head.appendChild(el("strong", null, e.label));
+      if (e.default) head.appendChild(el("span", "sx-badge sx-badge--info", T("set.conn.env.default")));
+      row.appendChild(head);
+      row.appendChild(el("div", "sx-meta", e.url));
+      const actions = el("div", "sx-conn-env-actions");
+      const btn = (label, fn, danger) => {
+        const b = el("button", "btn-small" + (danger ? " btn-danger" : ""), label);
+        b.type = "button";
+        b.addEventListener("click", fn);
+        actions.appendChild(b);
+      };
+      if (oauth) {
+        const o = (src.oauth || []).find((x) => x.name === e.server);
+        if (o) {
+          const signedIn = o.state === "connected";
+          actions.appendChild(el("span", "sx-conn-oauth-state" + (signedIn ? " is-ok" : ""), signedIn ? T("mcp.oauth.connected") : T("mcp.oauth.needsSignIn")));
+          btn(signedIn ? T("mcp.oauth.signOut") : T("mcp.oauth.connectShort"), async (ev) => {
+            ev.target.disabled = true;
+            try {
+              if (signedIn) { if (typeof window.mcpOAuthSignOut === "function") await window.mcpOAuthSignOut(e.server); }
+              else if (typeof window.mcpOAuthConnect === "function") await window.mcpOAuthConnect(e.server);
+            } finally { ev.target.disabled = false; }
+            refreshDetail();
+          });
+        }
+      }
+      btn(T("set.conn.env.rename"), async () => {
+        const v = await formDialog({
+          title: T("set.conn.env.rename"), okLabel: T("common.save"),
+          fields: [{ key: "label", label: T("set.conn.env.label"), value: e.label }],
+          validate: (x) => { const c = M.labelError(x.label, group, e.server); return c ? envErrorText("label:" + c) : ""; },
+        });
+        if (v) envWrite(box, (d) => replaceDoc(d, M.renameEnvironment(d, e.server, v.label)));
+      });
+      if (!locked) {
+        if (e.default) btn(T("set.conn.env.noDefault"), () => envWrite(box, (d) => replaceDoc(d, M.setDefaultEnvironment(d, name, null))));
+        else btn(T("set.conn.env.setDefault"), () => envWrite(box, (d) => replaceDoc(d, M.setDefaultEnvironment(d, name, e.server))));
+      }
+      if (!e.isParent) {
+        btn(T("set.conn.open"), () => go({ section: "connectors", item: "mcp:" + e.server }));
+        btn(T("set.conn.delete"), () => envWrite(box, (d) => { if (d.servers) delete d.servers[e.server]; }, {
+          confirm: { title: T("set.conn.env.deleteTitle"), message: T("set.conn.env.deleteMsg", { label: e.label }), confirmText: T("set.conn.delete"), danger: true },
+        }), true);
+      }
+      row.appendChild(actions);
+      list.appendChild(row);
+    }
+    box.appendChild(list);
+    const add = el("button", "btn-small", T("set.conn.env.add"));
+    add.type = "button";
+    add.addEventListener("click", async () => {
+      const first = !group;
+      const fields = [];
+      if (first) fields.push({ key: "parentLabel", label: T("set.conn.env.parentLabel"), value: "default", hint: T("set.conn.env.parentLabelHint") });
+      fields.push({ key: "label", label: T("set.conn.env.label"), placeholder: "lab" });
+      fields.push({ key: "url", label: T("set.conn.field.url"), placeholder: "https://example.com/mcp" });
+      const v = await formDialog({
+        title: T("set.conn.env.add"), okLabel: T("set.conn.env.add"), fields,
+        validate: (x) => {
+          if (first && !String(x.parentLabel).trim()) return T("set.conn.env.err.label");
+          const c = M.labelError(x.label, group, null);
+          if (c) return envErrorText("label:" + c);
+          if (first && String(x.parentLabel).trim().toLowerCase() === String(x.label).trim().toLowerCase()) return T("set.conn.env.err.duplicate");
+          return !String(x.url).trim() ? T("set.conn.err.url") : "";
+        },
+      });
+      if (!v) return;
+      // One save: the parent's own environment (first time) and the new entry.
+      const res = await envWrite(box, (d) => replaceDoc(d, M.addEnvironment(d, name, { label: v.label, url: v.url, parentLabel: v.parentLabel }).doc));
+      if (res && res.ok) refreshDetail();
+    });
+    box.appendChild(add);
+    return box;
   }
 
   function entryMenu(it, kind, name) {

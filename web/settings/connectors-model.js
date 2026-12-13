@@ -30,14 +30,18 @@
     const oa = new Map((Array.isArray(oauth) ? oauth : []).map((s) => [s.name, s]));
     const items = [];
 
+    const envCounts = new Map();
+    for (const g of environmentGroups(mcp)) envCounts.set(g.name, g.environments.length);
     for (const name of Object.keys(servers)) {
       const s = servers[name] || {};
+      if (isObj(s.environment) && s.environment.of) continue; // listed under its connector
       const usedBy = enabled
         .filter((a) => arr(a.tools).includes("mcp") && arr(a.mcp_servers).some((n) => lc(n) === lc(name)))
         .map((a) => a.name);
       let meta = isHttp(s) ? "http · " + hostOf(s.url) : "stdio · " + (s.command || "");
       if (s.auth === "oauth") meta += " · OAuth";
       const item = { id: "mcp:" + name, kind: "mcp", name, meta, usedBy, state: usedBy.length ? "active" : "inactive" };
+      if (envCounts.has(name)) item.envCount = envCounts.get(name);
       const o = oa.get(name);
       const p = st.get(name);
       if (o && o.state === "needs_auth") {
@@ -165,6 +169,133 @@
     return v;
   }
 
+
+  // ---- environments (a connector = a parent server + the entries naming it in environment.of) ----
+  // Same grouping rules as mcpcfg.Connectors: http only, a connector exists
+  // once its parent has at least one environment entry.
+  function envOf(s) { return isObj(s) && isObj(s.environment) ? s.environment : null; }
+
+  function slugOf(label) {
+    const out = lc(label).replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+    return out || "env";
+  }
+
+  function environmentGroups(doc) {
+    const servers = (doc && isObj(doc.servers) && doc.servers) || {};
+    const out = [];
+    for (const name of Object.keys(servers).sort((a, b) => (lc(a) < lc(b) ? -1 : lc(a) > lc(b) ? 1 : 0))) {
+      const p = servers[name];
+      const pe = envOf(p);
+      if (!isObj(p) || (pe && pe.of) || !isHttp(p)) continue;
+      const kids = Object.keys(servers).filter((n) => { const e = envOf(servers[n]); return e && e.of === name; });
+      if (!kids.length) continue;
+      const row = (n, isParent) => {
+        const s = servers[n], e = envOf(s) || {};
+        return { server: n, label: e.label || (isParent ? "default" : n), url: s.url || "", default: e.default === true, isParent };
+      };
+      out.push({ name, environments: [row(name, true)].concat(kids.map((n) => row(n, false))) });
+    }
+    return out;
+  }
+
+  function labelError(label, group, except) {
+    const l = String(label == null ? "" : label).trim();
+    if (!l) return "label";
+    if (lc(l) === "none") return "none";
+    if (group && group.environments.some((e) => e.server !== except && lc(e.label) === lc(l))) return "duplicate";
+    return "";
+  }
+
+  const ENV_COPY_KEYS = ["type", "auth", "oauth", "headers", "skills", "apps", "deferred"];
+
+  // addEnvironment returns {doc, server}: a copy of doc with a new environment
+  // of connector. The first one also gives the parent its environment (label
+  // opts.parentLabel, default "default"; it becomes the connector's default).
+  function addEnvironment(doc, connector, o) {
+    const out = JSON.parse(JSON.stringify(doc || {}));
+    const servers = (out.servers = isObj(out.servers) ? out.servers : {});
+    const parent = servers[connector];
+    if (!isObj(parent) || !isHttp(parent) || (envOf(parent) && envOf(parent).of)) throw new Error("not an http connector");
+    const label = String((o && o.label) || "").trim();
+    const url = String((o && o.url) || "").trim();
+    const group = environmentGroups(doc).find((g) => g.name === connector);
+    const bad = labelError(label, group, null);
+    if (bad) throw new Error("label:" + bad);
+    if (!url) throw new Error("url");
+    if (group) {
+      // later additions leave the parent alone
+    } else {
+      const pl = String((o && o.parentLabel) || "").trim() || "default";
+      if (lc(pl) === lc(label) || lc(pl) === "none") throw new Error("label:" + (lc(pl) === "none" ? "none" : "duplicate"));
+      parent.environment = Object.assign({}, envOf(parent) || {}, { label: pl, default: true });
+    }
+    const slug = slugOf(label);
+    const base = connector + "-" + slug;
+    let server = base;
+    for (let i = 2; Object.prototype.hasOwnProperty.call(servers, server); i++) server = base + "-" + i;
+    const entry = {};
+    for (const k of ENV_COPY_KEYS) if (parent[k] !== undefined) entry[k] = JSON.parse(JSON.stringify(parent[k]));
+    entry.type = "http";
+    entry.url = url;
+    // Environments never share a credential: every input the copied keys name
+    // is copied under <id>-<slug>.
+    const inputs = arr(out.inputs);
+    const byId = new Map(inputs.filter(isObj).map((i) => [i.id, i]));
+    const ids = new Set(byId.keys());
+    const refMap = new Map();
+    const collect = (v) => {
+      if (typeof v === "string") { v.replace(/\$\{input:([^}]+)\}/g, (m, id) => { if (byId.has(id) && !refMap.has(id)) refMap.set(id, null); return m; }); }
+      else if (Array.isArray(v)) v.forEach(collect);
+      else if (isObj(v)) Object.keys(v).forEach((k) => collect(v[k]));
+    };
+    collect(entry);
+    const fresh = [];
+    for (const id of refMap.keys()) {
+      const nid = uniqueName(id + "-" + slug, ids);
+      ids.add(nid);
+      refMap.set(id, nid);
+      fresh.push(Object.assign(JSON.parse(JSON.stringify(byId.get(id))), { id: nid }));
+    }
+    if (fresh.length) out.inputs = inputs.concat(fresh);
+    entry.environment = { of: connector, label };
+    servers[server] = rewriteRefs(entry, refMap);
+    return { doc: out, server };
+  }
+
+  function renameEnvironment(doc, server, label) {
+    const out = JSON.parse(JSON.stringify(doc || {}));
+    const s = out.servers && out.servers[server];
+    if (!isObj(s)) throw new Error("unknown server");
+    const e = envOf(s) || {};
+    const connector = e.of || server;
+    const group = environmentGroups(doc).find((g) => g.name === connector);
+    const bad = labelError(label, group, server);
+    if (bad) throw new Error("label:" + bad);
+    s.environment = Object.assign({}, e, { label: String(label).trim() });
+    return out;
+  }
+
+  // setDefaultEnvironment makes server (or none, when null) the connector's only default.
+  function setDefaultEnvironment(doc, connector, server) {
+    const out = JSON.parse(JSON.stringify(doc || {}));
+    const group = environmentGroups(doc).find((g) => g.name === connector);
+    if (!group) throw new Error("unknown connector");
+    for (const e of group.environments) {
+      const s = out.servers[e.server];
+      const env = Object.assign({}, envOf(s) || {});
+      if (e.server === server) env.default = true;
+      else delete env.default;
+      if (!env.label) env.label = e.label;
+      s.environment = env;
+    }
+    return out;
+  }
+
+  // envBlockerText joins the reasons of a 409 {blockers} answer.
+  function envBlockerText(blockers) {
+    return arr(blockers).map((b) => (b && (b.reason || b.server)) || "").filter(Boolean).join(" · ");
+  }
+
   function connectorSearchEntries(items) {
     return (items || []).map((it) => ({
       label: it.name,
@@ -225,7 +356,7 @@
     return ka.some((k) => !Object.prototype.hasOwnProperty.call(b, k) || a[k] !== b[k]);
   }
 
-  const api = { connectorItems, newMcpServer, renameKey, mergeImport, connectorSearchEntries, applyMcpEdit, applyA2AEdit, isHttp, credentialsChanged };
+  const api = { connectorItems, newMcpServer, renameKey, mergeImport, connectorSearchEntries, applyMcpEdit, applyA2AEdit, isHttp, credentialsChanged, environmentGroups, addEnvironment, renameEnvironment, setDefaultEnvironment, labelError, envBlockerText };
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;
     return;
