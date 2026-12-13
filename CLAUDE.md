@@ -3020,7 +3020,9 @@ what the agent already mounts). Design:
   /api/collections/:name` (General: name `General`) accepts `mcp_servers`
   (whole list replaced; an unknown name ⇒ 400); `POST
   /api/collections/:name/mcp-check {servers}` ⇒ `{conflicts:[{server, with,
-  kind: url|tools, tools, unchecked?}], unchecked:[…]}`; `GET /api/sessions/:id/mcp`
+  kind: url|tools, tools, unchecked?}], unchecked:[…]}` (`unchecked` = servers
+  compared with another one without a cached listing; a server compared with
+  nothing is never unchecked, so a lone OAuth server raises no popup); `GET /api/sessions/:id/mcp`
   entries carry `from: "collection"`.
 - **Web**: the collection editor's **Connectors** section always shows: a
   checkbox per declared server (`GET /api/mcp/status`, sorted;
@@ -3029,7 +3031,8 @@ what the agent already mounts). Design:
   Save, when the selection changed, the editor calls `mcp-check` and shows a
   confirm (Validate saves / Refuse keeps the editor open, nothing saved) only
   when a conflict involves a NEWLY added server (`server` or `with`) or a newly
-  added server could not be checked (R3); a conflict between servers already
+  added server could not be checked (R3; that case has its own title and text,
+  `collections.servers.unchecked{Title,Intro}`, never "overlaps"); a conflict between servers already
   listed was accepted before and never prompts again, removed or unchanged
   servers never prompt, and a failed check never blocks. When `/api/mcp/status`
   or `/api/collections` fails the section shows one error line and no box

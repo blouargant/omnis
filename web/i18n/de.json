@@ -1744,6 +1744,8 @@
   "collections.servers.unchecked": "Die Tools von {servers} konnten nicht geprüft werden.",
   "collections.servers.confirmTitle": "Sich überschneidende MCP-Server",
   "collections.servers.confirmIntro": "Diese Auswahl enthält Überschneidungen. Ein Server der Sammlung ersetzt die gleichnamigen eigenen Tools des Agenten; zwischen Servern der Sammlung gewinnt der alphabetisch erste.",
+  "collections.servers.uncheckedTitle": "Tools des MCP-Servers nicht geprüft",
+  "collections.servers.uncheckedIntro": "omnis hat diesen Server noch nicht kontaktiert und konnte daher nicht prüfen, ob seine Tools dieselben Namen tragen wie die der anderen MCP-Server. Falls ja, ersetzen die Tools des Sammlungsservers die des Agenten.",
   "collections.servers.validate": "Bestätigen",
   "collections.servers.refuse": "Ablehnen",
   "env.collectionBadge": "Sammlung"

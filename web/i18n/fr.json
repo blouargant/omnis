@@ -1744,6 +1744,8 @@
   "collections.servers.unchecked": "Les outils de {servers} n'ont pas pu être vérifiés.",
   "collections.servers.confirmTitle": "Serveurs MCP qui se recoupent",
   "collections.servers.confirmIntro": "Cette sélection comporte des recoupements. Un serveur de la collection remplace les outils de même nom propres à l'agent ; entre serveurs de la collection, le premier dans l'ordre alphabétique l'emporte.",
+  "collections.servers.uncheckedTitle": "Outils du serveur MCP non vérifiés",
+  "collections.servers.uncheckedIntro": "omnis n'a pas encore contacté ce serveur : il n'a donc pas pu vérifier si ses outils portent les mêmes noms que ceux des autres serveurs MCP. Si c'est le cas, les outils du serveur de la collection remplacent ceux de l'agent.",
   "collections.servers.validate": "Valider",
   "collections.servers.refuse": "Refuser",
   "env.collectionBadge": "collection"

@@ -9812,9 +9812,10 @@ async function confirmCollectionServers(name, initial, next) {
   } catch (_) { /* fall through: no check, no prompt */ }
   const added = CollectionServers.newlyAdded(initial, next);
   if (!CollectionServers.needsConfirm(result, added)) return true;
+  const onlyUnchecked = CollectionServers.confirmKind(result, added) === "unchecked";
   return await uiConfirm({
-    title: tr("collections.servers.confirmTitle"),
-    message: tr("collections.servers.confirmIntro") + "\n" + CollectionServers.conflictText(result, added, tr),
+    title: tr(onlyUnchecked ? "collections.servers.uncheckedTitle" : "collections.servers.confirmTitle"),
+    message: tr(onlyUnchecked ? "collections.servers.uncheckedIntro" : "collections.servers.confirmIntro") + "\n" + CollectionServers.conflictText(result, added, tr),
     confirmText: tr("collections.servers.validate"),
     cancelText: tr("collections.servers.refuse"),
   });

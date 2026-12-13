@@ -288,11 +288,8 @@ func checkMCPConflicts(requested, mounted []string, urlOf func(string) string, t
 			out = append(out, mcpConflict{Server: a, With: b, Kind: "tools", Tools: shared})
 		}
 	}
-	for _, a := range requested {
-		if _, ok := toolsOf(a); !ok {
-			mark(a)
-		}
-	}
+	// A server is "unchecked" only when it is actually compared with another
+	// one (compare marks it): alone, it cannot overlap anything.
 	for i, a := range requested {
 		for _, b := range mounted {
 			compare(a, b)

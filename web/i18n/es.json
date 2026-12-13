@@ -1744,6 +1744,8 @@
   "collections.servers.unchecked": "No se pudieron comprobar las herramientas de {servers}.",
   "collections.servers.confirmTitle": "Servidores MCP que se solapan",
   "collections.servers.confirmIntro": "Esta selección tiene solapamientos. Un servidor de la colección sustituye las herramientas propias del agente con el mismo nombre; entre servidores de la colección, gana el primero en orden alfabético.",
+  "collections.servers.uncheckedTitle": "Herramientas del servidor MCP sin verificar",
+  "collections.servers.uncheckedIntro": "omnis aún no ha contactado este servidor, así que no ha podido comprobar si sus herramientas tienen los mismos nombres que las de los otros servidores MCP. Si es así, las herramientas del servidor de la colección sustituyen a las del agente.",
   "collections.servers.validate": "Validar",
   "collections.servers.refuse": "Rechazar",
   "env.collectionBadge": "colección"

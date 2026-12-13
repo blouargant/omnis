@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const { serverRows, selectionChanged, newlyAdded, needsConfirm, conflictText, serversView, selectedNames } = require("../collection-servers.js");
+const { serverRows, selectionChanged, newlyAdded, needsConfirm, conflictText, serversView, selectedNames, confirmKind } = require("../collection-servers.js");
 
 const t = (k, v) => (v ? `${k}:${JSON.stringify(v)}` : k);
 
@@ -71,4 +71,10 @@ test("serversView: a failed read of the collections shows an error, no boxes", (
 
 test("selectedNames: checked names in alphabetical order (the runtime's precedence)", () => {
   assert.deepEqual(selectedNames({ zeta: true, Alpha: true, mid: false }), ["Alpha", "zeta"]);
+});
+
+test("confirmKind: overlap when a new conflict exists, unchecked when only tools could not be checked", () => {
+  assert.equal(confirmKind({ conflicts: [{ server: "x", with: "y" }], unchecked: ["x"] }, ["x"]), "conflict");
+  assert.equal(confirmKind({ conflicts: [], unchecked: ["x"] }, ["x"]), "unchecked");
+  assert.equal(confirmKind({ conflicts: [{ server: "a", with: "b" }], unchecked: ["x"] }, ["x"]), "unchecked");
 });

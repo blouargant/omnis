@@ -45,6 +45,12 @@ function needsConfirm(result, added) {
   return (result.unchecked || []).some((s) => add.has(lc(s)));
 }
 
+// confirmKind says which popup to show: "conflict" when a newly added server
+// overlaps another, else "unchecked" (only tools that could not be checked).
+function confirmKind(result, added) {
+  return newConflicts(result, added).length ? "conflict" : "unchecked";
+}
+
 function conflictText(result, added, t) {
   const lines = [];
   for (const c of newConflicts(result, added)) {
@@ -77,8 +83,8 @@ function selectedNames(checked) {
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { serverRows, selectionChanged, newlyAdded, needsConfirm, conflictText, serversView, selectedNames };
+  module.exports = { serverRows, selectionChanged, newlyAdded, needsConfirm, conflictText, serversView, selectedNames, confirmKind };
 }
 if (typeof window !== "undefined") {
-  window.CollectionServers = { serverRows, selectionChanged, newlyAdded, needsConfirm, conflictText, serversView, selectedNames };
+  window.CollectionServers = { serverRows, selectionChanged, newlyAdded, needsConfirm, conflictText, serversView, selectedNames, confirmKind };
 }

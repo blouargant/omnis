@@ -1744,6 +1744,8 @@
   "collections.servers.unchecked": "The tools of {servers} could not be checked.",
   "collections.servers.confirmTitle": "Overlapping MCP servers",
   "collections.servers.confirmIntro": "This selection has overlaps. A collection server replaces the agent's own tools of the same name; between collection servers, the first in alphabetical order wins.",
+  "collections.servers.uncheckedTitle": "MCP server tools not checked",
+  "collections.servers.uncheckedIntro": "omnis has not contacted this server yet, so it could not check whether its tools have the same names as those of the other MCP servers. If they do, the collection server's tools replace the agent's own.",
   "collections.servers.validate": "Validate",
   "collections.servers.refuse": "Refuse",
   "env.collectionBadge": "collection"

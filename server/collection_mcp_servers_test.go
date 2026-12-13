@@ -266,3 +266,15 @@ func TestCollectionServersResolverArchived(t *testing.T) {
 }
 
 func writeFileForTest(p, s string) error { return os.WriteFile(p, []byte(s), 0o644) }
+
+// A server nothing is compared with is not "unchecked": with no other server
+// mounted or requested, there is no overlap to check, so the editor must not
+// warn (an OAuth server is never listed before its first use).
+func TestCheckMCPConflictsAloneIsNotUnchecked(t *testing.T) {
+	got, unchecked := checkMCPConflicts([]string{"iaparc-test"}, nil,
+		func(string) string { return "https://x/mcp" },
+		func(string) ([]string, bool) { return nil, false })
+	if len(got) != 0 || len(unchecked) != 0 {
+		t.Fatalf("conflicts %+v unchecked %v, want none", got, unchecked)
+	}
+}
