@@ -25,7 +25,7 @@ func ccFixture(t *testing.T) (home string, data map[string]any, r http.Handler) 
 	return home, parsedAgentData(t, w.Body.String()), eng
 }
 
-// An agent with lessons switched off keeps `collection_connectors: false` through a save of
+// An agent with collection_connectors switched off keeps `collection_connectors: false` through a save of
 // an unrelated field; the default (on) is never surfaced.
 func TestParsedAgentRoundTripKeepsCollectionConnectorsFalse(t *testing.T) {
 	home, data, r := ccFixture(t)
@@ -47,7 +47,7 @@ func TestParsedAgentRoundTripKeepsCollectionConnectorsFalse(t *testing.T) {
 			t.Fatal(err)
 		}
 		if _, present := m["collection_connectors"]; present {
-			t.Fatalf("unchanged lessons forked into the user overlay: %s", b)
+			t.Fatalf("unchanged collection_connectors forked into the user overlay: %s", b)
 		}
 	}
 	w = do(t, r, http.MethodGet, "/api/config/parsed/agent", nil)
@@ -75,7 +75,7 @@ func TestParsedAgentRoundTripKeepsCollectionConnectorsFalse(t *testing.T) {
 	}
 }
 
-// An untouched GET→PUT writes no `lessons` key anywhere.
+// An untouched GET→PUT writes no `collection_connectors` key anywhere.
 func TestParsedAgentRoundTripDoesNotForkCollectionConnectors(t *testing.T) {
 	home, data, r := ccFixture(t)
 	w := do(t, r, http.MethodPut, "/api/config/parsed/agent", map[string]any{"data": data})

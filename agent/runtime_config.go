@@ -625,22 +625,25 @@ func normalizeTools(in []string) []string {
 func defaultAgents() []RuntimeAgentConfig {
 	return []RuntimeAgentConfig{
 		{
-			Name:    "leader",
-			Enabled: true,
-			Leader:  true,
-			Lessons: true, CollectionConnectors: true,
+			Name:                 "leader",
+			Enabled:              true,
+			Leader:               true,
+			Lessons:              true,
+			CollectionConnectors: true,
 		},
 		{
-			Name:    "investigator",
-			Enabled: true,
-			Tools:   []string{"fs", "mcp"},
-			Lessons: true,
+			Name:                 "investigator",
+			Enabled:              true,
+			Tools:                []string{"fs", "mcp"},
+			Lessons:              true,
+			CollectionConnectors: true,
 		},
 		{
-			Name:    "summariser",
-			Enabled: true,
-			Tools:   []string{},
-			Lessons: true,
+			Name:                 "summariser",
+			Enabled:              true,
+			Tools:                []string{},
+			Lessons:              true,
+			CollectionConnectors: true,
 		},
 	}
 }
