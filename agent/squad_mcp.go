@@ -77,3 +77,40 @@ func (m *Manager) ContextWindow(sessionID, squadName string) (window, reserve in
 	}
 	return sq.LeaderCfg.CompactionWindow(), sq.LeaderCfg.CompressionReserve()
 }
+
+// squadRootAcceptsCollection reports whether the root agent of the named squad
+// (its leader, or the single member of a leaderless squad) receives the
+// collection's MCP servers. An unknown squad or root reads as accepting.
+func squadRootAcceptsCollection(rs RuntimeSettings, squadName string) bool {
+	root := ""
+	for _, sq := range rs.Squads {
+		if strings.EqualFold(sq.Name, squadName) {
+			root = sq.Leader
+			if root == "" && len(sq.Members) > 0 {
+				root = sq.Members[0]
+			}
+			break
+		}
+	}
+	if root == "" {
+		return true
+	}
+	if cfg, ok := rs.AgentConfig(root); ok {
+		return cfg.CollectionConnectors
+	}
+	return true
+}
+
+// SquadRootAcceptsCollection reports whether the root of the named squad, in
+// the generation the session is pinned to, receives collection connectors
+// (collection_connectors). Never pins; unknown ⇒ true.
+func (m *Manager) SquadRootAcceptsCollection(sessionID, squadName string) bool {
+	if m == nil {
+		return true
+	}
+	inst := m.Peek(sessionID)
+	if inst == nil {
+		return true
+	}
+	return squadRootAcceptsCollection(inst.Settings, squadName)
+}

@@ -6,8 +6,12 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -27,10 +31,13 @@ import (
 // the agents see it: the collection the session is filed under (an unknown one
 // is General), read from the owner's collections store (rootFor). A session
 // filed under an ARCHIVED collection keeps the list archive.json stores; when
-// that, or the collections files, cannot be read, there are no servers.
+// that, or the collections files, cannot be read, there are no servers. A
+// hidden session has none.
 func collectionServerList(reg *sessions.Registry, rootFor func(owner string) string, sessionID string) []string {
 	m, ok := reg.Snapshot(sessionID)
-	if !ok {
+	if !ok || m.Hidden {
+		// A hidden utility session (Settings assistant, drafting assistants,
+		// session search) never receives collection servers.
 		return nil
 	}
 	cols := sessions.CollectionsIn(rootFor(m.UserID))
@@ -56,9 +63,66 @@ func collectionServerList(reg *sessions.Registry, rootFor func(owner string) str
 	return cols.MCPServers("")
 }
 
-// collectionServersResolver maps a session to its collection's server list.
+// collectionServersResolver maps a session to its collection's server list,
+// memoised (newCollectionServersMemo): agents ask several times per model call.
 func collectionServersResolver(reg *sessions.Registry, rootFor func(owner string) string) func(string) []string {
-	return func(sessionID string) []string { return collectionServerList(reg, rootFor, sessionID) }
+	return newCollectionServersMemo(reg, rootFor, collectionServerList)
+}
+
+// collServersMemoTTL bounds how long a memoised list is reused; within it an
+// entry is also dropped as soon as the session's collection, owner or hidden
+// flag, or collections.json / archive.json (mtime + size) change.
+const collServersMemoTTL = time.Second
+
+// collServersMemoMax bounds the memo; past it the map is reset.
+const collServersMemoMax = 512
+
+type collServersEntry struct {
+	at    time.Time
+	stamp string
+	list  []string
+}
+
+// newCollectionServersMemo wraps load (collectionServerList) with a short,
+// bounded per-session memo. The stamp covers everything load reads, so a
+// change is seen at the next call; the TTL only bounds a change the stamp
+// cannot see (a rewrite keeping mtime and size).
+func newCollectionServersMemo(reg *sessions.Registry, rootFor func(owner string) string, load func(*sessions.Registry, func(string) string, string) []string) func(string) []string {
+	var mu sync.Mutex
+	memo := map[string]collServersEntry{}
+	return func(sessionID string) []string {
+		m, ok := reg.Snapshot(sessionID)
+		if !ok {
+			return nil
+		}
+		root := rootFor(m.UserID)
+		stamp := fmt.Sprintf("%s\x00%s\x00%t\x00%s\x00%s", m.UserID, m.Collection, m.Hidden,
+			fileStamp(filepath.Join(root, "collections.json")), fileStamp(filepath.Join(root, "archive", "archive.json")))
+		now := time.Now()
+		mu.Lock()
+		if e, ok := memo[sessionID]; ok && e.stamp == stamp && now.Sub(e.at) < collServersMemoTTL {
+			mu.Unlock()
+			return e.list
+		}
+		mu.Unlock()
+		list := load(reg, rootFor, sessionID)
+		mu.Lock()
+		if _, ok := memo[sessionID]; !ok && len(memo) >= collServersMemoMax {
+			memo = map[string]collServersEntry{}
+		}
+		memo[sessionID] = collServersEntry{at: now, stamp: stamp, list: list}
+		mu.Unlock()
+		return list
+	}
+}
+
+// fileStamp is a file's mtime and size ("-" when it cannot be read).
+func fileStamp(p string) string {
+	fi, err := os.Stat(p)
+	if err != nil {
+		return "-"
+	}
+	return fmt.Sprintf("%d:%d", fi.ModTime().UnixNano(), fi.Size())
 }
 
 // validateCollectionServers checks a PATCH's mcp_servers against the merged

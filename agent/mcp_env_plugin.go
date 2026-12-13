@@ -111,7 +111,14 @@ func collectionConnectorsText(sid string, coll *collectionToolset, notes *mcpEnv
 		var extras []string
 		replaced := coll.replaced(sid)
 		for _, srv := range servers {
-			if own := replaced[strings.ToLower(srv)]; len(own) > 0 {
+			var own []string
+			for _, o := range replaced[strings.ToLower(srv)] {
+				// The agent's own copy of this same server is not "replaced".
+				if !strings.EqualFold(o, srv) {
+					own = append(own, o)
+				}
+			}
+			if len(own) > 0 {
 				extras = append(extras, fmt.Sprintf("%s replaces your %s tools", srv, strings.Join(own, " and ")))
 			}
 		}

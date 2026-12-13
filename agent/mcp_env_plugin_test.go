@@ -128,3 +128,22 @@ func TestCollectionLineMarksDeferredServers(t *testing.T) {
 		t.Fatalf("got %q want %q", got, want)
 	}
 }
+
+// The agent's own copy of the same server (it also names it in mcp_servers)
+// is not "replaced by itself": no mention.
+func TestCollectionLineSkipsSelfReplacement(t *testing.T) {
+	h := collHandle(t, "iaparc", false, nil, "x", "y")
+	coll := newCollectionToolset("lead", []*mcpcfg.Handle{h}, false)
+	withCollectionServers(t, map[string][]string{"s1": {"iaparc"}})
+	own := &collectionFilteredToolset{inner: collHandle(t, "IAParc", false, nil, "x").Toolset, coll: coll}
+	ctx := collCtx{fakeToolCtx: fakeToolCtx{sid: "s1"}, inv: "i1"}
+	if _, err := coll.Tools(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := own.Tools(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := collectionConnectorsText("s1", coll, newMCPEnvNotes()); got != "Collection connectors: iaparc." {
+		t.Fatalf("got %q", got)
+	}
+}

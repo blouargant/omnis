@@ -73,9 +73,10 @@ func handleSessionMCP(d serverDeps) gin.HandlerFunc {
 			names = []string{}
 		}
 		views := mcpStatusView(names, status, oauthState)
-		// Servers the session's collection adds (never on the router squad).
+		// Servers the session's collection adds (never on the router squad,
+		// nor when the squad's root opts out with collection_connectors:false).
 		router := d.Manager.RouterSquad()
-		if router == "" || !strings.EqualFold(meta.Squad, router) {
+		if (router == "" || !strings.EqualFold(meta.Squad, router)) && d.Manager.SquadRootAcceptsCollection(id, meta.Squad) {
 			have := map[string]bool{}
 			for _, n := range names {
 				have[strings.ToLower(n)] = true
