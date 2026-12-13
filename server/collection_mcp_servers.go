@@ -11,6 +11,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/blouargant/omnis/agent"
 	"github.com/blouargant/omnis/internal/configedit"
 	"github.com/blouargant/omnis/internal/sessions"
 
@@ -169,8 +170,16 @@ func normalizeMCPURL(raw string) string {
 // once; a server is never compared with itself (same name). Tool overlap is
 // read from cached listings only; a pair where either side was never listed is
 // compared by URL alone, and a URL conflict then says unchecked.
-func checkMCPConflicts(requested, mounted []string, urlOf func(string) string, toolsOf func(string) ([]string, bool)) []mcpConflict {
+func checkMCPConflicts(requested, mounted []string, urlOf func(string) string, toolsOf func(string) ([]string, bool)) ([]mcpConflict, []string) {
 	out := []mcpConflict{}
+	unchecked := []string{}
+	uncheckedSeen := map[string]bool{}
+	mark := func(n string) {
+		if k := strings.ToLower(n); !uncheckedSeen[k] {
+			uncheckedSeen[k] = true
+			unchecked = append(unchecked, n)
+		}
+	}
 	seen := map[string]bool{}
 	compare := func(a, b string) {
 		if strings.EqualFold(a, b) {
@@ -187,6 +196,12 @@ func checkMCPConflicts(requested, mounted []string, urlOf func(string) string, t
 		ua, ub := normalizeMCPURL(urlOf(a)), normalizeMCPURL(urlOf(b))
 		ta, oka := toolsOf(a)
 		tb, okb := toolsOf(b)
+		if !oka {
+			mark(a)
+		}
+		if !okb {
+			mark(b)
+		}
 		if ua != "" && ua == ub {
 			out = append(out, mcpConflict{Server: a, With: b, Kind: "url", Unchecked: !oka || !okb})
 			return
@@ -209,6 +224,11 @@ func checkMCPConflicts(requested, mounted []string, urlOf func(string) string, t
 			out = append(out, mcpConflict{Server: a, With: b, Kind: "tools", Tools: shared})
 		}
 	}
+	for _, a := range requested {
+		if _, ok := toolsOf(a); !ok {
+			mark(a)
+		}
+	}
 	for i, a := range requested {
 		for _, b := range mounted {
 			compare(a, b)
@@ -217,7 +237,8 @@ func checkMCPConflicts(requested, mounted []string, urlOf func(string) string, t
 			compare(a, b)
 		}
 	}
-	return out
+	sort.Strings(unchecked)
+	return out, unchecked
 }
 
 // handleCollectionMCPCheck serves POST /api/collections/:name/mcp-check.
@@ -261,30 +282,54 @@ func handleCollectionMCPCheck(d serverDeps) gin.HandlerFunc {
 			}
 			return nil, false
 		}
-		reqSet := map[string]bool{}
-		for _, r := range requested {
-			reqSet[r] = true
-		}
 		var mounted []string
 		if d.Manager != nil {
 			if inst := d.Manager.Current(); inst != nil {
-				seen := map[string]bool{}
-				for _, a := range inst.Settings.Agents {
-					if !a.CollectionConnectors {
-						continue
-					}
-					for _, s := range a.MCPServers {
-						k := strings.ToLower(s)
-						// An agent's own copy of a requested server is not a duplicate.
-						if !seen[k] && !reqSet[k] {
-							seen[k] = true
-							mounted = append(mounted, s)
-						}
-					}
-				}
-				sort.Strings(mounted)
+				mounted = mountedForCheck(inst.Settings.Agents, cfg, requested)
 			}
 		}
-		c.JSON(http.StatusOK, gin.H{"conflicts": checkMCPConflicts(requested, mounted, urlOf, toolsOf)})
+		conflicts, unchecked := checkMCPConflicts(requested, mounted, urlOf, toolsOf)
+		c.JSON(http.StatusOK, gin.H{"conflicts": conflicts, "unchecked": unchecked})
 	}
+}
+
+// mountedForCheck lists the servers the accepting agents mount, for the
+// duplicate check. A connector parent an agent names stands for every
+// environment of that connector. A requested server an agent names under that
+// exact name is that agent's own copy (the collection re-provides it), so it is
+// skipped; an environment member reached only through a connector is not.
+func mountedForCheck(agents []agent.RuntimeAgentConfig, cfg *mcpcfg.Config, requested []string) []string {
+	reqSet := map[string]bool{}
+	for _, r := range requested {
+		reqSet[r] = true
+	}
+	connectors := mcpcfg.Connectors(cfg)
+	seen := map[string]bool{}
+	var out []string
+	add := func(n string, direct bool) {
+		k := strings.ToLower(n)
+		if seen[k] || (direct && reqSet[k]) {
+			return
+		}
+		seen[k] = true
+		out = append(out, n)
+	}
+	for _, a := range agents {
+		if !a.CollectionConnectors {
+			continue
+		}
+		for _, s := range a.MCPServers {
+			add(s, true)
+			if reqSet[strings.ToLower(s)] {
+				continue // the agent's own copy of a requested connector
+			}
+			if con, ok := connectors[strings.ToLower(s)]; ok {
+				for _, e := range con.Envs {
+					add(e.Name, false)
+				}
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
 }

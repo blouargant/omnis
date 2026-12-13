@@ -55,26 +55,27 @@ func handleSessionMCP(d serverDeps) gin.HandlerFunc {
 			c.JSON(http.StatusNotFound, gin.H{"error": "session not found"})
 			return
 		}
-		if d.Manager == nil {
-			// No agents to read the squad from: every connector is reported.
-			c.JSON(http.StatusOK, gin.H{"servers": []mcpServerView{}, "environments": sessionMCPEnvironments(id, nil)})
-			return
-		}
-		names := d.Manager.SquadMCPServers(id, meta.Squad)
+		var names []string
 		var status map[string]mcpcfg.ServerStatus
 		var oauthState func(string) string
-		if infra := d.Manager.Infra(); infra != nil && infra.MCPPool != nil {
-			pool := infra.MCPPool
-			status = pool.Status()
-			owner := d.ownerRootLogin(meta.UserID)
-			oauthState = func(name string) string { return pool.OAuthState(name, owner) }
+		if d.Manager == nil {
+			// No agents to read the squad from: every connector is reported.
+		} else {
+			names = d.Manager.SquadMCPServers(id, meta.Squad)
+			if infra := d.Manager.Infra(); infra != nil && infra.MCPPool != nil {
+				pool := infra.MCPPool
+				status = pool.Status()
+				owner := d.ownerRootLogin(meta.UserID)
+				oauthState = func(name string) string { return pool.OAuthState(name, owner) }
+			}
 		}
 		if names == nil {
 			names = []string{}
 		}
 		views := mcpStatusView(names, status, oauthState)
-		// Servers the session's collection adds (not on the router squad).
-		if meta.Squad != d.Manager.RouterSquad() || d.Manager.RouterSquad() == "" {
+		// Servers the session's collection adds (never on the router squad).
+		router := d.Manager.RouterSquad()
+		if router == "" || !strings.EqualFold(meta.Squad, router) {
 			have := map[string]bool{}
 			for _, n := range names {
 				have[strings.ToLower(n)] = true
@@ -98,6 +99,10 @@ func handleSessionMCP(d serverDeps) gin.HandlerFunc {
 				cv[i].From = "collection"
 			}
 			views = append(views, cv...)
+		}
+		if d.Manager == nil {
+			c.JSON(http.StatusOK, gin.H{"servers": views, "environments": sessionMCPEnvironments(id, nil)})
+			return
 		}
 		c.JSON(http.StatusOK, gin.H{
 			"servers": views,

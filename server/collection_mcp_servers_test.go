@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/blouargant/omnis/agent"
+	mcpcfg "github.com/blouargant/omnis/internal/mcp"
 	"github.com/blouargant/omnis/internal/paths"
 	"github.com/blouargant/omnis/internal/sessions"
 )
@@ -100,7 +102,7 @@ func TestMCPSaveRefusesDeletingListedServer(t *testing.T) {
 	servers := doc.Servers
 	delete(servers, "alpha")
 	w := putMCP(t, r, servers)
-	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "Lab") {
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "Lab") || strings.Contains(w.Body.String(), "connector environments") {
 		t.Fatalf("want 409 naming Lab, got %d %s", w.Code, w.Body.String())
 	}
 	// Only an archived collection lists gamma ⇒ allowed.
@@ -142,12 +144,74 @@ func TestCollectionMCPCheck(t *testing.T) {
 func TestCheckMCPConflictsTools(t *testing.T) {
 	urls := map[string]string{"a": "https://x/a", "b": "https://x/b", "c": "https://x/c"}
 	tools := map[string][]string{"a": {"search", "get"}, "b": {"get", "put"}}
-	got := checkMCPConflicts([]string{"a", "c"}, []string{"b", "A"},
+	got, unchecked := checkMCPConflicts([]string{"a", "c"}, []string{"b", "A"},
 		func(n string) string { return urls[n] },
 		func(n string) ([]string, bool) { t, ok := tools[n]; return t, ok })
 	want := []mcpConflict{{Server: "a", With: "b", Kind: "tools", Tools: []string{"get"}}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v want %+v", got, want)
+	}
+	// c was never listed: its tools could not be checked.
+	if !reflect.DeepEqual(unchecked, []string{"c"}) {
+		t.Fatalf("unchecked = %v", unchecked)
+	}
+}
+
+func TestMCPCheckReportsUncheckedServers(t *testing.T) {
+	seedConfigFile(t, "mcp_config.json", `{"servers":{"one":{"type":"http","url":"https://1.example/mcp"},"two":{"type":"http","url":"https://2.example/mcp"}}}`)
+	if _, _, err := sessions.AddCollection("Lab"); err != nil {
+		t.Fatal(err)
+	}
+	engine := newEngine(serverDeps{Registry: sessions.NewEmptyRegistry(), rootCtx: context.Background()})
+	w := envServe(t, engine, http.MethodPost, "/api/collections/Lab/mcp-check", map[string]any{"servers": []string{"one", "two"}})
+	var out struct {
+		Conflicts []mcpConflict `json:"conflicts"`
+		Unchecked []string      `json:"unchecked"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &out)
+	if len(out.Conflicts) != 0 || !reflect.DeepEqual(out.Unchecked, []string{"one", "two"}) {
+		t.Fatalf("got %s", w.Body.String())
+	}
+}
+
+func TestMountedForCheckExpandsConnectors(t *testing.T) {
+	cfg := &mcpcfg.Config{Servers: map[string]mcpcfg.Server{
+		"iaparc":     {Name: "iaparc", URL: "https://t/mcp", Environment: &mcpcfg.Environment{Label: "test", Default: true}},
+		"iaparc-lab": {Name: "iaparc-lab", URL: "https://l/mcp", Environment: &mcpcfg.Environment{Of: "iaparc", Label: "lab"}},
+	}}
+	agents := []agent.RuntimeAgentConfig{
+		{Name: "a", CollectionConnectors: true, MCPServers: []string{"iaparc"}},
+		{Name: "b", CollectionConnectors: false, MCPServers: []string{"hidden"}},
+	}
+	// Requesting an environment member that the agent only reaches through the
+	// connector is a duplicate; requesting the exact parent it names is its own copy.
+	if got := mountedForCheck(agents, cfg, []string{"iaparc-lab"}); !reflect.DeepEqual(got, []string{"iaparc", "iaparc-lab"}) {
+		t.Fatalf("member requested: %v", got)
+	}
+	if got := mountedForCheck(agents, cfg, []string{"iaparc"}); len(got) != 0 {
+		t.Fatalf("parent requested: %v", got)
+	}
+}
+
+func TestSessionMCPListsCollectionServers(t *testing.T) {
+	seedConfigFile(t, "mcp_config.json", srvTestConfig)
+	if _, _, err := sessions.AddCollection("Lab"); err != nil {
+		t.Fatal(err)
+	}
+	if err := sessions.CollectionsIn(paths.ConfigWriteDir()).SetMCPServers("Lab", []string{"gamma"}); err != nil {
+		t.Fatal(err)
+	}
+	reg := sessions.NewEmptyRegistry()
+	s := reg.New("")
+	s.Collection = "Lab"
+	engine := newEngine(serverDeps{Registry: reg, rootCtx: context.Background()})
+	w := envServe(t, engine, http.MethodGet, "/api/sessions/"+s.ID+"/mcp", nil)
+	var out struct {
+		Servers []mcpServerView `json:"servers"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &out)
+	if len(out.Servers) != 1 || out.Servers[0].Name != "gamma" || out.Servers[0].From != "collection" {
+		t.Fatalf("got %s", w.Body.String())
 	}
 }
 

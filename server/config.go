@@ -848,9 +848,17 @@ func registerConfigRoutes(rg *gin.RouterGroup, files configFiles, restart *resta
 		// environments stay, removing an environment a collection binds, and
 		// (cookie mode) changing a shared default environment.
 		if name == "mcp" {
-			blockers := append(mcpEnvironmentBlockers(req.Data, requestLogin(c)), mcpListedBlockers(req.Data, requestLogin(c))...)
-			if len(blockers) > 0 {
-				c.JSON(http.StatusConflict, gin.H{"error": "this change would break MCP connector environments", "blockers": blockers})
+			envBlockers := mcpEnvironmentBlockers(req.Data, requestLogin(c))
+			listBlockers := mcpListedBlockers(req.Data, requestLogin(c))
+			if blockers := append(append([]mcpEnvBlocker{}, envBlockers...), listBlockers...); len(blockers) > 0 {
+				msg := "this change would break MCP connector environments"
+				switch {
+				case len(envBlockers) == 0:
+					msg = "this change would break collections that use these MCP servers"
+				case len(listBlockers) > 0:
+					msg = "this change would break MCP connector environments and collections that use these MCP servers"
+				}
+				c.JSON(http.StatusConflict, gin.H{"error": msg, "blockers": blockers})
 				return
 			}
 		}
