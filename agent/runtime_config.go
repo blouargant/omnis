@@ -93,6 +93,10 @@ type AgentEntry struct {
 	// revert the sub-agent to a stateless pure function. Composes with
 	// MaxInstances (each parallel task gets its own handle).
 	ResumableSessions *bool `json:"resumable_sessions,omitempty"`
+	// CollectionConnectors opts this agent out of receiving the tools of the MCP
+	// servers chosen in the conversation's collection. Tri-state, opt-out:
+	// nil (absent) ⇒ enabled; only an explicit false disables.
+	CollectionConnectors *bool `json:"collection_connectors,omitempty"`
 	// SubAgents is this agent's OWN team: agents it may delegate to, mounted as
 	// agenttool wrappers on its tool list exactly as a squad root mounts its
 	// members. It is how an expensive specialist pushes bulk retrieval into a
@@ -397,6 +401,9 @@ type RuntimeAgentConfig struct {
 	// re-attachable sub-agent sessions: true unless the agent explicitly opted out.
 	// The leader can resume a prior call via its returned handle. See AgentEntry.
 	ResumableSessions bool
+	// CollectionConnectors is the resolved opt-out flag (true unless the agent
+	// set collection_connectors:false). See AgentEntry.
+	CollectionConnectors bool
 	// SubAgents is this agent's own delegable team (see AgentEntry.SubAgents).
 	// Validated as an acyclic graph over enabled agents by validateSubAgentGraph.
 	SubAgents []string
@@ -618,22 +625,25 @@ func normalizeTools(in []string) []string {
 func defaultAgents() []RuntimeAgentConfig {
 	return []RuntimeAgentConfig{
 		{
-			Name:    "leader",
-			Enabled: true,
-			Leader:  true,
-			Lessons: true,
+			Name:                 "leader",
+			Enabled:              true,
+			Leader:               true,
+			Lessons:              true,
+			CollectionConnectors: true,
 		},
 		{
-			Name:    "investigator",
-			Enabled: true,
-			Tools:   []string{"fs", "mcp"},
-			Lessons: true,
+			Name:                 "investigator",
+			Enabled:              true,
+			Tools:                []string{"fs", "mcp"},
+			Lessons:              true,
+			CollectionConnectors: true,
 		},
 		{
-			Name:    "summariser",
-			Enabled: true,
-			Tools:   []string{},
-			Lessons: true,
+			Name:                 "summariser",
+			Enabled:              true,
+			Tools:                []string{},
+			Lessons:              true,
+			CollectionConnectors: true,
 		},
 	}
 }
@@ -886,6 +896,7 @@ func resolveAgentEntries(entries []AgentEntry, modelCatalog map[string]RuntimeMo
 			MaxToolCalls:                      maxInt(e.MaxToolCalls, 0),
 			MaxToolCallsPerCall:               maxInt(e.MaxToolCallsPerCall, 0),
 			ResumableSessions:                 resumableEnabled(e.ResumableSessions),
+			CollectionConnectors:              collectionConnectorsEnabled(e.CollectionConnectors),
 			SubAgents:                         normalizeSubAgents(e.SubAgents),
 			DeferredTools:                     trimList(e.DeferredTools),
 			TurnReminder:                      strings.TrimSpace(e.TurnReminder),
@@ -1000,6 +1011,7 @@ func normalizedAgentConfig(in RuntimeAgentConfig) RuntimeAgentConfig {
 		MaxToolCalls:                      maxInt(in.MaxToolCalls, 0),
 		MaxToolCallsPerCall:               maxInt(in.MaxToolCallsPerCall, 0),
 		ResumableSessions:                 in.ResumableSessions,
+		CollectionConnectors:              in.CollectionConnectors,
 		SubAgents:                         normalizeSubAgents(in.SubAgents),
 		DeferredTools:                     trimList(in.DeferredTools),
 		TurnReminder:                      strings.TrimSpace(in.TurnReminder),
@@ -1014,6 +1026,12 @@ func normalizedAgentConfig(in RuntimeAgentConfig) RuntimeAgentConfig {
 // re-attachable sub-agent sessions are ON by default (opt-out): an absent flag
 // (nil) means enabled; only an explicit false disables them.
 func resumableEnabled(p *bool) bool {
+	return p == nil || *p
+}
+
+// collectionConnectorsEnabled resolves the per-agent collection_connectors
+// flag: ON by default (opt-out); only an explicit false disables.
+func collectionConnectorsEnabled(p *bool) bool {
 	return p == nil || *p
 }
 

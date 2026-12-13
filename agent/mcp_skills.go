@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"log"
+	"slices"
 	"strings"
 	"sync"
 
@@ -80,6 +81,79 @@ func agentSkillOptions(cfg RuntimeAgentConfig, keys []string, instruction string
 		log.Printf("agent %q: local skill %q hidden by MCP server skill %q", agentName, name, hiders()[name])
 	}
 	return o
+}
+
+// agentSkillOptionsFor is agentSkillOptions for an agent that may hold a
+// collection toolset (coll, nil ⇒ agentSkillOptions unchanged). An agent with
+// the Skill group also sees, per call, the skills of its session's collection
+// servers (the mcp-group requirement is waived for them): every configured
+// HTTP server with skills becomes an allowed extra dir, and ExtraDirsFor adds
+// the dirs of coll.Servers(session) to the agent's own (kept, no duplicate).
+func agentSkillOptionsFor(cfg RuntimeAgentConfig, keys []string, instruction string, coll *collectionToolset) skills.ToolsetOptions {
+	o := agentSkillOptions(cfg, keys, instruction)
+	if coll == nil || !hasTool(keys, "Skill") {
+		return o
+	}
+	cands := collectionSkillServers(cfg)
+	if len(cands) == 0 {
+		return o
+	}
+	own := append([]string(nil), o.ExtraDirs...)
+	ownFor := o.ExtraDirsFor
+	for _, s := range cands {
+		if d := mcpskills.ServerDir(s); !slices.Contains(o.ExtraDirs, d) {
+			o.ExtraDirs = append(o.ExtraDirs, d)
+		}
+	}
+	byLower := make(map[string]string, len(cands))
+	for _, s := range cands {
+		byLower[strings.ToLower(s)] = s
+	}
+	o.ExtraDirsFor = func(ctx context.Context) []string {
+		dirs := own
+		if ownFor != nil {
+			dirs = ownFor(ctx)
+		}
+		out := append([]string(nil), dirs...)
+		for _, srv := range coll.Servers(ctxSessionID(ctx)) {
+			s, ok := byLower[strings.ToLower(srv)]
+			if !ok {
+				continue
+			}
+			if d := mcpskills.ServerDir(s); !slices.Contains(out, d) {
+				out = append(out, d)
+			}
+		}
+		return out
+	}
+	return o
+}
+
+// collectionSkillServers names the HTTP servers of the merged MCP config
+// whose skills a collection may bring to cfg: skills not disabled, distinct
+// cache dirs, read_only ones only for a read-only agent.
+func collectionSkillServers(cfg RuntimeAgentConfig) []string {
+	mc, err := mcpcfg.LoadMerged()
+	if err != nil {
+		log.Printf("agent %q: collection MCP server skills not loaded: %v", cfg.Name, err)
+		return nil
+	}
+	configured := mcpcfg.ConfiguredHTTPServers(mc)
+	names := make([]string, 0, len(configured))
+	for _, s := range configured {
+		names = append(names, s.Name)
+	}
+	distinct := map[string]bool{}
+	for _, n := range mcpskills.DistinctServers(names) {
+		distinct[n] = true
+	}
+	var out []string
+	for _, s := range configured {
+		if distinct[s.Name] && (!cfg.ReadOnly || s.ReadOnly) {
+			out = append(out, s.Name)
+		}
+	}
+	return out
 }
 
 // hiddenSkillLogged remembers the (agent, local skill) pairs already logged

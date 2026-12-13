@@ -419,3 +419,26 @@ func TestWatchEventConnectorWithoutEnvironmentErrors(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestWatchEventAcceptsCollectionServer(t *testing.T) {
+	coll := newCollectionToolset("lead", []*mcp.Handle{{Name: "Forge-Test", Toolset: &fakeListing{name: "Forge-Test"}}, {Name: "stdio", Toolset: &fakeListing{name: "stdio"}}}, false)
+	withCollectionServers(t, map[string][]string{"sid1": {"forge-test", "stdio"}})
+	w := &fakeEventWatcher{}
+	et := newTestEventsTools(&fakeEventSource{}, w)
+	et.coll = coll
+	et.capable = []string{"forge", "Forge-Test"}
+	if _, err := et.watch(context.Background(), "alice", "sid1", watchEventIn{Server: "forge-test", Event: "job.done"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.subs[0].Server; got != "Forge-Test" {
+		t.Fatalf("stored server = %q", got)
+	}
+	// A collection server without events is refused, and another session sees
+	// none of them.
+	if _, err := et.server("sid1", "stdio"); err == nil {
+		t.Fatal("stdio server accepted")
+	}
+	if _, err := et.server("sid2", "forge-test"); err == nil {
+		t.Fatal("other session accepted the collection server")
+	}
+}

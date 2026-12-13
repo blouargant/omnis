@@ -342,6 +342,8 @@
   "set.agent.maxInstancesHint": "1 = serie (una a la vez). Valores más altos permiten que esa cantidad de llamadas a este agente se ejecuten en paralelo; las llamadas sobrantes esperan.",
   "set.agent.resumable": "Sesiones reanudables",
   "set.agent.resumableHint": "Activado por defecto. El agente conserva su sesión para que el líder pueda reanudar una llamada anterior donde la dejó, lo que le permite pasar una indicación a mitad de turno a un subagente en ejecución sin reiniciarlo. Desactívalo para una sesión nueva y sin estado en cada llamada.",
+  "set.agent.collectionConnectors": "Recibe los conectores de la colección",
+  "set.agent.collectionConnectorsHint": "Activado por defecto. El agente recibe las herramientas de los servidores MCP elegidos en la colección de la conversación. Desactívalo para que no los tenga.",
   "set.agent.publicDesc": "Descripción pública",
   "set.agent.builtinReadonly": "Agente integrado — solo lectura. Se puede activar o desactivar, pero no editar ni eliminar.",
   "set.agent.descPlaceholder": "Explica en una frase qué hace este agente…",
@@ -1734,5 +1736,17 @@
   "set.form.reset": "Restablecer",
   "set.form.unsaved": "Cambios sin aplicar",
   "set.conn.signInBanner": "Inicio de sesión necesario: este servidor usa OAuth.",
-  "set.conn.oauthAfterApply": "Tras Aplicar, tendrá que iniciar sesión en este servidor."
+  "set.conn.oauthAfterApply": "Tras Aplicar, tendrá que iniciar sesión en este servidor.",
+  "collections.servers.label": "Servidores MCP disponibles en esta colección",
+  "collections.servers.none": "Aún no hay ningún servidor MCP declarado.",
+  "collections.servers.loadError": "No se pudieron leer los servidores MCP o la selección de esta colección: la selección no cambia.",
+  "collections.servers.open": "Abrir Ajustes → Conectores",
+  "collections.servers.conflictUrl": "{server} usa la misma URL que {with}.",
+  "collections.servers.conflictTools": "{server} y {with} proporcionan ambos estas herramientas: {tools}.",
+  "collections.servers.unchecked": "No se pudieron comprobar las herramientas de {servers}.",
+  "collections.servers.confirmTitle": "Servidores MCP que se solapan",
+  "collections.servers.confirmIntro": "Esta selección tiene solapamientos. Un servidor de la colección sustituye las herramientas propias del agente con el mismo nombre; entre servidores de la colección, gana el primero en orden alfabético.",
+  "collections.servers.validate": "Validar",
+  "collections.servers.refuse": "Rechazar",
+  "env.collectionBadge": "colección"
 }

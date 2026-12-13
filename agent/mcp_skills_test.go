@@ -16,6 +16,7 @@ import (
 
 	"github.com/blouargant/omnis/core/adk"
 	"github.com/blouargant/omnis/core/events"
+	mcpcfg "github.com/blouargant/omnis/internal/mcp"
 	"github.com/blouargant/omnis/internal/mcpskills"
 	"github.com/blouargant/omnis/internal/paths"
 	"github.com/blouargant/omnis/internal/skills"
@@ -247,5 +248,61 @@ func TestAgentSkillsFollowEnvironment(t *testing.T) {
 	pl := RuntimeAgentConfig{Name: "p", Tools: []string{"mcp", "Skill"}, MCPServers: []string{"plain"}}
 	if o := agentSkillOptions(pl, pl.Tools, ""); o.ExtraDirsFor != nil {
 		t.Fatal("plain agent must not get ExtraDirsFor")
+	}
+}
+
+func TestAgentSkillsFollowCollectionServers(t *testing.T) {
+	mcpSkillsLayer(t)
+	hs := []*mcpcfg.Handle{{Name: "aiforge", Toolset: &fakeListing{name: "aiforge"}}, {Name: "docs", ReadOnly: true, Toolset: &fakeListing{name: "docs"}}}
+	withCollectionServers(t, map[string][]string{"s1": {"aiforge"}, "s2": {"docs", "aiforge"}})
+	coll := newCollectionToolset("skilled", hs, false)
+	sess := func(id string) context.Context { return events.WithRootSession(context.Background(), id) }
+	has := func(dirs []string, server string) bool { return slices.Contains(dirs, mcpskills.ServerDir(server)) }
+
+	// Skill group only: the mcp-group requirement is waived for collection servers.
+	cfg := RuntimeAgentConfig{Name: "skilled", Tools: []string{"Skill"}}
+	o := agentSkillOptionsFor(cfg, cfg.Tools, "", coll)
+	if o.ExtraDirsFor == nil {
+		t.Fatalf("options: %+v", o)
+	}
+	if d := o.ExtraDirsFor(sess("s1")); !has(d, "aiforge") || has(d, "docs") {
+		t.Fatalf("s1 dirs: %v", d)
+	}
+	if d := o.ExtraDirsFor(sess("none")); len(d) != 0 {
+		t.Fatalf("no collection: %v", d)
+	}
+	ts, err := skills.ToolsetFor(context.Background(), nil, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := requestSkills(t, ts); slices.Contains(got, "aiforge-iaparc") {
+		t.Fatalf("no session sees server skills: %v", got)
+	}
+
+	// Own servers kept and merged without duplicates.
+	own := RuntimeAgentConfig{Name: "skilled", Tools: []string{"mcp", "Skill"}, MCPServers: []string{"docs"}}
+	o = agentSkillOptionsFor(own, own.Tools, "", coll)
+	d := o.ExtraDirsFor(sess("s2"))
+	if !has(d, "docs") || !has(d, "aiforge") || len(d) != 2 {
+		t.Fatalf("s2 dirs: %v", d)
+	}
+	if d := o.ExtraDirsFor(sess("none")); !has(d, "docs") || has(d, "aiforge") {
+		t.Fatalf("own only: %v", d)
+	}
+
+	// No Skill group, or no collection toolset: unchanged options.
+	noSkill := RuntimeAgentConfig{Name: "x", Tools: []string{"fs"}}
+	if o := agentSkillOptionsFor(noSkill, noSkill.Tools, "", coll); o.ExtraDirsFor != nil || len(o.ExtraDirs) != 0 {
+		t.Fatalf("no Skill group: %+v", o)
+	}
+	if o := agentSkillOptionsFor(cfg, cfg.Tools, "", nil); o.ExtraDirsFor != nil || len(o.ExtraDirs) != 0 {
+		t.Fatalf("no collection toolset: %+v", o)
+	}
+
+	// A read-only agent sees only read_only collection servers.
+	ro := newCollectionToolset("ro", hs, true)
+	roCfg := RuntimeAgentConfig{Name: "ro", Tools: []string{"Skill"}, ReadOnly: true}
+	if d := agentSkillOptionsFor(roCfg, roCfg.Tools, "", ro).ExtraDirsFor(sess("s2")); !has(d, "docs") || has(d, "aiforge") {
+		t.Fatalf("read-only dirs: %v", d)
 	}
 }

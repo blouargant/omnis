@@ -171,13 +171,16 @@ func buildSquadInstance(
 	sessIdx := sessionIndexFn(func() *sessindex.Index { return infra.SessionIndex(ctx, runtime) })
 
 	// ── Root capability tools — config-driven from rootCfg.Tools ──
+	// The router root never receives the collection's MCP servers: it only routes.
+	routerRoot := runtime.RouterSquad != "" && squad.Name == runtime.RouterSquad
 	capTools, capToolsets, capInstruction, capHandles := toolsForAgentConfig(
-		ctx, rootCfg, runtime, skillTS, leaderHandles,
+		ctx, rootToolsConfig(rootCfg, routerRoot), runtime, skillTS, leaderHandles,
 		infra.MCPPool, codeIdx, regIdx, docIdx, sessIdx, infra.Attest)
 	allMCPHandles = append(allMCPHandles, capHandles...)
 
 	leadTools := append([]tool.Tool{}, capTools...)
 	rootEnvToolsets := envToolsetsOf(capToolsets)
+	rootColl := collectionOf(capToolsets)
 
 	// Infra-scoped coordination groups, gated on declaration. These need
 	// session-scoped state holders, so they are mounted here rather than in
@@ -359,7 +362,7 @@ func buildSquadInstance(
 	if infra.MCPPool != nil {
 		srvs := eventsToolServers(opts, isRouter, rootCfg.MCPServers, infra.MCPPool.EventServers())
 		if len(srvs) > 0 || (opts.EventSubscriptions && !isRouter && len(rootEnvToolsets) > 0) {
-			et := &eventsTools{servers: srvs, envs: rootEnvToolsets, src: infra.MCPPool, watcher: func() eventWatcher {
+			et := &eventsTools{servers: srvs, envs: rootEnvToolsets, coll: rootColl, capable: infra.MCPPool.EventServers(), src: infra.MCPPool, watcher: func() eventWatcher {
 				if w := infra.Events; w != nil {
 					return w
 				}
@@ -426,6 +429,9 @@ func buildSquadInstance(
 	leadTools = applyToolDescriptions(runtime, rootCfg, leadTools)
 	leadTools = applyReadOnly(rootCfg, leadTools, capToolsets)
 	leadTools = applyDeferredTools(rootCfg.DeferredTools, leadTools, capToolsets)
+	// A collection tool never shadows one of the root's static tools: ADK
+	// would reject the request ("duplicate tool") on every model call.
+	reserveCollectionNames(leadTools, capToolsets)
 
 	// The operating contract (prompt_overrides.json contract.root). The router
 	// gets none (NoContract), so it is neither overridden nor recorded there.
@@ -455,7 +461,7 @@ func buildSquadInstance(
 	// the root's runner plugin; buildHooksPlugin reads the same hooksEngine).
 	suffix := func(u, s string) string { return infra.SessionSuffix(u, s) }
 	isRouterSquad := runtime.RouterSquad != "" && squad.Name == runtime.RouterSquad
-	plugins, pluginCloser, err := buildPlugins(infra, runtime, opts, orchestratorLLM, suffix, permGate.Plugin, hooksEngine, infra.SteerStore, infra.LSP(), isRouterSquad, budgetBeforeTool, budgetAfterModel, timeNoteBeforeModel, rootCfg, hookPerm, rootEnvToolsets)
+	plugins, pluginCloser, err := buildPlugins(infra, runtime, opts, orchestratorLLM, suffix, permGate.Plugin, hooksEngine, infra.SteerStore, infra.LSP(), isRouterSquad, budgetBeforeTool, budgetAfterModel, timeNoteBeforeModel, rootCfg, hookPerm, rootEnvToolsets, rootColl)
 	if err != nil {
 		permGateClose()
 		for _, h := range allMCPHandles {

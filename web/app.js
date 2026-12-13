@@ -9225,6 +9225,7 @@ async function editCollectionContext(c, opts = {}) {
   if (chosen == null) return;
   const patch = { squad: chosen.squad, cwd: chosen.cwd };
   if (Object.keys(chosen.mcp_environments || {}).length) patch.mcp_environments = chosen.mcp_environments;
+  if (chosen.mcp_servers) patch.mcp_servers = chosen.mcp_servers;
   if (chosen.name && chosen.name !== c.name) patch.name = chosen.name;
   if (chosen.color !== initial.color) patch.color = chosen.color;
   if (chosen.icon !== initial.icon) patch.icon = chosen.icon;
@@ -9425,10 +9426,13 @@ function openCollectionMemory(collection) {
   if (key === GENERAL_COLLECTION) {
     collectionContextDialog(GENERAL_COLLECTION, {}, { memoryOnly: true }).then(async (chosen) => {
       const envs = chosen && chosen.mcp_environments;
-      if (!envs || !Object.keys(envs).length) return;
+      const patch = {};
+      if (envs && Object.keys(envs).length) patch.mcp_environments = envs;
+      if (chosen && chosen.mcp_servers) patch.mcp_servers = chosen.mcp_servers;
+      if (!Object.keys(patch).length) return;
       try {
         const p = await apiFetch(`/api/collections/${encodeURIComponent(GENERAL_COLLECTION)}`, {
-          method: "PATCH", body: JSON.stringify({ mcp_environments: envs }),
+          method: "PATCH", body: JSON.stringify(patch),
         });
         const pb = await p.json().catch(() => ({}));
         if (!p.ok) showToast(pb.error || tr("collections.contextFailed"), "err");
@@ -9537,8 +9541,9 @@ function collectionContextDialog(name, snap, opts = {}) {
         <div class="cc-mem-list"></div>
       </div>`;
     const envSection = `
-      <div class="user-cmd-field cc-env" hidden>
+      <div class="user-cmd-field cc-env">
         <span class="user-cmd-field-label cc-label-row cc-env-label">${escHtml(tr("collections.env.title"))}</span>
+        <div class="cc-srv-list"></div>
         <div class="cc-env-list"></div>
       </div>`;
     body.innerHTML = memoryOnly ? envSection + memSection : `
@@ -9583,8 +9588,10 @@ function collectionContextDialog(name, snap, opts = {}) {
 
     body.querySelector(".cc-env-label").prepend(ccHelpButton(tr("collections.env.help")));
     const envBind = { initial: {}, selects: {} };
-    loadCollectionEnvSection(body.querySelector(".cc-env"), name, envBind).then((shown) => {
-      if (shown && memoryOnly) { ok.hidden = false; ok.textContent = tr("common.save"); }
+    const srvBind = { initial: [], boxes: {} };
+    loadCollectionEnvSection(body.querySelector(".cc-env"), name, envBind);
+    loadCollectionServers(body.querySelector(".cc-srv-list"), name, srvBind).then(() => {
+      if (memoryOnly) { ok.hidden = false; ok.textContent = tr("common.save"); }
     });
     const memList = buildMemoryList(body.querySelector(".cc-mem-list"), name);
     body.querySelector(".cc-mem-add").addEventListener("click", () => memList.add());
@@ -9623,11 +9630,24 @@ function collectionContextDialog(name, snap, opts = {}) {
       closing = false;
       if (go) close(typeof val === "function" ? val() : val);
     };
-    const submit = () => {
-      if (memoryOnly) { tryClose(() => ({ mcp_environments: collectionEnvChanges(envBind) })); return; }
+    let checking = false;
+    const submit = async () => {
+      if (checking) return;
+      if (!memoryOnly && !body.querySelector(".cc-name").value.trim()) { body.querySelector(".cc-name").focus(); return; }
+      const servers = collectionServersChanged(srvBind) ? collectionServersSelected(srvBind) : null;
+      if (servers) {
+        checking = true;
+        _ccModalBusy = true;
+        let go = true;
+        try { go = await confirmCollectionServers(name, srvBind.initial, servers); }
+        finally { _ccModalBusy = false; checking = false; }
+        if (!go) return;
+      }
+      const srv = servers ? { mcp_servers: servers } : {};
+      if (memoryOnly) { tryClose(() => ({ mcp_environments: collectionEnvChanges(envBind), ...srv })); return; }
       const nameEl = body.querySelector(".cc-name");
-      if (!nameEl.value.trim()) { nameEl.focus(); return; }
       tryClose(() => ({
+      ...srv,
       name: nameEl.value.trim(),
       color: look.color(),
       icon: look.icon(),
@@ -9701,6 +9721,103 @@ async function loadCollectionEnvSection(sec, name, bind) {
   }
   sec.hidden = false;
   return true;
+}
+
+// loadCollectionServers fills the Connectors section's server checkboxes:
+// the declared MCP servers (GET /api/mcp/status) with the collection's stored
+// selection (mcp_servers of its GET /api/collections row). No declared server
+// ⇒ one line and a link to Settings → Connectors. When either read fails, one
+// error line and no box: the save then sends no mcp_servers, so it cannot wipe
+// the stored list. bind receives {initial, boxes}.
+async function loadCollectionServers(list, name, bind) {
+  let servers = [];
+  let stored = [];
+  let statusOk = false, collectionsOk = false;
+  try {
+    const [r1, r2] = await Promise.all([apiFetch("/api/mcp/status"), apiFetch("/api/collections")]);
+    if (r1.ok) { servers = (await r1.json()).servers || []; statusOk = true; }
+    if (r2.ok) {
+      const rows = (await r2.json()).collections || [];
+      const row = rows.find((c) => (c.name || "").toLowerCase() === name.toLowerCase());
+      stored = (row && row.mcp_servers) || [];
+      collectionsOk = true;
+    }
+  } catch (_) { /* reported below */ }
+  if (!list.isConnected) return;
+  const view = CollectionServers.serversView({ statusOk, collectionsOk, servers, stored });
+  if (view.kind === "error") {
+    const p = document.createElement("div");
+    p.className = "cc-srv-empty";
+    p.textContent = tr("collections.servers.loadError");
+    list.appendChild(p);
+    return;
+  }
+  const rows = view.rows;
+  bind.initial = rows.filter((r) => r.checked).map((r) => r.name);
+  if (!rows.length) {
+    const p = document.createElement("div");
+    p.className = "cc-srv-empty";
+    p.append(tr("collections.servers.none") + " ");
+    const a = document.createElement("a");
+    a.href = "#";
+    a.textContent = tr("collections.servers.open");
+    a.addEventListener("click", (e) => {
+      e.preventDefault();
+      if (window.Settings) window.Settings.openSection("connectors");
+    });
+    p.appendChild(a);
+    list.appendChild(p);
+    return;
+  }
+  const head = document.createElement("div");
+  head.className = "cc-srv-head";
+  head.textContent = tr("collections.servers.label");
+  list.appendChild(head);
+  for (const r of rows) {
+    const lab = document.createElement("label");
+    lab.className = "cc-srv-row";
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = r.checked;
+    lab.append(cb, document.createTextNode(" " + r.name));
+    bind.boxes[r.name] = cb;
+    list.appendChild(lab);
+  }
+}
+
+// collectionServersSelected returns the checked servers, alphabetical: the
+// stored order decides which collection server wins a shared tool name.
+function collectionServersSelected(bind) {
+  const checked = {};
+  for (const n of Object.keys(bind.boxes)) checked[n] = bind.boxes[n].checked;
+  return CollectionServers.selectedNames(checked);
+}
+
+function collectionServersChanged(bind) {
+  return Object.keys(bind.boxes).length > 0 &&
+    CollectionServers.selectionChanged(bind.initial, collectionServersSelected(bind));
+}
+
+// confirmCollectionServers asks the server whether the new selection overlaps
+// (same URL, same tool names) and, only when it does or when a newly added
+// server could not be checked, asks the user to validate. Resolves false when
+// the user refuses. A failed check never blocks the save.
+async function confirmCollectionServers(name, initial, next) {
+  let result = null;
+  try {
+    const res = await apiFetch(`/api/collections/${encodeURIComponent(name)}/mcp-check`, {
+      method: "POST", body: JSON.stringify({ servers: next }),
+    });
+    if (res.ok) result = await res.json();
+  } catch (_) { /* fall through: no check, no prompt */ }
+  const added = CollectionServers.newlyAdded(initial, next);
+  if (!CollectionServers.needsConfirm(result, added)) return true;
+  return await uiConfirm({
+    title: tr("collections.servers.confirmTitle"),
+    message: tr("collections.servers.confirmIntro") + "\n" + CollectionServers.conflictText(result, added, tr),
+    confirmText: tr("collections.servers.validate"),
+    cancelText: tr("collections.servers.refuse"),
+  });
 }
 
 function collectionEnvChanges(bind) {
@@ -15928,6 +16045,7 @@ function registerEnvCards() {
         row.innerHTML =
           `<span class="env-row-icon"><span class="env-dot state-${escHtml(view.state)}"></span></span>` +
           `<span class="env-row-text">${escHtml(s.name)}</span>` +
+          (s.from === "collection" ? `<span class="env-row-badge">${escHtml(tr("env.collectionBadge"))}</span>` : "") +
           `<span class="env-row-meta">${escHtml(tr(view.label))}</span>`;
         if (oauth) {
           const btn = document.createElement("button");

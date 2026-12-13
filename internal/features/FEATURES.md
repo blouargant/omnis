@@ -29,6 +29,7 @@
 - **Permission mode icon** — the composer shows the chat's permission mode as an icon; its menu lists the modes by name ("Bypass permissions", "Plan mode"…), with a tooltip describing each.
 - **Archive collections** — archive a whole collection with its chats, instructions and memory, then restore it (or only its latest chats) from the new Archive dialog, which also lists archived chats with their collection.
 - **MCP environments per collection** — add environments (test, lab, preprod…) to an MCP connector in Settings → Connectors, then choose in each collection which one its chats use; the agent only sees that environment's tools.
+- **MCP servers per collection** — tick MCP servers in a collection's Edit dialog and every chat filed under it gets their tools, with a warning when two selected servers overlap (same URL or same tool names).
 - **Edit a collection in one place** — the collection menu's **Edit** opens one dialog for its name, colour, icon, default squad and folder, instructions and memory.
 
 ## 2.3 (in development) — Agents learn from their tool errors

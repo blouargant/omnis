@@ -2970,6 +2970,102 @@ OAuth, skills cache, Events, Apps, status and permission rules
 - **No-op contract**: no `environment` key anywhere ⇒ no connector, no plugin,
   no resolver call, prompts and pool keys byte-identical.
 
+### Per-collection MCP servers
+
+A collection may list MCP servers so every chat filed under it gets their
+tools, on every agent that accepts them (the collection's own servers, beside
+what the agent already mounts). Design:
+[docs/superpowers/specs/2026-12-13-collection-mcp-servers-design.md](docs/superpowers/specs/2026-12-13-collection-mcp-servers-design.md).
+
+- **Storage**: `collections.json` profile `mcp_servers` (names of real
+  `mcp_config.json` servers, lower-cased, ordered) plus General's own list;
+  renamed/dropped/archived with the collection (`archive.json` keeps it). An
+  archived collection resolves to its archived list; unreadable collections
+  files ⇒ no servers; an unknown name is skipped, logged once per
+  (session, server), never replaced by another server.
+- **Agent side** ([agent/collection_mcp.go](agent/collection_mcp.go)): each
+  agent that accepts collection connectors carries ONE `collectionToolset`
+  whose `Tools(ctx)` resolves the session's list (`SetCollectionServersResolver`,
+  installed by the server) and delegates to the listed servers' toolsets, so
+  agents are never rebuilt. Accepting = every agent except the router root;
+  opt-out with `collection_connectors: false` in `agent.json`
+  (`*bool`, absent ⇒ true, only `false` is written; Settings round-trips it).
+  A read-only agent gets only `read_only` servers. Empty list or no resolver ⇒
+  nothing declared (no-op contract: prompts, tool lists, pool keys unchanged).
+- **Duplicates**: a collection tool replaces the agent's own MCP tool of the
+  same name; between collection servers the first in the list wins (the editor
+  stores the list alphabetically, `CollectionServers.selectedNames`). A server
+  both collection-listed and in the agent's `mcp_servers` is mounted once, as
+  the collection's. **A static (non-MCP) tool always wins**: after each agent's
+  final tool list is built (squad.go after `applyDeferredTools`,
+  build_subagents.go before `agentkit.New`), `reserveCollectionNames` records
+  its tool names (plus its skill toolset's `list_skills`/`load_skill`/
+  `load_skill_resource`, `skills.StaticToolNames`) on its collection toolset,
+  and `listMembers` drops a collection tool of a reserved name (logged once per
+  server+tool), also from the stored names and the deferred tools. Without it
+  ADK rejected every request with "duplicate tool" (base_flow PackTool). A new
+  place that appends tools to an agent AFTER that call must reserve them too.
+- **Deferral (R1)** ([agent/collection_mcp_defer.go](agent/collection_mcp_defer.go)):
+  collection servers are deferred behind `tool_search` only on an agent that
+  already carries `tool_search`; otherwise always declared. A `deferred: true`
+  collection server is connected at its first call.
+- **Telling the model**: the `mcp_env` plugin adds one per-call line naming the
+  collection's servers (deferred ones marked "(tools loaded on demand:
+  tool_search <server>)"); the toolset never appears in the sub-agent
+  capabilities catalogue or any other instruction text (R2). Skills of a
+  collection server reach agents that hold `Skill` (`collectionSkillServers`);
+  the `events` tools resolve a collection server too.
+- **Server** ([server/collection_mcp_servers.go](server/collection_mcp_servers.go)):
+  `GET /api/collections` rows carry `mcp_servers`; `PATCH
+  /api/collections/:name` (General: name `General`) accepts `mcp_servers`
+  (whole list replaced; an unknown name ⇒ 400); `POST
+  /api/collections/:name/mcp-check {servers}` ⇒ `{conflicts:[{server, with,
+  kind: url|tools, tools, unchecked?}], unchecked:[…]}`; `GET /api/sessions/:id/mcp`
+  entries carry `from: "collection"`.
+- **Web**: the collection editor's **Connectors** section always shows: a
+  checkbox per declared server (`GET /api/mcp/status`, sorted;
+  [web/collection-servers.js](web/collection-servers.js)), then the environment
+  selects; no declared server ⇒ one line + a link to Settings → Connectors. On
+  Save, when the selection changed, the editor calls `mcp-check` and shows a
+  confirm (Validate saves / Refuse keeps the editor open, nothing saved) only
+  when a conflict involves a NEWLY added server (`server` or `with`) or a newly
+  added server could not be checked (R3); a conflict between servers already
+  listed was accepted before and never prompts again, removed or unchanged
+  servers never prompt, and a failed check never blocks. When `/api/mcp/status`
+  or `/api/collections` fails the section shows one error line and no box
+  (`serversView`), so the save sends no `mcp_servers` and cannot wipe the list.
+  The environment panel's Connectors card badges collection servers. i18n
+  `collections.servers.*`, `env.collectionBadge`.
+- **GOTCHAs**: a type switch on an agent's MCP toolsets must go through
+  `unwrapCollectionFilter` (a collection filter wraps the real toolset, e.g.
+  `mcp_env_plugin.go` looks for `*environmentToolset` through it). The
+  collection toolset sits before the agent's own MCP toolsets and `Tools`
+  stores the declared names on every call (it is what `ToolNames` and the
+  override rule read).
+- **Resolver**: the server's resolver (`collectionServersResolver`) is memoised
+  per session (`newCollectionServersMemo`: stamp = owner, collection, hidden flag,
+  mtime+size of `collections.json` and `archive/archive.json`; 1 s TTL; 512
+  entries) since agents ask several times per model call. A **hidden** session
+  (Settings / drafting assistants, session search) gets no collection server.
+  `GET /api/sessions/:id/mcp` omits them when the squad root opts out
+  (`Manager.SquadRootAcceptsCollection`).
+- **Known limits**: a root with its own `mcp_config_path` makes collection
+  servers resolve against that file (a server only in the merged config is then
+  skipped); a stored server name no longer declared is not shown in the editor
+  and is dropped from the collection when the user next saves a changed
+  selection; a `deferred: true`, `${input:}` or `requires` collection server is
+  contacted at the conversation's first model call (input prompts and install
+  offers appear then, not at first use); deferral sizing (`EstimatedTokens`) counts
+  hidden tools, so deferral is slightly eager; `tool_search` may list a
+  collection member twice; an own server overridden while deferred does not
+  mention "replaces"; the `mcp_env` plugin may churn its text when swapping with
+  no servers; General's PATCH does two writes (bindings then servers, both
+  validated first); `mcp-check` in cookie mode compares tool names across owners
+  sharing server names (low risk); config-save guards compare `removed` keys
+  case-sensitively like the existing ones.
+- **No-op contract**: no collection with `mcp_servers` ⇒ prompts, tool lists,
+  declared toolsets and pool keys byte-identical to before.
+
 ### MCP client layer (media, annotations)
 
 omnis owns its MCP toolset ([internal/mcp/toolset.go](internal/mcp/toolset.go))

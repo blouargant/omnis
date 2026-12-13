@@ -1062,6 +1062,12 @@
       onChange: (on) => changeAgent(name, { resumable_sessions: on }),
     }));
     box.appendChild(OS.ui.toggleField({
+      label: T("set.agent.collectionConnectors"),
+      hint: T("set.agent.collectionConnectorsHint"),
+      checked: a.collection_connectors !== false,
+      onChange: (on) => changeAgent(name, { collection_connectors: on }),
+    }));
+    box.appendChild(OS.ui.toggleField({
       label: T("set.agents.readOnly"),
       hint: T("set.agents.readOnlyHint"),
       checked: a.read_only === true,

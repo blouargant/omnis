@@ -342,6 +342,8 @@
   "set.agent.maxInstancesHint": "1 = seriell (einer nach dem anderen). Höhere Werte lassen so viele Aufrufe dieses Agenten parallel laufen; überzählige Aufrufe warten.",
   "set.agent.resumable": "Fortsetzbare Sitzungen",
   "set.agent.resumableHint": "Standardmäßig aktiviert. Der Agent behält seine Sitzung, sodass der Leader einen früheren Aufruf dort fortsetzen kann, wo er aufgehört hat — und einem laufenden Sub-Agenten so eine Zwischensteuerung übergeben kann, ohne ihn neu zu starten. Deaktivieren für eine frische, zustandslose Sitzung pro Aufruf.",
+  "set.agent.collectionConnectors": "Erhält die Konnektoren der Sammlung",
+  "set.agent.collectionConnectorsHint": "Standardmäßig an. Der Agent erhält die Tools der MCP-Server, die in der Sammlung der Unterhaltung gewählt wurden. Ausschalten, um sie ihm zu entziehen.",
   "set.agent.publicDesc": "Öffentliche Beschreibung",
   "set.agent.builtinReadonly": "Integrierter Agent — schreibgeschützt. Er kann aktiviert oder deaktiviert, aber nicht bearbeitet oder gelöscht werden.",
   "set.agent.descPlaceholder": "Erklären Sie in einem Satz, was dieser Agent tut…",
@@ -1734,5 +1736,17 @@
   "set.form.reset": "Zurücksetzen",
   "set.form.unsaved": "Nicht angewendete Änderungen",
   "set.conn.signInBanner": "Anmeldung erforderlich: Dieser Server verwendet OAuth.",
-  "set.conn.oauthAfterApply": "Nach dem Anwenden müssen Sie sich bei diesem Server anmelden."
+  "set.conn.oauthAfterApply": "Nach dem Anwenden müssen Sie sich bei diesem Server anmelden.",
+  "collections.servers.label": "In dieser Sammlung verfügbare MCP-Server",
+  "collections.servers.none": "Es ist noch kein MCP-Server deklariert.",
+  "collections.servers.loadError": "Die MCP-Server oder die Auswahl dieser Sammlung konnten nicht gelesen werden: Die Auswahl bleibt unverändert.",
+  "collections.servers.open": "Einstellungen → Konnektoren öffnen",
+  "collections.servers.conflictUrl": "{server} verwendet dieselbe URL wie {with}.",
+  "collections.servers.conflictTools": "{server} und {with} stellen beide diese Tools bereit: {tools}.",
+  "collections.servers.unchecked": "Die Tools von {servers} konnten nicht geprüft werden.",
+  "collections.servers.confirmTitle": "Sich überschneidende MCP-Server",
+  "collections.servers.confirmIntro": "Diese Auswahl enthält Überschneidungen. Ein Server der Sammlung ersetzt die gleichnamigen eigenen Tools des Agenten; zwischen Servern der Sammlung gewinnt der alphabetisch erste.",
+  "collections.servers.validate": "Bestätigen",
+  "collections.servers.refuse": "Ablehnen",
+  "env.collectionBadge": "Sammlung"
 }

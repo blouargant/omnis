@@ -355,6 +355,15 @@ func run() error {
 		return userRoot(owner)
 	}))
 	defer agent.SetMCPBindingResolver(nil)
+	// MCP servers added to a collection: the session's collection list, read
+	// from the session owner's collections.json.
+	agent.SetCollectionServersResolver(collectionServersResolver(registry, func(owner string) string {
+		if cookie == nil {
+			return userRoot("")
+		}
+		return userRoot(owner)
+	}))
+	defer agent.SetCollectionServersResolver(nil)
 	// Hidden utility sessions (Settings assistant, drafting assistants, session
 	// search) get no collection memory block; their turns are also memory
 	// read-only (memoryReadOnlyForSession).

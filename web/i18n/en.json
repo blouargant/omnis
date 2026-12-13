@@ -342,6 +342,8 @@
   "set.agent.maxInstancesHint": "1 = serial (one at a time). Higher values let that many calls to this agent run in parallel; extra calls queue.",
   "set.agent.resumable": "Resumable sessions",
   "set.agent.resumableHint": "On by default. The agent keeps its session so the leader can resume an earlier call where it left off — letting it feed mid-turn steering to a running sub-agent without restarting it. Turn off for a fresh, stateless session per call.",
+  "set.agent.collectionConnectors": "Receives the collection's connectors",
+  "set.agent.collectionConnectorsHint": "On by default. The agent gets the tools of the MCP servers chosen in the conversation's collection. Turn off to keep it away from them.",
   "set.agent.publicDesc": "Public Description",
   "set.agent.builtinReadonly": "Built-in agent — read-only. It can be enabled or disabled, but not edited or deleted.",
   "set.agent.descPlaceholder": "Explain what this agent does in one sentence…",
@@ -1734,5 +1736,17 @@
   "set.form.reset": "Reset",
   "set.form.unsaved": "Unsaved changes",
   "set.conn.signInBanner": "Sign-in needed: this server uses OAuth.",
-  "set.conn.oauthAfterApply": "After Apply, you will need to sign in to this server."
+  "set.conn.oauthAfterApply": "After Apply, you will need to sign in to this server.",
+  "collections.servers.label": "MCP servers available in this collection",
+  "collections.servers.none": "No MCP server is declared yet.",
+  "collections.servers.loadError": "Could not read the MCP servers or this collection's selection: the selection is left unchanged.",
+  "collections.servers.open": "Open Settings → Connectors",
+  "collections.servers.conflictUrl": "{server} uses the same URL as {with}.",
+  "collections.servers.conflictTools": "{server} and {with} both provide these tools: {tools}.",
+  "collections.servers.unchecked": "The tools of {servers} could not be checked.",
+  "collections.servers.confirmTitle": "Overlapping MCP servers",
+  "collections.servers.confirmIntro": "This selection has overlaps. A collection server replaces the agent's own tools of the same name; between collection servers, the first in alphabetical order wins.",
+  "collections.servers.validate": "Validate",
+  "collections.servers.refuse": "Refuse",
+  "env.collectionBadge": "collection"
 }

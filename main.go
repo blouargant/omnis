@@ -459,4 +459,7 @@ func installGeneralMCPBindings() {
 	agent.SetMCPBindingResolver(func(string) map[string]string {
 		return sessions.CollectionsIn(paths.ConfigWriteDir()).MCPEnvironments("")
 	})
+	agent.SetCollectionServersResolver(func(string) []string {
+		return sessions.CollectionsIn(paths.ConfigWriteDir()).MCPServers("")
+	})
 }

@@ -280,3 +280,23 @@ func writeSortedMap(h interface{ Write([]byte) (int, error) }, m map[string]stri
 		_, _ = h.Write([]byte{0})
 	}
 }
+
+// ListedToolNames returns the cached tool names of the pooled server called
+// name, and whether it was ever listed. It never connects: a server the pool
+// does not hold, or never listed, answers (nil, false).
+func (p *Pool) ListedToolNames(name string) ([]string, bool) {
+	p.mu.Lock()
+	var cached []*CachedToolset
+	for _, e := range p.entries {
+		if e.handle != nil && e.handle.Name == name && e.handle.Cached != nil {
+			cached = append(cached, e.handle.Cached)
+		}
+	}
+	p.mu.Unlock()
+	for _, c := range cached {
+		if names, ok := c.ListedToolNames(); ok {
+			return names, true
+		}
+	}
+	return nil, false
+}

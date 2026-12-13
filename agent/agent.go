@@ -230,8 +230,16 @@ func toolsForAgentConfig(ctx context.Context, cfg RuntimeAgentConfig, runtime Ru
 	// An empty/nil list means all installed skills in the registry are visible.
 	// Always rebuilt per-agent so each agent sees exactly its declared skills,
 	// plus the skills of the MCP servers it mounts (agentSkillOptions).
+	// The collection toolset (appended after the loop) is built first: the
+	// agent's own MCP mounts hide the tool names it provides, and its skill
+	// toolset follows the session's collection servers.
+	var collTS *collectionToolset
+	if cfg.CollectionConnectors {
+		collTS = newCollectionToolset(cfg.Name, leaderMCPHandles, cfg.ReadOnly)
+		collTS.deferBudget = runtime.MCPDeferredBudget
+	}
 	resolvedSkillTS := skillTS // fallback if Toolset fails
-	if ts, err := skills.ToolsetFor(ctx, cfg.Skills, agentSkillOptions(cfg, keys, promptTextFor(runtime, "skills.rules", cfg.Name, skills.DefaultInstruction))); err == nil {
+	if ts, err := skills.ToolsetFor(ctx, cfg.Skills, agentSkillOptionsFor(cfg, keys, promptTextFor(runtime, "skills.rules", cfg.Name, skills.DefaultInstruction), collTS)); err == nil {
 		resolvedSkillTS = ts
 	}
 	// Resolve the candidate MCP handle pool for this agent: by default the
@@ -266,6 +274,7 @@ func toolsForAgentConfig(ctx context.Context, cfg RuntimeAgentConfig, runtime Ru
 	toolsets := []tool.Toolset{}
 	hasRegistries, hasSettings := false, false
 	var mountedMCPNames, mayDeferMCP []string
+	collAppended := false
 	for _, key := range keys {
 		switch key {
 		case "fs":
@@ -280,6 +289,16 @@ func toolsForAgentConfig(ctx context.Context, cfg RuntimeAgentConfig, runtime Ru
 			mounted := mountConnectors(cfg.Name, resolvedMCPHandles, cfg.MCPServers, cfg.ReadOnly)
 			for _, m := range mounted {
 				mountedMCPNames = append(mountedMCPNames, m.Name)
+			}
+			// A collection tool replaces the agent's own tool of the same
+			// name (agent/collection_mcp.go), deferred or not.
+			mounted = filterMountsForCollection(mounted, collTS)
+			// The collection toolset goes before the own MCP toolsets: ADK
+			// lists toolsets in order, so its Tools refreshes the names the
+			// filters read in the same model call.
+			if collTS != nil && !collAppended {
+				toolsets = append(toolsets, collTS)
+				collAppended = true
 			}
 			toolsets = append(toolsets, mcpMountToolsets(mounted, runtime.MCPDeferredBudget)...)
 			mayDeferMCP = mcpMountMayDeferNames(mounted, runtime.MCPDeferredBudget)
@@ -443,6 +462,14 @@ func toolsForAgentConfig(ctx context.Context, cfg RuntimeAgentConfig, runtime Ru
 				instructionParts = append(instructionParts, buildA2AInstruction(selected))
 			}
 		}
+	}
+
+	// MCP servers the session's collection adds (agent/collection_mcp.go):
+	// resolved per model call against the squad's global handles, never the
+	// agent's own mcp_config_path. Declares nothing for a session whose
+	// collection lists no server, and adds no instruction text.
+	if collTS != nil && !collAppended {
+		toolsets = append(toolsets, collTS)
 	}
 
 	extraInstruction := ""
