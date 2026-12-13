@@ -608,7 +608,7 @@
   }
 
   // pageForm: one form for a whole page. Its fields are placed by the page
-  // (field(key)); its bar (Apply, Reset) is always shown, disabled while
+  // (field(key)); its bar (Cancel, Save) is always shown, disabled while
   // nothing differs from the saved values. onApply(values) writes once.
   function pageForm(o) {
     const diffDoc = window.OmnisSettings && window.OmnisSettings.store && window.OmnisSettings.store.diffDoc;
@@ -644,8 +644,8 @@
     const errEl = el("div", "sx-edit-error");
     errEl.setAttribute("role", "alert");
     errEl.hidden = true;
-    const apply = el("button", "btn-small sx-apply", T("set.form.apply", "Apply"));
-    const reset = el("button", "btn-small sx-reset", T("set.form.reset", "Reset"));
+    const apply = el("button", "btn-small sx-apply", T("common.save", "Save"));
+    const reset = el("button", "btn-small sx-reset", T("common.cancel", "Cancel"));
     apply.type = reset.type = "button";
     const btns = el("div", "sx-form-buttons");
     btns.appendChild(reset);

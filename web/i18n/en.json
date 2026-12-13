@@ -1732,8 +1732,6 @@
   "set.models.emptyModels": "No model yet. Add a model, then pick it for your agents.",
   "set.perms.addRuleBtn": "Add rule",
   "set.perms.empty": "No rule yet. A rule allows, asks for or denies a tool call.",
-  "set.form.apply": "Apply",
-  "set.form.reset": "Reset",
   "set.form.unsaved": "Unsaved changes",
   "set.conn.signInBanner": "Sign-in needed: this server uses OAuth.",
   "set.conn.oauthAfterApply": "After Apply, you will need to sign in to this server.",
