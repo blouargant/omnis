@@ -194,3 +194,14 @@ func TestCheckExternalConnectorRulesAndModes(t *testing.T) {
 		t.Error("dontAsk + ask connector must deny")
 	}
 }
+
+// A bare-name or wildcard ask rule still prompts for a tool its connector
+// would otherwise allow without a card.
+func TestGateConnectorAskRulesStillAsk(t *testing.T) {
+	for _, rules := range []string{`{"permissions":{"ask":["Bash(*)"]}}`, `{"permissions":{"ask":["mcp__srv__*"]}}`} {
+		f := newModeFixture(t, rules, nil)
+		if out := f.runConn(connGateTool{name: "Bash", perm: "allow"}); out != nil || f.asker.n != 1 {
+			t.Errorf("%s: want a card (out=%v asks=%d)", rules, out, f.asker.n)
+		}
+	}
+}

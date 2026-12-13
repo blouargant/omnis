@@ -731,6 +731,12 @@
           { value: "on", label: T("set.mcp.deferredOn") },
           { value: "off", label: T("set.mcp.deferredOff") },
         ] },
+        { key: "permissions", label: T("set.mcp.permissions"), hint: T("set.mcp.permissionsHint"), kind: "select", value: init.permissions, options: [
+          { value: "auto", label: T("set.mcp.permissionsAuto") },
+          { value: "allow", label: T("set.mcp.permissionsAllow") },
+          { value: "read_only", label: T("set.mcp.permissionsReadOnly") },
+          { value: "ask", label: T("set.mcp.permissionsAsk") },
+        ] },
         { key: "apps", label: T("set.mcp.apps"), hint: T("set.mcp.appsHint"), kind: "select", value: init.apps, options: [
           { value: "auto", label: T("set.mcp.appsAuto") },
           { value: "off", label: T("set.mcp.appsOff") },
@@ -766,6 +772,7 @@
     const gen = el("div", "sx-conn-general");
     gen.appendChild(form.field("type"));
     gen.appendChild(form.field("deferred"));
+    gen.appendChild(form.field("permissions"));
     gen.appendChild(form.field("apps"));
     if (s.read_only === true) gen.appendChild(noteLine(T("set.conn.readOnly")));
     if (Array.isArray(s.requires) && s.requires.length) {

@@ -276,3 +276,19 @@ test("signInNeeded", () => {
   assert.equal(M.signInNeeded({ auth: "oauth" }, [], "s"), false);
   assert.equal(M.signInNeeded({}, [{ name: "s", state: "needs_auth" }], "s"), false);
 });
+
+test("mcpPageValues/Edit permissions: written only when not automatic", () => {
+  assert.equal(M.mcpPageValues({ command: "x" }, "a").permissions, "auto");
+  assert.equal(M.mcpPageValues({ command: "x", permissions: "read_only" }, "a").permissions, "read_only");
+  assert.equal(M.mcpPageValues({ command: "x", permissions: "bogus" }, "a").permissions, "ask");
+  const s = { command: "x", foo: 1 };
+  const init = M.mcpPageValues(s, "a");
+  for (const v of ["allow", "read_only", "ask"]) {
+    assert.equal(M.mcpPageEdit(s, init, { ...init, permissions: v }).permissions, v);
+  }
+  assert.equal("permissions" in M.mcpPageEdit(s, init, { ...init, permissions: "auto" }), false);
+  const s2 = { command: "x", permissions: "allow" };
+  const init2 = M.mcpPageValues(s2, "a");
+  assert.equal("permissions" in M.mcpPageEdit(s2, init2, { ...init2, permissions: "auto" }), false);
+  assert.deepEqual(M.mcpPageEdit(s2, init2, { ...init2 }), s2);
+});

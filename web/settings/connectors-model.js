@@ -206,7 +206,7 @@
     return "";
   }
 
-  const ENV_COPY_KEYS = ["type", "auth", "oauth", "headers", "skills", "apps", "deferred"];
+  const ENV_COPY_KEYS = ["type", "auth", "oauth", "headers", "skills", "apps", "deferred", "permissions"];
 
   // addEnvironment returns {doc, server}: a copy of doc with a new environment
   // of connector. The first one also gives the parent its environment (label
@@ -383,6 +383,13 @@
     return n ? out : undefined;
   }
 
+  // permissionsOf: the select value for a stored `permissions` (unknown ⇒ ask,
+  // like the server).
+  function permissionsOf(v) {
+    if (v === undefined || v === null || v === "") return "auto";
+    return v === "allow" || v === "read_only" ? v : "ask";
+  }
+
   // mcpPageValues: the form's initial values for one MCP server.
   function mcpPageValues(server, name) {
     const s = isObj(server) ? server : {};
@@ -392,6 +399,7 @@
       type: isHttp(s) ? "http" : "stdio",
       deferred: s.deferred === true ? "on" : s.deferred === false ? "off" : "auto",
       apps: s.apps === false ? "off" : "auto",
+      permissions: permissionsOf(s.permissions),
       url: strOf(s.url),
       headers: pairsOf(s.headers),
       command: strOf(s.command),
@@ -415,6 +423,7 @@
     if (ch("args")) e.args = cleanListOf(values.args);
     if (ch("env")) e.env = cleanMapOf(values.env);
     if (ch("deferred")) e.deferred = values.deferred === "on" ? true : values.deferred === "off" ? false : undefined;
+    if (ch("permissions")) e.permissions = values.permissions === "auto" ? undefined : values.permissions;
     if (ch("apps")) e.apps = values.apps === "off" ? false : undefined;
     if (ch("skills")) e.skills = values.skills === "off" ? false : undefined;
     if (ch("auth")) e.auth = values.auth === "oauth" ? "oauth" : undefined;

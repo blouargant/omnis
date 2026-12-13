@@ -546,3 +546,21 @@ regular expression must name the qualified tool from its start
 matchers are regular expressions over the tool name: an unanchored
 `list_repos` still matches `mcp__github__list_repos`, but an anchored
 `^list_repos$` no longer does — write `mcp__github__list_repos`.
+
+## Confirmations for MCP tools
+
+By default a tool of an MCP server runs without a confirmation card, except
+when the server marks it as destructive. In **Settings → Connectors**, each
+server has a **Permissions** choice (`"permissions"` in `mcp_config.json`):
+
+- **Automatic** (no key): every tool runs, except those the server marks
+  destructive, which ask.
+- **Allow all** (`"allow"`): every tool runs, destructive ones included.
+- **Read only** (`"read_only"`): only tools the server marks read-only run;
+  the others ask.
+- **Always ask** (`"ask"`): every tool asks. Any other value is read as this.
+
+Your own rules in **Settings → Permissions** always come first: a `deny` or
+`ask` rule for a tool still applies whatever the connector says, and Plan mode
+still does not run anything. An environment of a connector uses the
+connector's choice.

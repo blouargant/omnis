@@ -3115,6 +3115,11 @@ only once a real new session exists; a stdio server gets a fresh process.
   around an MCP tool (like `deferredTool`, which forwards it) that does not
   implement `MCPAnnotations() *mcp.ToolAnnotations` silently hides the hints and
   the destructive guard stops applying, with no error.
+- **GOTCHA — wrappers must forward `MCPConnectorPermissions()` too.** The gate
+  reads the server's `permissions` value from the tool by a type assertion, like
+  `MCPAnnotations()`; a wrapper (`deferredTool`, `describedTool`…) that does not
+  forward it makes every tool of that server read as automatic, silently
+  ignoring `read_only`/`ask`/`allow`.
 
 ### Deferred tools (`deferred_tools`) and the fixed prompt
 
@@ -4228,7 +4233,7 @@ per-user `agents.json` no longer freezes the whole config. The engine lives in
 | `registry/agents/<name>/instruction.md` | Per-agent system instruction (markdown) |
 | `registry/agents/default.md` | Fallback system instruction for agents without their own |
 | `registry/skills/<name>/SKILL.md` | Authored skill playbooks (YAML front matter: name, description) |
-| `mcp_config.json` | MCP server definitions (name, command, args, env, `deferred`: `true` = tools loaded on demand via `tool_search`, `false` = always declared, absent = automatic under `mcp_deferred_budget`; a server's tool annotations are honoured, see "MCP client layer"; `auth: "oauth"` + `oauth: {client_id, client_secret, scopes}` make an HTTP server per-user OAuth, see "MCP OAuth per user"; `server.yaml` `public_url` is its web callback base; `skills: false` stops syncing an HTTP server's skills, absent = auto, see "Skills over MCP"; `apps: false` turns off MCP Apps cards for a server and makes its app-only tools uncallable, absent = on, see "MCP Apps"; `environment: {of, label, default}` makes an http server an environment of a connector, chosen per collection, see "Per-collection MCP environments") |
+| `mcp_config.json` | MCP server definitions (name, command, args, env, `deferred`: `true` = tools loaded on demand via `tool_search`, `false` = always declared, absent = automatic under `mcp_deferred_budget`; a server's tool annotations are honoured, see "MCP client layer"; `auth: "oauth"` + `oauth: {client_id, client_secret, scopes}` make an HTTP server per-user OAuth, see "MCP OAuth per user"; `server.yaml` `public_url` is its web callback base; `skills: false` stops syncing an HTTP server's skills, absent = auto, see "Skills over MCP"; `apps: false` turns off MCP Apps cards for a server and makes its app-only tools uncallable, absent = on, see "MCP Apps"; `permissions`: `""`/absent = automatic, `"allow"`, `"read_only"`, `"ask"` (anything else reads as `ask`) = which of the server's tools run without a card, see "Permission nomenclature"; `environment: {of, label, default}` makes an http server an environment of a connector, chosen per collection, see "Per-collection MCP environments") |
 | `a2a_config.json` | Remote A2A agent endpoints; each entry becomes an `a2a_<name>` tool on the leader |
 | `claude_model_map` (in `models.json`) | Overrides, alias by alias, which catalogue model a Claude Code plugin agent's `model:` alias (`haiku`/`sonnet`/`opus`) stands for; built-in `haiku→hosted, sonnet→high, opus→premium`. See "Claude Code plugins" |
 | `disabled_plugins` (in `agents.json`) | Names of installed Claude Code plugins that are switched off (agents, squad, skills, hooks not loaded). Toggled from Settings → Agents → Plugins (`PUT /api/plugins/:name`) |
@@ -4758,6 +4763,26 @@ calls fall through to the mode default (ask in `default` mode).
   ask > allow), and `DefaultAsk` stays true only when every ask was a default
   ask. Pinned by `TestMultiEditPathsAreCheckedPerFile`. Reminder: in path
   specs `/x/**` is relative to the project root — an absolute path is `//x/**`.
+- **MCP connector default (`permissions` per server, `mcp_config.json`).** An
+  MCP tool that no `deny`/`ask`/`allow` rule matches used to fall to the mode
+  default (a card in `default` mode). The server's own `permissions` value now
+  decides at that **no-rule step** (`ConnectorDefaultAllows`/`ConnectorAllows`,
+  [core/permissions/](core/permissions/); the gate reads it through the tool's
+  `MCPConnectorPermissions()`): `""` automatic = every tool except one with
+  `destructiveHint`; `allow` = every tool, destructive included; `read_only` =
+  only tools with `readOnlyHint` (and not destructive); `ask` = none (an invalid
+  value is read as `ask`, logged once). **It never overrides a rule**: an explicit
+  `deny`/`ask` (qualified `mcp__srv__*`, a bare-name rule such as `Bash(*)`, a
+  regex) still wins, as does `plan` mode (the call is not run). `dontAsk` turns
+  a connector allow into allow and everything else into deny; `auto` skips the
+  judge for a tool the connector allows (a destructive tool still goes to the
+  user's card). **MCP Apps** (`CheckExternal`) use the same rule, but a
+  destructive app tool still asks even under `allow`. Environments inherit the
+  parent connector's value at load (`NormalizeEnvironments`), and the pool key
+  uses the normalized value, so a change restarts only that server. Settings →
+  Connectors → a server → **Permissions** edits it (Automatic removes the key).
+  Upgrade effect: existing servers become automatic, so non-destructive tools
+  stop asking.
 - **Shipped default is `acceptEdits`, scoped tighter than Claude Code's**
   (`underWorkingDir` / `isCommonFsCommand` in
   [permissions.go](core/permissions/permissions.go)). Most sessions' working dir
