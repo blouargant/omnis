@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"google.golang.org/adk/v2/tool"
@@ -90,6 +91,11 @@ type unwatchEventOut struct {
 type eventsTools struct {
 	servers []string              // canonical names, from Pool.EventServers
 	envs    []*environmentToolset // connectors with environments this root mounts
+	// coll, when set, adds the session's collection servers that publish
+	// events (capable: canonical names, from Pool.EventServers). It never
+	// mounts the events group on an agent that does not hold it.
+	coll    *collectionToolset
+	capable []string
 	src     eventSource
 	watcher func() eventWatcher // read at call time; nil ⇒ unavailable
 }
@@ -160,7 +166,36 @@ func (e *eventsTools) server(sid, name string) (string, error) {
 			return s, nil
 		}
 	}
-	return "", fmt.Errorf("%q is not an MCP server you can watch (yours: %s)", name, strings.Join(e.serverNames(), ", "))
+	for _, s := range e.collectionServers(sid) {
+		if strings.EqualFold(s, name) {
+			return s, nil
+		}
+	}
+	names := e.serverNames()
+	for _, s := range e.collectionServers(sid) {
+		if !slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, s) }) {
+			names = append(names, s)
+		}
+	}
+	return "", fmt.Errorf("%q is not an MCP server you can watch (yours: %s)", name, strings.Join(names, ", "))
+}
+
+// collectionServers returns, by canonical name, the collection servers of
+// session sid that publish events.
+func (e *eventsTools) collectionServers(sid string) []string {
+	if e.coll == nil || len(e.capable) == 0 {
+		return nil
+	}
+	var out []string
+	for _, srv := range e.coll.Servers(sid) {
+		for _, c := range e.capable {
+			if strings.EqualFold(c, srv) {
+				out = append(out, c)
+				break
+			}
+		}
+	}
+	return out
 }
 
 func (e *eventsTools) serverNames() []string {

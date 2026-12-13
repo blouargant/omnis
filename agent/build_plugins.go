@@ -59,6 +59,7 @@ func buildPlugins(
 	rootCfg RuntimeAgentConfig,
 	hookPerm hookPermDeps,
 	envToolsets []*environmentToolset,
+	rootColl *collectionToolset,
 ) (plugins []*plugin.Plugin, closer func() error, err error) {
 	bus := infra.Bus
 	// Process-wide, opened + subscribed exactly once however many squads and
@@ -181,10 +182,11 @@ func buildPlugins(
 			plugins = append(plugins, tr)
 		}
 	}
-	// Which environment each MCP connector uses in this session (non-router
-	// roots mounting a connector with environments only).
-	if !isRouterSquad && len(envToolsets) > 0 {
-		if ep, eerr := mcpEnvPlugin("mcp_env", envToolsets); eerr == nil {
+	// Which environment each MCP connector uses in this session, and which
+	// collection MCP servers the root gets (non-router roots mounting a
+	// connector with environments or holding a collection toolset only).
+	if !isRouterSquad && (len(envToolsets) > 0 || rootColl != nil) {
+		if ep, eerr := mcpEnvPlugin("mcp_env", envToolsets, rootColl); eerr == nil {
 			plugins = append(plugins, ep)
 		}
 	}

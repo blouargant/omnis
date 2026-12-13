@@ -219,3 +219,31 @@ func ownDeclaredFor(group *mcpDeferral) func(ctx adk.ReadonlyContext) int {
 		return total
 	}
 }
+
+// deferredNow reports which of session sid's collection servers (lower-cased)
+// are deferred by the decision already taken for its current list; nil when
+// none is taken yet (or without deferral). It never decides.
+func (t *collectionToolset) deferredNow(sid string) map[string]bool {
+	if t == nil || t.deferral == nil {
+		return nil
+	}
+	ms := t.members(sid)
+	if len(ms) == 0 {
+		return nil
+	}
+	sig := make([]string, len(ms))
+	for i, m := range ms {
+		sig[i] = strings.ToLower(m.Server)
+	}
+	d := t.deferral
+	d.mu.Lock()
+	dec := d.decisions[sid+"\x00"+strings.Join(sig, "\x00")]
+	d.mu.Unlock()
+	out := map[string]bool{}
+	for srv, def := range dec {
+		if def {
+			out[strings.ToLower(srv)] = true
+		}
+	}
+	return out
+}

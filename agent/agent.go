@@ -230,8 +230,16 @@ func toolsForAgentConfig(ctx context.Context, cfg RuntimeAgentConfig, runtime Ru
 	// An empty/nil list means all installed skills in the registry are visible.
 	// Always rebuilt per-agent so each agent sees exactly its declared skills,
 	// plus the skills of the MCP servers it mounts (agentSkillOptions).
+	// The collection toolset (appended after the loop) is built first: the
+	// agent's own MCP mounts hide the tool names it provides, and its skill
+	// toolset follows the session's collection servers.
+	var collTS *collectionToolset
+	if cfg.CollectionConnectors {
+		collTS = newCollectionToolset(cfg.Name, leaderMCPHandles, cfg.ReadOnly)
+		collTS.deferBudget = runtime.MCPDeferredBudget
+	}
 	resolvedSkillTS := skillTS // fallback if Toolset fails
-	if ts, err := skills.ToolsetFor(ctx, cfg.Skills, agentSkillOptions(cfg, keys, promptTextFor(runtime, "skills.rules", cfg.Name, skills.DefaultInstruction))); err == nil {
+	if ts, err := skills.ToolsetFor(ctx, cfg.Skills, agentSkillOptionsFor(cfg, keys, promptTextFor(runtime, "skills.rules", cfg.Name, skills.DefaultInstruction), collTS)); err == nil {
 		resolvedSkillTS = ts
 	}
 	// Resolve the candidate MCP handle pool for this agent: by default the
@@ -266,14 +274,7 @@ func toolsForAgentConfig(ctx context.Context, cfg RuntimeAgentConfig, runtime Ru
 	toolsets := []tool.Toolset{}
 	hasRegistries, hasSettings := false, false
 	var mountedMCPNames, mayDeferMCP []string
-	// The collection toolset (appended after the loop) is built first: the
-	// agent's own MCP mounts hide the tool names it provides.
-	var collTS *collectionToolset
 	collAppended := false
-	if cfg.CollectionConnectors {
-		collTS = newCollectionToolset(cfg.Name, leaderMCPHandles, cfg.ReadOnly)
-		collTS.deferBudget = runtime.MCPDeferredBudget
-	}
 	for _, key := range keys {
 		switch key {
 		case "fs":

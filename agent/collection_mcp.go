@@ -2,6 +2,8 @@ package agent
 
 import (
 	"log"
+	"slices"
+	"sort"
 	"strings"
 	"sync"
 
@@ -122,6 +124,9 @@ type collectionToolset struct {
 	deferBudget int
 	// deferral is set by attachDeferral; nil ⇒ every server declared.
 	deferral *collectionDeferral
+
+	hidMu sync.Mutex
+	hid   map[string]map[string][]string // session → own toolset → collection servers hiding its tools
 }
 
 // newCollectionToolset builds the collection toolset of agent over the
@@ -133,6 +138,7 @@ func newCollectionToolset(agent string, handles []*mcpcfg.Handle, readOnly bool)
 		byName:   make(map[string]*mcpcfg.Handle, len(handles)),
 		roLog:    map[string]bool{},
 		names:    map[string]map[string]string{},
+		hid:      map[string]map[string][]string{},
 	}
 	for _, h := range handles {
 		if h == nil {
@@ -364,9 +370,12 @@ func (t *collectionFilteredToolset) Name() string { return t.inner.Name() }
 func (t *collectionFilteredToolset) Tools(ctx adk.ReadonlyContext) ([]tool.Tool, error) {
 	list, err := t.inner.Tools(ctx)
 	if err != nil || len(list) == 0 {
+		if err == nil {
+			t.coll.recordHidden(envSessionID(ctx), t.inner.Name(), nil)
+		}
 		return list, err
 	}
-	return t.coll.hide(ctx, list), nil
+	return t.coll.hide(ctx, list, t.inner.Name()), nil
 }
 
 // collectionFilteredListing is a filtered toolset that the MCP deferral can
@@ -384,28 +393,70 @@ func (t *collectionFilteredListing) Listed() bool { return t.listing.Listed() }
 // EstimatedTokens returns the inner listing's estimate.
 func (t *collectionFilteredListing) EstimatedTokens() int { return t.listing.EstimatedTokens() }
 
-// hide drops from list the tools whose name the session's collection
-// provides; list itself is returned when none is dropped.
-func (t *collectionToolset) hide(ctx adk.ReadonlyContext, list []tool.Tool) []tool.Tool {
+// hide drops from list (the tools of the agent's own toolset own) the tools
+// whose name the session's collection provides; list itself is returned when
+// none is dropped. Which collection servers hid tools of own is recorded for
+// the per-call line (recordHidden).
+func (t *collectionToolset) hide(ctx adk.ReadonlyContext, list []tool.Tool, own string) []tool.Tool {
+	sid := envSessionID(ctx)
 	names := t.ToolNames(ctx)
-	if len(names) == 0 {
-		return list
-	}
-	drop := false
+	var by []string
 	for _, tl := range list {
-		if _, ok := names[tl.Name()]; ok {
-			drop = true
-			break
+		if srv, ok := names[tl.Name()]; ok && !slices.Contains(by, srv) {
+			by = append(by, srv)
 		}
 	}
-	if !drop {
-		return list
-	}
-	out := make([]tool.Tool, 0, len(list))
-	for _, tl := range list {
-		if _, ok := names[tl.Name()]; !ok {
-			out = append(out, tl)
+	out := list
+	if len(by) > 0 {
+		out = make([]tool.Tool, 0, len(list))
+		for _, tl := range list {
+			if _, ok := names[tl.Name()]; !ok {
+				out = append(out, tl)
+			}
 		}
+	}
+	t.recordHidden(sid, own, by)
+	return out
+}
+
+// collectionHiddenMax bounds the hidden-record map; past it the map is reset.
+const collectionHiddenMax = 256
+
+// recordHidden notes that the collection servers by hid tools of the agent's
+// own toolset own in session sid (none ⇒ the entry is cleared).
+func (t *collectionToolset) recordHidden(sid, own string, by []string) {
+	t.hidMu.Lock()
+	defer t.hidMu.Unlock()
+	m := t.hid[sid]
+	if len(by) == 0 {
+		if m != nil {
+			delete(m, own)
+		}
+		return
+	}
+	if m == nil {
+		if len(t.hid) >= collectionHiddenMax {
+			t.hid = map[string]map[string][]string{}
+		}
+		m = map[string][]string{}
+		t.hid[sid] = m
+	}
+	m[own] = by
+}
+
+// replaced maps each collection server of session sid to the agent's own
+// toolsets whose tools it hid at the latest listing, sorted.
+func (t *collectionToolset) replaced(sid string) map[string][]string {
+	t.hidMu.Lock()
+	defer t.hidMu.Unlock()
+	out := map[string][]string{}
+	for own, by := range t.hid[sid] {
+		for _, srv := range by {
+			out[strings.ToLower(srv)] = append(out[strings.ToLower(srv)], own)
+		}
+	}
+	for k := range out {
+		sort.Strings(out[k])
 	}
 	return out
 }
