@@ -336,7 +336,7 @@ func (o *oauthServer) Tools(rctx adk.ReadonlyContext) ([]tool.Tool, error) {
 		}
 		return nil, err
 	}
-	return modelToolsWith(list, o, o.srv.Name, !o.srv.appsOn(), o.srv.Permissions), nil
+	return modelToolsWith(list, o, o.srv.Name, !o.srv.appsOn(), o.srv.effectivePermissions()), nil
 }
 
 // callTool runs a call on the session of the calling owner (resolved from ctx
@@ -474,7 +474,7 @@ func (o *oauthServer) buildOwnerConn(owner string) *ownerConn {
 	transport := &ownerTransport{o: o, auth: a}
 	set := newServerToolset(o.srv.Name, client, transport)
 	set.appsOff = !o.srv.appsOn()
-	set.permissions = o.srv.Permissions
+	set.permissions = o.srv.effectivePermissions()
 	if o.pool != nil {
 		set.onList = o.pool.recordTools
 	}

@@ -41,6 +41,7 @@ type fixtureOpts struct {
 	resolver  bool // the pool gets an InputResolver on the fixture's registry
 	prmScopes []string
 	setPRM    bool // use prmScopes (even nil) instead of the default
+	perms     string
 }
 
 // newOAuthFixture mounts one oauth server "srv" backed by a fake AS + MCP
@@ -72,7 +73,7 @@ func newOAuthFixtureWith(t *testing.T, o fixtureOpts) *oauthFixture {
 	}
 	pool := NewPool(resolver)
 	pool.SetOAuth(testEnv(s, o.cimd))
-	srv := Server{Name: "srv", Type: "http", URL: f.url(), Auth: "oauth", OAuth: o.oauth, Headers: o.headers}
+	srv := Server{Name: "srv", Type: "http", URL: f.url(), Auth: "oauth", OAuth: o.oauth, Headers: o.headers, Permissions: o.perms}
 	h, err := pool.Acquire(srv, o.inputs)
 	if err != nil {
 		t.Fatal(err)

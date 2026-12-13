@@ -32,6 +32,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/adk/v2/tool"
@@ -233,6 +234,15 @@ func NormalizePermissions(v string) (string, bool) {
 	return "ask", false
 }
 
+// effectivePermissions is the normalized permissions setting ("" automatic,
+// allow, read_only, ask; an invalid value reads as ask).
+func (s Server) effectivePermissions() string {
+	p, _ := NormalizePermissions(s.Permissions)
+	return p
+}
+
+var permWarned sync.Map
+
 func parseConfig(data []byte) (*Config, error) {
 	var c Config
 	if err := json.Unmarshal(data, &c); err != nil {
@@ -249,6 +259,9 @@ func parseConfig(data []byte) (*Config, error) {
 	}
 	for k, s := range c.Servers {
 		if _, ok := NormalizePermissions(s.Permissions); !ok {
+			if _, seen := permWarned.LoadOrStore(k+"\x00"+s.Permissions, true); seen {
+				continue
+			}
 			log.Printf("mcp: server %q: unknown permissions %q; treated as \"ask\"", k, s.Permissions)
 		}
 	}
@@ -284,7 +297,7 @@ func buildToolset(s Server) (tool.Toolset, error) {
 	}
 	set := newServerToolset(s.Name, nil, transport)
 	set.appsOff = !s.appsOn()
-	set.permissions = s.Permissions
+	set.permissions = s.effectivePermissions()
 	return set, nil
 }
 

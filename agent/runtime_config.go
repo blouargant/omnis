@@ -2082,6 +2082,9 @@ func mcpPermissionWarnings(cfg runtimeConfigFile) []string {
 	sort.Strings(names)
 	var out []string
 	for _, n := range names {
+		if e := mc.Servers[n].Environment; e != nil && e.Of != "" {
+			continue // inherited from the connector's parent: warned there
+		}
 		if _, ok := mcpcfg.NormalizePermissions(mc.Servers[n].Permissions); !ok {
 			out = append(out, fmt.Sprintf("mcp server %q: unknown permissions %q; treated as \"ask\"", n, mc.Servers[n].Permissions))
 		}

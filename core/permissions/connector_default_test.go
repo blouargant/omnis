@@ -1,6 +1,10 @@
 package permissions
 
-import "testing"
+import (
+	"testing"
+
+	"google.golang.org/adk/v2/tool"
+)
 
 func TestConnectorDefaultAllows(t *testing.T) {
 	b := func(v bool) *bool { return &v }
@@ -22,5 +26,30 @@ func TestConnectorDefaultAllows(t *testing.T) {
 		if got := ConnectorDefaultAllows(c.perm, c.ann); got != c.want {
 			t.Errorf("%q %+v = %v, want %v", c.perm, c.ann, got, c.want)
 		}
+	}
+}
+
+type connTool struct {
+	tool.Tool
+	perm string
+	ann  *ToolAnnotations
+}
+
+func (c connTool) MCPConnectorPermissions() string  { return c.perm }
+func (c connTool) MCPAnnotations() *ToolAnnotations { return c.ann }
+
+func TestConnectorAllows(t *testing.T) {
+	d := true
+	if ConnectorAllows(nil) {
+		t.Error("nil / non-MCP tool must not qualify")
+	}
+	if !ConnectorAllows(connTool{perm: "allow", ann: &ToolAnnotations{DestructiveHint: &d}}) {
+		t.Error("allow must allow")
+	}
+	if ConnectorAllows(connTool{perm: "", ann: &ToolAnnotations{DestructiveHint: &d}}) {
+		t.Error("automatic must not allow destructive")
+	}
+	if !ConnectorAllows(connTool{perm: "read_only", ann: &ToolAnnotations{ReadOnlyHint: true}}) {
+		t.Error("read_only + readOnlyHint must allow")
 	}
 }

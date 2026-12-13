@@ -35,3 +35,46 @@ func TestMCPToolReportsServerPermissions(t *testing.T) {
 		t.Fatalf("tool did not report permissions")
 	}
 }
+
+func TestPoolConfigKeyIncludesNormalizedPermissions(t *testing.T) {
+	p := NewPool(nil)
+	base := Server{Name: "echo", Command: "/bin/echo", Args: []string{"hi"}}
+	ask, allow, allowCase := base, base, base
+	ask.Permissions, allow.Permissions, allowCase.Permissions = "ask", "allow", " Allow"
+	h1, err := p.Acquire(ask, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h2, err := p.Acquire(allow, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h3, err := p.Acquire(allowCase, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h1 == h2 {
+		t.Fatal("different permissions shared one handle")
+	}
+	if h2 != h3 {
+		t.Fatal("normalized-equal permissions must share a handle")
+	}
+	if h1.set.permissions != "ask" || h2.set.permissions != "allow" {
+		t.Fatalf("toolset permissions = %q, %q", h1.set.permissions, h2.set.permissions)
+	}
+	bad := base
+	bad.Permissions = "bogus"
+	if got := bad.effectivePermissions(); got != "ask" {
+		t.Fatalf("invalid reads %q", got)
+	}
+}
+
+func TestPooledToolsReportPermissions(t *testing.T) {
+	fx := newOAuthFixtureWith(t, fixtureOpts{perms: "Allow"})
+	fx.signIn(t, "alice")
+	list := fx.tools(t, "alice")
+	ct, ok := runnable(t, list, "whoami").(interface{ MCPConnectorPermissions() string })
+	if !ok || ct.MCPConnectorPermissions() != "allow" {
+		t.Fatalf("OAuth owner connection tool did not report normalized setting")
+	}
+}
