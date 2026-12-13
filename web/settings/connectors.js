@@ -584,9 +584,10 @@
     }
     const scroller = host.closest(".settings-page-body");
     const top = scroller ? scroller.scrollTop : 0;
-    // A dirty page form keeps its draft over the repaint.
+    // A dirty page form keeps the fields the user changed over the repaint;
+    // the others take the fresh saved values (a change made elsewhere).
     const draft = pageFormNow && pageFormItem === route.item && pageFormNow.bar.isConnected && pageFormNow.dirty()
-      ? pageFormNow.values() : null;
+      ? pageFormNow.changes() : null;
     pageFormNow = null;
     pageFormItem = route.item;
     const p = parseItem(route.item);

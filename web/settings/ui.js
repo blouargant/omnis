@@ -597,6 +597,16 @@
     return blk;
   }
 
+  // draftChanges keeps the fields of values that differ from initial: the part
+  // of a draft the user typed, re-applied over fresh saved values.
+  function draftChanges(initial, values) {
+    const store = typeof window !== "undefined" && window.OmnisSettings && window.OmnisSettings.store;
+    const differ = store && store.diffDoc ? store.diffDoc : (a, b) => JSON.stringify(a) !== JSON.stringify(b);
+    const out = {};
+    for (const k of Object.keys(values || {})) if (differ((initial || {})[k], values[k])) out[k] = values[k];
+    return out;
+  }
+
   // pageForm: one form for a whole page. Its fields are placed by the page
   // (field(key)); its bar (Apply, Reset) is always shown, disabled while
   // nothing differs from the saved values. onApply(values) writes once.
@@ -694,6 +704,8 @@
       }
     });
     form.field = (key) => wraps[key];
+    // changes: the fields the user changed (what a repaint must keep).
+    form.changes = () => draftChanges(initial, values());
     form.onChange = (fn) => { listeners.push(fn); };
     // setDraft puts values (a draft kept over a repaint) in the controls; the
     // saved values stay the initial ones.
@@ -707,7 +719,7 @@
   }
 
   const ui = { groupItems, filterItems, emptyMode, renderListPage, rowEl, detailPage, toast,
-    cleanList, cleanMap, selectField, toggleField, editBlock, pageForm, pageDirty, confirmLeave };
+    cleanList, cleanMap, selectField, toggleField, editBlock, pageForm, draftChanges, pageDirty, confirmLeave };
   if (typeof module !== "undefined" && module.exports) module.exports = ui;
   else {
     window.OmnisSettings = window.OmnisSettings || {};

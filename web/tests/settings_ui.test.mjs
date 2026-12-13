@@ -90,3 +90,11 @@ test("emptyMode: items shown → none", () => assert.equal(emptyMode(3, 2, true)
 test("emptyMode: no items + empty state → empty", () => assert.equal(emptyMode(0, 0, true), "empty"));
 test("emptyMode: no items, no empty state → nomatch", () => assert.equal(emptyMode(0, 0, false), "nomatch"));
 test("emptyMode: filter hides everything → nomatch", () => assert.equal(emptyMode(4, 0, true), "nomatch"));
+
+test("draftChanges keeps only the fields that differ from the saved values", () => {
+  const ui = require("../settings/ui.js");
+  const initial = { url: "old", scopes: ["a"], headers: [["A", "1"]], deferred: "auto" };
+  const values = { url: "old", scopes: ["a", "b"], headers: [["A", "1"]], deferred: "off" };
+  assert.deepEqual(ui.draftChanges(initial, values), { scopes: ["a", "b"], deferred: "off" });
+  assert.deepEqual(ui.draftChanges(initial, { ...initial }), {});
+});
