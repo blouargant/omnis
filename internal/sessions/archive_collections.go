@@ -28,6 +28,8 @@ type ArchivedCollection struct {
 	Icon       string    `json:"icon,omitempty"`
 	Squad      string    `json:"squad,omitempty"`
 	Cwd        string    `json:"cwd,omitempty"`
+	// MCPEnvironments are the collection's connector bindings, kept while archived.
+	MCPEnvironments map[string]string `json:"mcp_environments,omitempty"`
 }
 
 type archiveFile struct {
@@ -178,6 +180,7 @@ func (c *Collections) ArchiveCollection(name string) (ArchivedCollection, error)
 	e := ArchivedCollection{
 		Name: canon, ArchivedAt: time.Now().UTC(),
 		Color: f.Colors[canon], Icon: f.Icons[canon], Squad: p.Squad, Cwd: p.Cwd,
+		MCPEnvironments: copyBindings(p.MCPEnvironments),
 	}
 	af, err := c.loadArchiveLocked()
 	if err != nil {
@@ -250,7 +253,7 @@ func (c *Collections) RestoreCollection(name string) error {
 		}
 		f.Icons[e.Name] = e.Icon
 	}
-	if cp := (collectionProfile{Squad: e.Squad, Cwd: e.Cwd}); cp != (collectionProfile{}) {
+	if cp := (collectionProfile{Squad: e.Squad, Cwd: e.Cwd, MCPEnvironments: copyBindings(e.MCPEnvironments)}); !cp.isZero() {
 		if f.Profiles == nil {
 			f.Profiles = map[string]collectionProfile{}
 		}
@@ -387,6 +390,9 @@ func (c *Collections) RepairArchive() (int, error) {
 			}
 			if e.Cwd == "" {
 				e.Cwd = p.Cwd
+			}
+			if len(e.MCPEnvironments) == 0 {
+				e.MCPEnvironments = copyBindings(p.MCPEnvironments)
 			}
 			if e.ArchivedAt.IsZero() {
 				e.ArchivedAt = time.Now().UTC()

@@ -2,6 +2,7 @@ package sessions
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -118,6 +119,9 @@ type collectionsFile struct {
 	// the memories under internal/collmem; only these small scalars live in this
 	// atomic single-file.
 	Profiles map[string]collectionProfile `json:"profiles,omitempty"`
+	// GeneralMCPEnvironments is General's connector → environment bindings
+	// (General has no profile entry: it is virtual).
+	GeneralMCPEnvironments map[string]string `json:"general_mcp_environments,omitempty"`
 }
 
 // collectionProfile is a collection's per-session defaults. Squad is the
@@ -132,12 +136,33 @@ type collectionsFile struct {
 type collectionProfile struct {
 	Squad string `json:"squad,omitempty"`
 	Cwd   string `json:"cwd,omitempty"`
+	// MCPEnvironments binds an MCP connector (lower-cased name) to the real
+	// server it uses in this collection: a server name, or "none" (no tools
+	// even when the connector has a default). No key = use the default.
+	MCPEnvironments map[string]string `json:"mcp_environments,omitempty"`
+}
+
+func (p collectionProfile) isZero() bool {
+	return p.Squad == "" && p.Cwd == "" && len(p.MCPEnvironments) == 0
+}
+
+// copyBindings returns an independent copy (nil when empty).
+func copyBindings(m map[string]string) map[string]string {
+	if len(m) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(m))
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
 }
 
 // CollectionProfileData is a collection's full per-collection scalar bag.
 type CollectionProfileData struct {
-	Squad string
-	Cwd   string
+	Squad           string
+	Cwd             string
+	MCPEnvironments map[string]string
 }
 
 // CollectionProfileFull returns the full stored per-collection scalars. A missing
@@ -154,7 +179,7 @@ func (c *Collections) CollectionProfileFull(name string) CollectionProfileData {
 		return CollectionProfileData{}
 	}
 	p := f.Profiles[f.Collections[i]]
-	return CollectionProfileData{Squad: p.Squad, Cwd: p.Cwd}
+	return CollectionProfileData{Squad: p.Squad, Cwd: p.Cwd, MCPEnvironments: copyBindings(p.MCPEnvironments)}
 }
 
 // UpdateCollectionProfile applies mutate to a collection's scalar profile under a
@@ -176,13 +201,14 @@ func (c *Collections) UpdateCollectionProfile(name string, mutate func(p *Collec
 	}
 	canon := f.Collections[i]
 	cur := f.Profiles[canon]
-	d := CollectionProfileData{Squad: cur.Squad, Cwd: cur.Cwd}
+	d := CollectionProfileData{Squad: cur.Squad, Cwd: cur.Cwd, MCPEnvironments: copyBindings(cur.MCPEnvironments)}
 	mutate(&d)
 	p := collectionProfile{
-		Squad: strings.TrimSpace(d.Squad),
-		Cwd:   strings.TrimSpace(d.Cwd),
+		Squad:           strings.TrimSpace(d.Squad),
+		Cwd:             strings.TrimSpace(d.Cwd),
+		MCPEnvironments: copyBindings(d.MCPEnvironments),
 	}
-	if p == (collectionProfile{}) {
+	if p.isZero() {
 		if f.Profiles != nil {
 			delete(f.Profiles, canon)
 		}
@@ -318,7 +344,7 @@ func pruneProfilesLocked(f *collectionsFile) {
 		return
 	}
 	for key := range f.Profiles {
-		if indexOfFold(f.Collections, key) < 0 || f.Profiles[key] == (collectionProfile{}) {
+		if indexOfFold(f.Collections, key) < 0 || f.Profiles[key].isZero() {
 			delete(f.Profiles, key)
 		}
 	}
@@ -334,6 +360,9 @@ func (c *Collections) saveFileLocked(f collectionsFile) error {
 	pruneColorsLocked(&f)
 	pruneIconsLocked(&f)
 	pruneProfilesLocked(&f)
+	if len(f.GeneralMCPEnvironments) == 0 {
+		f.GeneralMCPEnvironments = nil
+	}
 	dir := c.root
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return err
@@ -650,4 +679,87 @@ func (c *Collections) SetCollectionIcon(name, icon string) error {
 		f.Icons[canon] = icon
 	}
 	return c.saveFileLocked(f)
+}
+
+// MCPEnvironments returns a copy of a collection's connector → environment
+// bindings ("" or General → General's). Unknown collection ⇒ nil.
+func (c *Collections) MCPEnvironments(collection string) map[string]string {
+	collectionsMu.Lock()
+	defer collectionsMu.Unlock()
+	f, err := c.loadFileLocked()
+	if err != nil {
+		return nil
+	}
+	if NormalizeCollectionName(collection) == "" {
+		return copyBindings(f.GeneralMCPEnvironments)
+	}
+	i := indexOfFold(f.Collections, strings.TrimSpace(collection))
+	if i < 0 {
+		return nil
+	}
+	return copyBindings(f.Profiles[f.Collections[i]].MCPEnvironments)
+}
+
+// SetMCPEnvironment binds a connector to a server in a collection ("" or
+// General → General). server == "" deletes the binding; "none" is stored as is.
+func (c *Collections) SetMCPEnvironment(collection, connector, server string) error {
+	key := strings.ToLower(strings.TrimSpace(connector))
+	if key == "" {
+		return errors.New("connector name is empty")
+	}
+	server = strings.TrimSpace(server)
+	apply := func(m map[string]string) map[string]string {
+		m = copyBindings(m)
+		if server == "" {
+			delete(m, key)
+			return m
+		}
+		if m == nil {
+			m = map[string]string{}
+		}
+		m[key] = server
+		return m
+	}
+	if NormalizeCollectionName(collection) == "" {
+		collectionsMu.Lock()
+		defer collectionsMu.Unlock()
+		f, err := c.loadFileLocked()
+		if err != nil {
+			return err
+		}
+		f.GeneralMCPEnvironments = apply(f.GeneralMCPEnvironments)
+		return c.saveFileLocked(f)
+	}
+	return c.UpdateCollectionProfile(collection, func(p *CollectionProfileData) {
+		p.MCPEnvironments = apply(p.MCPEnvironments)
+	})
+}
+
+// BindingsTo lists the collections (General as "General") with a binding that
+// names server.
+func (c *Collections) BindingsTo(server string) []string {
+	collectionsMu.Lock()
+	defer collectionsMu.Unlock()
+	f, err := c.loadFileLocked()
+	if err != nil {
+		return nil
+	}
+	has := func(m map[string]string) bool {
+		for _, v := range m {
+			if v == server {
+				return true
+			}
+		}
+		return false
+	}
+	var out []string
+	if has(f.GeneralMCPEnvironments) {
+		out = append(out, GeneralCollection)
+	}
+	for _, name := range f.Collections {
+		if has(f.Profiles[name].MCPEnvironments) {
+			out = append(out, name)
+		}
+	}
+	return out
 }
