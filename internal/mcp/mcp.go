@@ -27,6 +27,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"os/exec"
@@ -89,6 +90,9 @@ type Server struct {
 	Auth string `json:"auth,omitempty"`
 	// OAuth optionally pre-registers the client used when Auth is "oauth".
 	OAuth *OAuthConfig `json:"oauth,omitempty"`
+	// Environment marks this http server as one environment of a connector
+	// (see environments.go). Nil = a plain server.
+	Environment *Environment `json:"environment,omitempty"`
 }
 
 // OAuthConfig is the optional pre-registered client of an OAuth server. All
@@ -226,6 +230,9 @@ func parseConfig(data []byte) (*Config, error) {
 	for k, s := range c.Servers {
 		s.Name = k
 		c.Servers[k] = s
+	}
+	for _, w := range NormalizeEnvironments(&c) {
+		log.Printf("mcp: %s", w)
 	}
 	return &c, nil
 }
