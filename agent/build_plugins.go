@@ -283,7 +283,7 @@ func (c RuntimeAgentConfig) CompressionReserve() int {
 // (buildSquadInstance) runs the cleanup on generation teardown. Building the
 // gate here — once per squad — is what lets the SAME approval cache/asker cover
 // both the leader and its sub-agents.
-func buildPermissionGate(runtime RuntimeSettings, asker permissions.Asker, bus *events.Bus, clearances *permissions.Clearances, modes *permissions.ModeStore, judge permissions.AutoJudge) (*permissions.Gate, func(), error) {
+func buildPermissionGate(runtime RuntimeSettings, asker permissions.Asker, bus *events.Bus, clearances *permissions.Clearances, consents *permissions.Consents, modes *permissions.ModeStore, judge permissions.AutoJudge) (*permissions.Gate, func(), error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	skillOverlays := skillPermissionOverlays(runtime)
 
@@ -342,6 +342,7 @@ func buildPermissionGate(runtime RuntimeSettings, asker permissions.Asker, bus *
 		// in an injected turn, where only events.WithRootSession is planted.
 		SessionFunc:    realSessionID,
 		Clearances:     clearances,
+		Consents:       consents,
 		Modes:          modes,
 		AutoJudge:      judge,
 		NonInteractive: askuser.NonInteractive,

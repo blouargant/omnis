@@ -111,6 +111,10 @@ type Infrastructure struct {
 	// the permission gate for the same call (see permissions.Clearances).
 	HookClearances *permissions.Clearances
 
+	// Consents carries the user's yes to an AskUserQuestion naming the call
+	// it authorizes to the permission gate (see permissions.Consents).
+	Consents *permissions.Consents
+
 	// PermModes holds per-session permission modes and auto-mode counters.
 	PermModes *permissions.ModeStore
 
@@ -314,6 +318,7 @@ func BuildInfrastructure(ctx context.Context, opts Options) (*Infrastructure, er
 		Budget:          budget.New(),
 		HookState:       hookstate.New(),
 		HookClearances:  permissions.NewClearances(),
+		Consents:        permissions.NewConsents(),
 		PermModes:       permModes,
 		Attest:          attest.New(),
 		AppContext:      NewAppContextStore(),

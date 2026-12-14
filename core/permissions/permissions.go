@@ -1091,6 +1091,22 @@ type PluginConfig struct {
 	AutoJudge AutoJudge
 	// NonInteractive reports that nobody can answer a prompt. Nil ⇒ false.
 	NonInteractive func() bool
+	// Consents holds calls the user approved in the agent's own question
+	// (AskUserQuestion `authorizes`): such a call skips any ask (default,
+	// explicit ask rule, destructive MCP tool), never a deny, never in plan
+	// mode. Nil ⇒ none.
+	Consents *Consents
+}
+
+// gateCleaner forgets a session's cached approvals and its consents.
+type gateCleaner struct {
+	cache    *sessionApprovalCache
+	consents *Consents
+}
+
+func (g gateCleaner) Forget(sessionID string) {
+	g.cache.Forget(sessionID)
+	g.consents.Forget(sessionID)
 }
 
 // SessionCleaner exposes the internal session-approval cache so the caller can
@@ -1247,6 +1263,13 @@ func NewGate(cfg PluginConfig) (*Gate, error) {
 			logf("connector ALLOW sid=%q tool=%s", sid, name)
 			return nil, nil
 		}
+		// The user already approved this exact call in the agent's question:
+		// their yes is the confirmation any ask would request.
+		if decision == DecisionAsk && mode != ModePlan &&
+			cfg.Consents.Take(sid, []string{t.Name(), name}, args) {
+			logf("consent ALLOW sid=%q tool=%s", sid, name)
+			return nil, nil
+		}
 		switch decision {
 		case DecisionDeny:
 			logf("DENY sid=%q tool=%s reason=%q", sid, name, reason)
@@ -1335,7 +1358,7 @@ func NewGate(cfg PluginConfig) (*Gate, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Gate{Plugin: p, Callback: callback, Cleaner: cache, Source: cfg.Source, cfg: cfg, cache: cache}, nil
+	return &Gate{Plugin: p, Callback: callback, Cleaner: gateCleaner{cache: cache, consents: cfg.Consents}, Source: cfg.Source, cfg: cfg, cache: cache}, nil
 }
 
 // ReadBypassDisabled reports whether the permissions file at path sets

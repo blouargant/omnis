@@ -101,7 +101,7 @@ func TestBuildPermissionGateWiresModeConfigSource(t *testing.T) {
 	}
 	t.Setenv("OMNIS_CONFIG_DIRS", dir)
 	modes := permissions.NewModeStore()
-	gate, closeGate, err := buildPermissionGate(RuntimeSettings{PermissionsConfigPath: p}, nil, nil, nil, modes, nil)
+	gate, closeGate, err := buildPermissionGate(RuntimeSettings{PermissionsConfigPath: p}, nil, nil, nil, nil, modes, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

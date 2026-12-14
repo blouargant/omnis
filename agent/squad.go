@@ -258,7 +258,7 @@ func buildSquadInstance(
 	// One auto-mode judge per squad, shared by the gate and the hook asks.
 	autoJudge := newAutoJudge(runtime, rootCfg)
 	hookPerm := hookPermDeps{Modes: infra.PermModes, Judge: autoJudge}
-	permGate, permGateClose, err := buildPermissionGate(runtime, asker, infra.Bus, infra.HookClearances, infra.PermModes, autoJudge)
+	permGate, permGateClose, err := buildPermissionGate(runtime, asker, infra.Bus, infra.HookClearances, infra.Consents, infra.PermModes, autoJudge)
 	if err != nil {
 		for _, h := range allMCPHandles {
 			infra.MCPPool.Release(h)
@@ -347,7 +347,9 @@ func buildSquadInstance(
 		leadTools = append(leadTools, subAgentLeaderTools...)
 	}
 
-	leadTools = append(leadTools, fstools.NewAskUserTool(infra.AskUserRegistry))
+	// A yes to a question that names the call it authorizes covers that call
+	// at the gate (same session resolver as the gate).
+	leadTools = append(leadTools, fstools.NewAskUserTool(infra.AskUserRegistry, fstools.WithConsents(infra.Consents, realSessionID)))
 	// memory_save / memory_read / memory_delete keep the collection's memory.
 	// Answering roots only: the router never acts, and sub-agents never get them.
 	if !isRouter {
