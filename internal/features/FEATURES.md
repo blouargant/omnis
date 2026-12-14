@@ -19,6 +19,7 @@
 
 ## 2.4 (in development) — Airier interface
 
+- **One confirmation per action** — when an agent asks you to confirm an action and you say yes, that answer now authorizes the tool call itself: no second permission card for the same thing.
 - **MCP connector permissions** — MCP tools no longer ask for confirmation unless the server marks them destructive; a new **Permissions** choice on each connector (Automatic, Allow all, Read only, Always ask) changes that. Existing servers become automatic, so their non-destructive tools stop asking; your own permission rules still win.
 - **Open a connector from the chat** — click a server in the environment panel's Connectors card to open its page in Settings → Connectors.
 - **Apply and Reset on connector pages** — a connector's settings are saved only when you click Apply (Reset drops the changes), and an OAuth server that still needs your sign-in says so at the top of its page.
