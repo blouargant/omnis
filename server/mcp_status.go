@@ -21,6 +21,20 @@ type mcpServerView struct {
 	OAuthState string `json:"oauth_state,omitempty"`
 	// From is "collection" for a server the session's collection adds.
 	From string `json:"from,omitempty"`
+	// Type is the transport ("http" / "stdio") from mcp_config.json.
+	Type string `json:"type,omitempty"`
+}
+
+// setMCPViewTypes fills each view's transport from the merged config.
+func setMCPViewTypes(views []mcpServerView, cfg *mcpcfg.Config) {
+	if cfg == nil {
+		return
+	}
+	for i := range views {
+		if s, ok := cfg.Servers[views[i].Name]; ok {
+			views[i].Type = s.TransportKind()
+		}
+	}
 }
 
 // mcpStatusView joins a squad's MCP server names with the pool's connection
@@ -100,6 +114,9 @@ func handleSessionMCP(d serverDeps) gin.HandlerFunc {
 				cv[i].From = "collection"
 			}
 			views = append(views, cv...)
+		}
+		if cfg, err := mcpcfg.LoadMerged(); err == nil {
+			setMCPViewTypes(views, cfg)
 		}
 		if d.Manager == nil {
 			c.JSON(http.StatusOK, gin.H{"servers": views, "environments": sessionMCPEnvironments(id, nil)})

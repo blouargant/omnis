@@ -305,3 +305,11 @@ body.term-shown .chat-pane.env-host > :not(.pane-tabbar):not(#env-panel):not(#te
 /* Fixed-height text buttons never wrap (a second line would overflow them). */
 .env-btn, .env-oauth-btn { white-space: nowrap; }
 .env-row-badge { flex-shrink: 0; color: var(--text-faint); font-size: var(--fs-xs); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0 var(--space-1); }
+
+/* Connectors card: name + transport on the first line, state below. */
+.env-conn-row { align-items: flex-start; }
+.env-conn-row .env-row-icon { padding-top: 4px; }
+.env-conn-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.env-conn-head, .env-conn-sub { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.env-conn-kind { flex-shrink: 0; color: var(--text-faint); font-size: var(--fs-sm); }
+.env-conn-row .env-oauth-btn { margin-left: auto; }

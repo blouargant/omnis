@@ -16039,15 +16039,20 @@ function registerEnvCards() {
       body.innerHTML = "";
       for (const s of servers) {
         const row = document.createElement("div");
-        row.className = "env-row";
+        row.className = "env-row env-conn-row";
         if (s.error) row.setAttribute("data-tip", s.error);
         const oauth = s.auth === "oauth";
         const view = connectorRowView(s);
+        const kind = "MCP" + (s.type ? " · " + (s.type === "http" ? "HTTP" : s.type) : "");
         row.innerHTML =
           `<span class="env-row-icon"><span class="env-dot state-${escHtml(view.state)}"></span></span>` +
-          `<span class="env-row-text">${escHtml(s.name)}</span>` +
-          (s.from === "collection" ? `<span class="env-row-badge">${escHtml(tr("env.collectionBadge"))}</span>` : "") +
-          `<span class="env-row-meta">${escHtml(tr(view.label))}</span>`;
+          `<span class="env-conn-main">` +
+            `<span class="env-conn-head"><span class="env-row-text">${escHtml(s.name)}</span>` +
+            `<span class="env-conn-kind">${escHtml(kind)}</span></span>` +
+            `<span class="env-conn-sub">` +
+              (s.from === "collection" ? `<span class="env-row-badge">${escHtml(tr("env.collectionBadge"))}</span>` : "") +
+              `<span class="env-row-meta">${escHtml(tr(view.label))}</span></span>` +
+          `</span>`;
         if (oauth) {
           const btn = document.createElement("button");
           btn.type = "button";
@@ -16062,7 +16067,7 @@ function registerEnvCards() {
             } finally { btn.disabled = false; }
             if (window.EnvPanel) EnvPanel.refresh("connectors");
           });
-          row.appendChild(btn);
+          row.querySelector(".env-conn-sub").appendChild(btn);
         }
         body.appendChild(row);
         if (s.error) {
