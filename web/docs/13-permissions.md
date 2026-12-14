@@ -150,8 +150,9 @@ workspace ws-min-cpu? — Yes, delete / No, cancel") and you answer yes, that
 answer also authorizes the tool call that performs it: no permission card
 follows. The agent declares, along with its question, the exact call your yes
 covers. Your yes covers that call once, within ten minutes; a different call,
-different arguments or a second call still asks. It never overrides a `deny`
-rule, a hook that blocks, or plan mode. An agent that does not declare the
+different arguments or a second call still asks, and so does a later "no" or
+a Deny on a card for that tool. It never overrides a `deny` rule, an `ask`
+rule you wrote, a hook that blocks, or plan mode. An agent that does not declare the
 call gets the usual card after your answer.
 
 ## Safety floor

@@ -137,3 +137,26 @@ func TestAskWithoutOptionIgnoresFields(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// I1: a later "no" (or cancel) to a question naming the same call cancels
+// the earlier yes.
+func TestAskRevokesConsentOnLaterNo(t *testing.T) {
+	reg := askuser.NewRegistry()
+	c := permissions.NewConsents()
+	h := askUserHandler(reg, WithConsents(c, nil))
+	answerWith(t, reg, "s1", func(askuser.Question) askuser.Answer {
+		return askuser.Answer{Selected: []string{"Oui, supprimer"}}
+	})
+	if _, err := h(ctxFor("s1"), consentQuestion()); err != nil {
+		t.Fatal(err)
+	}
+	answerWith(t, reg, "s1", func(askuser.Question) askuser.Answer {
+		return askuser.Answer{Selected: []string{"Non, annuler"}}
+	})
+	if _, err := h(ctxFor("s1"), consentQuestion()); err != nil {
+		t.Fatal(err)
+	}
+	if c.Take("s1", []string{"destructive"}, delArgs) {
+		t.Fatal("a later no must revoke the consent")
+	}
+}

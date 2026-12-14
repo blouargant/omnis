@@ -63,11 +63,28 @@ func TestGateConsentSkipsDestructiveMCP(t *testing.T) {
 	}
 }
 
-func TestGateConsentSkipsExplicitAskRule(t *testing.T) {
-	f := newConsentFixture(t, `{"permissions":{"ask":["Write"],"defaultMode":"bypassPermissions"}}`, nil)
+// An operator's explicit ask rule is there to show the exact call; the user
+// never sees it in the agent's question, so a consent must not skip it.
+func TestGateConsentKeepsExplicitAskRule(t *testing.T) {
+	f := newConsentFixture(t, `{"permissions":{"ask":["Write"],"defaultMode":"default"}}`, nil)
 	f.c.Grant("s", "Write", wsArgs)
-	if out := f.run(gateTool{name: "Write"}, wsArgs); out != nil || f.asker.n != 0 {
-		t.Fatalf("an ask rule is confirmed by the user's yes: out=%v asks=%d", out, f.asker.n)
+	f.run(gateTool{name: "Write"}, wsArgs)
+	if f.asker.n != 1 {
+		t.Fatalf("an explicit ask rule must still show its card, asks=%d", f.asker.n)
+	}
+}
+
+// I1: a Deny on the card for that tool cancels the earlier yes.
+func TestGateCardDenyDropsConsent(t *testing.T) {
+	f := newConsentFixture(t, `{"permissions":{"defaultMode":"default"}}`, nil)
+	f.c.Grant("s", "destructive", wsArgs)
+	f.run(connGateTool{name: "destructive", ann: annDes}, map[string]any{"name": "ws-min-cpu", "force": false})
+	if f.asker.n != 1 {
+		t.Fatalf("different args must ask, asks=%d", f.asker.n)
+	}
+	f.run(connGateTool{name: "destructive", ann: annDes}, wsArgs)
+	if f.asker.n != 2 {
+		t.Fatalf("after a Deny on the card the earlier yes must not authorize the call, asks=%d", f.asker.n)
 	}
 }
 

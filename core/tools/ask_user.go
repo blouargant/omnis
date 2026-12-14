@@ -123,12 +123,17 @@ func askUserHandler(reg *askuser.Registry, opts ...AskUserOption) func(adk.ToolC
 		if err != nil {
 			return askUserOut{}, fmt.Errorf("ask_user: %w", err)
 		}
-		if o.consents != nil && in.Authorizes != nil && !ans.Cancelled && slices.Contains(ans.Selected, in.ApproveChoice) {
+		if o.consents != nil && in.Authorizes != nil {
 			sid := tc.SessionID()
 			if o.session != nil {
 				sid = o.session(tc)
 			}
-			o.consents.Grant(sid, in.Authorizes.Tool, in.Authorizes.Arguments)
+			if !ans.Cancelled && slices.Contains(ans.Selected, in.ApproveChoice) {
+				o.consents.Grant(sid, in.Authorizes.Tool, in.Authorizes.Arguments)
+			} else {
+				// A later "no" (or a cancel) to the same call cancels an earlier yes.
+				o.consents.Revoke(sid, in.Authorizes.Tool, in.Authorizes.Arguments)
+			}
 		}
 		return askUserOut{Selected: ans.Selected, Text: ans.Text, Cancelled: ans.Cancelled}, nil
 	}

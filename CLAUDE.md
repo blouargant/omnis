@@ -4990,9 +4990,14 @@ will make) + `approve_choice` (the choice meaning yes; kinds single/confirm
 only, must be one of `choices`). Picking it grants a one-shot consent in
 `permissions.Consents` (`Infrastructure.Consents`, keyed by `realSessionID` +
 tool + canonical JSON args, 10-min TTL, dropped by the gate's Cleaner on
-session end). The gate takes it on any **ask** decision (default ask, explicit
-ask rule, destructive MCP tool), before the auto judge, matching the bare or
-permission name; never on a deny, never in plan mode; log `consent ALLOW`.
+session end). The gate takes it only on a **mode-default ask** (destructive
+MCP tools included — that was the double confirmation), before the auto judge,
+matching the bare or permission name; never on an explicit `ask` rule (the
+operator wrote it to show the exact call, which the user never sees — a prompt
+injection could otherwise get `Bash(rm *)` past one yes to an innocent
+sentence), never on a deny, never in plan mode; log `consent ALLOW`. A later
+"no"/cancel to a question naming the same call revokes the consent, and a
+Deny on a card for that tool drops the session's consents for it.
 **Nothing is shown to the user** (the user's choice: the call is never on the
 card), so a yes approves the agent's sentence, and the declared call is what
 runs if the two disagree. No fields ⇒ unchanged (two confirmations). Spec

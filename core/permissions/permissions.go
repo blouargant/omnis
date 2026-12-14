@@ -1264,8 +1264,10 @@ func NewGate(cfg PluginConfig) (*Gate, error) {
 			return nil, nil
 		}
 		// The user already approved this exact call in the agent's question:
-		// their yes is the confirmation any ask would request.
-		if decision == DecisionAsk && mode != ModePlan &&
+		// their yes is the confirmation the mode-default ask (destructive MCP
+		// tools included) would request. Never an explicit ask rule: the
+		// operator wrote it to show the exact call, which the user never saw.
+		if decision == DecisionAsk && v.DefaultAsk && mode != ModePlan &&
 			cfg.Consents.Take(sid, []string{t.Name(), name}, args) {
 			logf("consent ALLOW sid=%q tool=%s", sid, name)
 			return nil, nil
@@ -1316,6 +1318,8 @@ func NewGate(cfg PluginConfig) (*Gate, error) {
 			cfg.Modes.ResetAuto(sid)
 			switch outcome {
 			case OutcomeDeny:
+				// A Deny on the card cancels any earlier yes to this tool.
+				cfg.Consents.DropTool(sid, []string{t.Name(), name})
 				logf("user DENY sid=%q tool=%s", sid, name)
 				return map[string]any{
 					"output": fmt.Sprintf("[REJECTED BY USER] %s", name),

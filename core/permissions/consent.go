@@ -79,6 +79,40 @@ func (c *Consents) Take(sessionID string, toolNames []string, args map[string]an
 	return false
 }
 
+// Revoke drops a grant for this exact call (a later "no" to the same
+// question). Nil-safe.
+func (c *Consents) Revoke(sessionID, tool string, args map[string]any) {
+	if c == nil {
+		return
+	}
+	if k, ok := consentKey(sessionID, tool, args); ok {
+		c.mu.Lock()
+		delete(c.m, k)
+		c.mu.Unlock()
+	}
+}
+
+// DropTool drops a session's grants for any of toolNames, whatever their
+// arguments (the user denied a call of that tool on its card). Nil-safe.
+func (c *Consents) DropTool(sessionID string, toolNames []string) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, n := range toolNames {
+		if n == "" {
+			continue
+		}
+		prefix := sessionID + "\x00" + n + "\x00"
+		for k := range c.m {
+			if strings.HasPrefix(k, prefix) {
+				delete(c.m, k)
+			}
+		}
+	}
+}
+
 // Forget drops a session's grants. Nil-safe.
 func (c *Consents) Forget(sessionID string) {
 	if c == nil {
