@@ -60,8 +60,12 @@ chose this over showing the call.
   10-minute TTL, dropped on session end. A cancel, a timeout, another choice:
   no consent.
 - **Use.** The permission gate (root and sub-agents, same callback) takes a
-  matching consent when the decision is **ask** — mode default, explicit ask
-  rule, or a destructive MCP tool — and allows the call. The tool matches by its
+  matching consent when the decision is a **mode-default ask** (a destructive
+  MCP tool included) and allows the call. *Narrowed after review:* an explicit
+  `ask` rule keeps its card — the operator wrote it to show the exact call,
+  and a prompt injection could otherwise pass `Bash(rm *)` with one yes to an
+  innocent sentence. A later "no"/cancel to the same declared call revokes the
+  consent; a Deny on a card for that tool drops the session's consents for it. The tool matches by its
   bare name or its permission name (`mcp__<server>__<tool>`); arguments by
   canonical JSON equality. Never consulted for a deny, never in plan mode.
   In auto mode a consent is taken before the judge.

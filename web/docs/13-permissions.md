@@ -143,6 +143,18 @@ An administrator can set `"disableBypassPermissionsMode": "disable"` under
 in any other layer and cannot be changed from Settings. Bypass then disappears
 from the menu, the flag and the API, and a chat saved in bypass runs in `default`.
 
+## One confirmation per action
+
+When an agent asks you to confirm an action in its own words ("Delete the
+workspace ws-min-cpu? — Yes, delete / No, cancel") and you answer yes, that
+answer also authorizes the tool call that performs it: no permission card
+follows. The agent declares, along with its question, the exact call your yes
+covers. Your yes covers that call once, within ten minutes; a different call,
+different arguments or a second call still asks, and so does a later "no" or
+a Deny on a card for that tool. It never overrides a `deny` rule, an `ask`
+rule you wrote, a hook that blocks, or plan mode. An agent that does not declare the
+call gets the usual card after your answer.
+
 ## Safety floor
 
 A built-in **safety floor** in the Bash tool runs independently of the rules:

@@ -4982,6 +4982,28 @@ the run context, so Stop releases it (it used to wait on
 also loads a turnless conversation that has pending questions (an interrupted
 first turn), or the GC would delete it.
 
+**One confirmation per action (consents).** An agent's own confirmation
+question and the permission card used to ask the same thing twice (IA Parc
+workspace delete: "Oui, supprimer", then the destructive-tool card).
+`AskUserQuestion` takes optional `authorizes` (`{tool, arguments}`, the call it
+will make) + `approve_choice` (the choice meaning yes; kinds single/confirm
+only, must be one of `choices`). Picking it grants a one-shot consent in
+`permissions.Consents` (`Infrastructure.Consents`, keyed by `realSessionID` +
+tool + canonical JSON args, 10-min TTL, dropped by the gate's Cleaner on
+session end). The gate takes it only on a **mode-default ask** (destructive
+MCP tools included — that was the double confirmation), before the auto judge,
+matching the bare or permission name; never on an explicit `ask` rule (the
+operator wrote it to show the exact call, which the user never sees — a prompt
+injection could otherwise get `Bash(rm *)` past one yes to an innocent
+sentence), never on a deny, never in plan mode; log `consent ALLOW`. A later
+"no"/cancel to a question naming the same call revokes the consent, and a
+Deny on a card for that tool drops the session's consents for it.
+**Nothing is shown to the user** (the user's choice: the call is never on the
+card), so a yes approves the agent's sentence, and the declared call is what
+runs if the two disagree. No fields ⇒ unchanged (two confirmations). Spec
+[docs/superpowers/specs/2026-12-14-confirmed-action-consent-design.md](docs/superpowers/specs/2026-12-14-confirmed-action-consent-design.md);
+bench `omnis-benches/squad-bench/tasks-consent.json` + `consent-bench/`.
+
 **Persisted-rule breadth** ([core/permissions/persist.go](core/permissions/persist.go)
 `buildApprovalRule`) differs by tool: file tools (`Read`/`Write`/`Edit`/`revert`)
 broaden to a bare class spec (`Edit`, `Read`, `Write`) so approving the first of
