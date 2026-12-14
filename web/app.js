@@ -7402,7 +7402,6 @@ async function closeAppCard(rec) {
   rec.card.querySelector(".mcp-app-fs").hidden = true;
   rec.card.querySelector(".mcp-app-close").hidden = true;
   setAppStatus(rec, tr("chat.app.closed"));
-  rec.card.querySelector(".mcp-app-fallback").open = true;
 }
 
 function replyApp(rec, id, result) {
