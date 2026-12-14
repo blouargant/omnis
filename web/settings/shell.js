@@ -358,6 +358,13 @@
     return go(nav.resolveSection(id), anchor);
   }
 
+  // openItem opens the dialog on one detail page of a section, e.g.
+  // openItem("connectors", "mcp:github").
+  function openItem(section, item) {
+    show();
+    return go({ section, item });
+  }
+
   // close is the code-driven close: synchronous, no confirmation.
   function close() {
     if (!st.open) return;
@@ -436,7 +443,7 @@
   }
 
   window.Settings = {
-    open, close, isOpen, openSection,
+    open, close, isOpen, openSection, openItem,
     prefsReady: OS.prefs ? OS.prefs.prefsReady : Promise.resolve(null),
     saveNotifications: (enabled) => (OS.prefs ? OS.prefs.saveNotifications(enabled) : Promise.resolve()),
     // Each refreshes the section concerned when it is on screen.

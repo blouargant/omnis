@@ -4769,7 +4769,7 @@ function pinnedPromptLabel(text) {
 }
 
 // setPinnedPrompt records the pane's current question ({text, turn, bubble};
-// `turn` = {index, text} gives the card the same ↺ copy/fork/rewind control as
+// `turn` = {index, text} gives the card the same ⋮ copy/fork/rewind control as
 // the inline bubble it stands in for, absent for a synthetic echo with no
 // persisted index) and refreshes the environment panel's Question card when
 // it belongs to the focused pane.
@@ -4927,14 +4927,13 @@ function appendUserBubble(text, container, files, turnIndex) {
   requestAnimationFrame(() => applyUserBubbleTruncation(bubble));
 }
 
-// ICON_REWIND is the U-turn "return / undo" arrow for the per-turn control: a
-// left-pointing arrowhead whose tail loops down and around the right side.
-const ICON_REWIND =
-  '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" ' +
-  'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-  '<path d="M8 8h6a5 5 0 0 1 0 10H7"/><polyline points="8 4 4 8 8 12"/></svg>';
+// ICON_TURN_MENU is the per-turn control's "more" icon (⋮), the same kebab
+// as the session rows' menu button.
+const ICON_TURN_MENU =
+  '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">' +
+  '<circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg>';
 
-// addTurnActions attaches the hover ↺ button to a user turn's host element —
+// addTurnActions attaches the hover ⋮ menu button to a user turn's host element —
 // the inline row, or the environment panel's Question card standing in for it
 // once the row has scrolled away. Both hosts are `position: relative`, which the
 // button's absolute placement anchors to. Clicking it opens the copy/fork/rewind
@@ -4945,7 +4944,7 @@ function addTurnActions(row, sessionId, turnIndex, userText) {
   btn.className = "turn-action-btn";
   btn.setAttribute("data-tip", "Copy, fork or rewind from here");
   btn.setAttribute("aria-label", "Copy, fork or rewind from here");
-  btn.innerHTML = ICON_REWIND;
+  btn.innerHTML = ICON_TURN_MENU;
   btn.addEventListener("click", (e) => {
     e.preventDefault();
     e.stopPropagation();
@@ -4955,7 +4954,7 @@ function addTurnActions(row, sessionId, turnIndex, userText) {
 }
 
 // ─── Per-turn fork / rewind menu ─────────────────────────────────────────────
-// A small body-appended popup anchored to a turn's ↺ button, offering the two
+// A small body-appended popup anchored to a turn's ⋮ button, offering the two
 // conversation-branch actions. Dismissed on outside click / Escape / scroll /
 // resize (capture-phase so a stopPropagation'd app click can't keep it open).
 let _turnMenuEl = null;
@@ -15842,7 +15841,7 @@ function envRow(icon, html, tip, cls) {
 function registerEnvCards() {
   // The question whose reply is at the top of the focused pane's transcript
   // (updatePinnedForScroll): shown only once that question has scrolled out of
-  // view. A click brings it back; ↺ gives its copy/fork/rewind menu. Docked at
+  // view. A click brings it back; ⋮ gives its copy/fork/rewind menu. Docked at
   // the panel's bottom so its coming and going never moves the other cards.
   EnvPanel.register({
     id: "question",
@@ -16052,6 +16051,15 @@ function registerEnvCards() {
               (s.from === "collection" ? `<span class="env-row-badge">${escHtml(tr("env.collectionBadge"))}</span>` : "") +
               `<span class="env-row-meta">${escHtml(tr(view.label))}</span></span>` +
           `</span>`;
+        // A click on the row (not on its sign-in button) opens the server's
+        // page in Settings → Connectors.
+        row.classList.add("is-clickable");
+        row.addEventListener("click", (ev) => {
+          if (ev.target.closest(".env-oauth-btn")) return;
+          if (window.Settings && typeof window.Settings.openItem === "function") {
+            window.Settings.openItem("connectors", "mcp:" + s.name);
+          }
+        });
         if (oauth) {
           const btn = document.createElement("button");
           btn.type = "button";

@@ -308,6 +308,8 @@ body.term-shown .chat-pane.env-host > :not(.pane-tabbar):not(#env-panel):not(#te
 
 /* Connectors card: name + transport on the first line, state below. */
 .env-conn-row { align-items: flex-start; }
+.env-conn-row.is-clickable { cursor: pointer; border-radius: var(--radius-sm); }
+.env-conn-row.is-clickable:hover { background: var(--bg-raised); }
 .env-conn-row .env-row-icon { padding-top: 4px; }
 .env-conn-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .env-conn-head, .env-conn-sub { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }

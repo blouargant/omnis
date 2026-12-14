@@ -7896,7 +7896,7 @@ the server wiring + routes in [server/selfupdate.go](server/selfupdate.go).
 
 ### Conversation fork & rewind (Web UI)
 
-Each user turn in the transcript carries a hover **↺ control** (top-right of the
+Each user turn in the transcript carries a hover **⋮ menu button** (top-right of the
 bubble) opening a 2-item menu: **Fork conversation from here** / **Rewind
 conversation to here**. Both branch the conversation at a turn; there is **no**
 code/action revert. Semantics: the control names a turn index `K`; the cut is
@@ -10045,7 +10045,7 @@ top of the transcript — pinned once its bubble has scrolled fully above the
 top, released once the next question comes within `PIN_RELEASE_PX` of it — and
 refreshes the card only when the question changes and the pane is focused. The
 card is hidden while nothing is pinned; a click scrolls back to the question
-(`scrollToPinnedQuestion`), ↺ opens its copy/fork/rewind menu. With the panel
+(`scrollToPinnedQuestion`), ⋮ opens its copy/fork/rewind menu. With the panel
 closed the current question is shown nowhere. It is **docked at the panel's
 bottom** (card option `dock: "bottom"` in env-panel.js → the `.env-dock`
 container): the panel is a flex column whose `.env-cards` list scrolls on its
