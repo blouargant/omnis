@@ -601,8 +601,13 @@
 .pane-search-item.is-agent { border-left-color: var(--accent, #4a9eff); }
 
 .pane-picker-perm-select {
+  display: block;
   width: 100%;
-  padding: 8px 6px;
+  /* The native arrow is replaced by .pane-picker-perm-chevron, so it lines up
+     with the Squad and Collection ones. */
+  appearance: none;
+  -webkit-appearance: none;
+  padding: 8px 30px 8px 8px;
   border: none;
   border-radius: var(--radius-sm, 6px);
   background: transparent;
@@ -612,6 +617,12 @@
   cursor: pointer;
 }
 .pane-picker-perm-select:hover { background: var(--bg-raised-hover, #333); }
+.pane-picker-perm-chevron {
+  position: absolute;
+  top: calc(50% - 7px);
+  right: 8px;
+  pointer-events: none;
+}
 
 /* 32 px click areas for small icon buttons (airy spacing base). */
 .pane-toolbar button { position: relative; }
