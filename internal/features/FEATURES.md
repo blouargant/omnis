@@ -17,7 +17,7 @@
     * English only (release notes follow the same policy as the docs).
 -->
 
-## 2.4 (in development) — Airier interface
+## 2.4 — Airier interface
 
 - **One confirmation per action** — when an agent asks you to confirm an action and you say yes, that answer now authorizes the tool call itself: no second permission card for the same thing.
 - **MCP connector permissions** — MCP tools no longer ask for confirmation unless the server marks them destructive; a new **Permissions** choice on each connector (Automatic, Allow all, Read only, Always ask) changes that. Existing servers become automatic, so their non-destructive tools stop asking; your own permission rules still win.
@@ -35,7 +35,7 @@
 - **MCP servers per collection** — tick MCP servers in a collection's Edit dialog and every chat filed under it gets their tools, with a warning when two selected servers overlap (same URL or same tool names).
 - **Edit a collection in one place** — the collection menu's **Edit** opens one dialog for its name, colour, icon, default squad and folder, instructions and memory.
 
-## 2.3 (in development) — Agents learn from their tool errors
+## 2.3 — Agents learn from their tool errors
 
 - **Redesigned Settings** — one page per thing you configure, an Overview of what needs attention, search, changes applied at once with Undo.
 - **Removed rules and hooks really stop** — a permission rule or hook removed in Settings no longer keeps applying; a removal made with an older version takes effect after the upgrade.
@@ -53,7 +53,7 @@
 - **MCP permission rules use mcp__server__tool for agents too** — an agent's call of an MCP tool is checked, hooked and saved as `mcp__<server>__<tool>` (Claude Code's naming), like an app's call, so one rule covers both; rules written with the bare tool name keep working.
 - **Destructive MCP tools ask you in auto mode** — a tool a server marks destructive always shows a permission card instead of being judged by the auto classifier.
 
-## 2.2 (in development) — Collection memory
+## 2.2 — Collection memory
 
 - **Permission mode per chat** — pick `default`, `acceptEdits`, `plan`, `auto`, `dontAsk` or `bypassPermissions` for each chat from the composer pastille, Shift+Tab or `/mode` (or `--permission-mode` in the terminal); `auto` lets a small model approve or block calls instead of asking, and hooks now see the mode.
 - **Collection memory** — Omnis remembers your corrections and preferences per collection and applies them in every later chat there.
@@ -67,7 +67,7 @@
 - **Pinned chats** — pin a chat from its menu (or drag it) and it shows in a Pinned section at the top of the sidebar, above the collections.
 - **Soft-skills retired** — soft-skills, the post-session curator and the `/learn` / `/learn-now` commands are removed; collection memory replaces them, and old configurations and conversations keep loading.
 
-## 2.1 (in development) — Collection tree and settings dialog
+## 2.1 — Collection tree and settings dialog
 
 - **Forks show under their conversation** — a forked conversation is listed in the sidebar right below the one it was copied from, with a connector line; a chevron after the original folds its forks away. A conversation's menu has a **Duplicate** entry that makes such a copy of the whole conversation.
 - **Web research no longer asks for permission** — the page fetcher reads given pages of a PDF (`pages="3-4"`) and Word, OpenDocument, EPUB and RTF documents, and when an agent still downloads a file with curl or wget it runs without a confirmation card; only uploads, writes outside /tmp and the working folder, or commands that could carry a secret still ask.
