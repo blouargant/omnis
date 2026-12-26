@@ -11,7 +11,7 @@ web/css/
 ├── styles.css        ← barrel: @imports features/*.css (chat surface)
 ├── settings.css      ← barrel: @imports settings/*.css (Settings panel)
 ├── features/         ← chat-surface partials (one feature per file)
-├── settings/         ← Settings-panel partials (one panel/feature per file)
+├── settings/         ← Settings-panel partials (dialog frame, shared page widgets, a few per-section files)
 └── themes/           ← per-theme palette overrides (one file per theme)
 ```
 
@@ -87,6 +87,7 @@ same colour/size in multiple partials.
 | `file-preview.css` | **File preview dock**: a produced file shown in the chat's right column (`#file-dock`, `.file-dock-*`, `--file-dock-w` capped at 60% of the pane by `--file-dock-col`), replacing the environment panel and the terminal while shown (`body.file-shown`); the clickable produced-file paths in replies (`.dl-path-preview`); full-screen sheet below 820px |
 | `messages.css` | User bubble, transcript (no visible scrollbar), message rows, assistant markdown, copy buttons (whole-message split-button `.copy-msg-*`, per-code-block `.code-block` / `.code-copy-btn`), in-reply jump button (`.reply-nav-btn`), error, inline images, `@file` ref links |
 | `tools.css` | Tool-call blocks, todo plan widget, bash `!`-escape block, badge colour variants |
+| `mcp-apps.css` | MCP app cards (`.mcp-app-card`): an app's view in the chat, after its tool run |
 | `composer.css` | Composer input, attach button, attachment chips, attach popup menu, slash-command menu |
 | `context.css` | Context ring, context popup, context browser modal |
 | `dialogs.css` | User-command modal, push-notification banner, ask-user wizard card, Archived sessions dialog (`.archived-modal*`), collection context + memory list (`.cc-mem-*`), memory view (`.memory-modal-*`), the Manage collections dialog (`.collections-manage-*`) and memory review (`.memory-review-modal`, `.mr-*`) |
@@ -97,30 +98,17 @@ same colour/size in multiple partials.
 
 | File | Owns |
 |---|---|
-| `core.css` | **Settings shell:** `#settings-panel`, header, breadcrumb, hint, tabs, view-toggle, body, footer, raw editor, forms, sub-tabs, combobox |
-| `permissions.css` | Permission-rule editor + skill-contributed (read-only) permissions |
-| `hooks.css` | Lifecycle hooks editor (Settings → Hooks): matcher cards + command rows |
-| `status.css` | Restart-required banner, reload spinner, generation pill, full-page restart overlay |
-| `sidebar.css` | Settings **sidebar chrome**: section labels, the hidden in-panel category tabs, and the client-only (no Save/Discard, no Form/Raw toolbar) rules |
-| `modal.css` | The **settings dialog**: `#settings-modal` backdrop (z-index 150, below the confirm/prompt dialogs), the dialog frame + header, and the grouped, searchable section nav (`.settings-nav-*`); full-screen below 820px |
-| `shell.css` | Shared **page widgets** of the redesigned Settings (built by `web/settings/ui.js`): grouped list (`.sx-list`, `.sx-row`, `.sx-badge--*`), detail page (`.sx-detail`, `.sx-crumbs`), the ⋯ menu (`.sx-menu`, items reuse `.folder-ctx-item`), the toast (`.sx-toast`), edit blocks (`.sx-edit-*`), the Connectors pages (`.sx-conn-*`, `.sx-json-input`) and the Automations pages (`.sx-auto-*`) |
+| `modal.css` | The **settings dialog**: `#settings-modal` backdrop (z-index 150, below the confirm/prompt dialogs), the dialog frame + header, the grouped, searchable section nav (`.settings-nav-*`) and the scrolling page body (`.settings-page-body`); full-screen below 820px |
+| `shell.css` | Shared **page widgets** used by every Settings section (built by `web/settings/ui.js`): grouped list (`.sx-list`, `.sx-row`, `.sx-badge--*`), detail page (`.sx-detail`, `.sx-crumbs`), the ⋯ menu (`.sx-menu`, items reuse `.folder-ctx-item`), the toast (`.sx-toast`), edit blocks (`.sx-edit-*`), the Connectors pages (`.sx-conn-*`, `.sx-json-input`) and the Automations pages (`.sx-auto-*`) |
+| `status.css` | Restart-required banner, generation pill, full-page restart overlay |
+| `sidebar.css` | **Chat sidebar** section labels (Pinned, Collections, Files) |
 | `theme.css` | Theme picker cards + the Preferences page (`.sx-prefs`, built by `web/settings/preferences.js`) |
-| `skills.css` | Skills panel |
-| `registries.css` | Remote registries split-panel list + browse view + cards |
-| `environment.css` | Global configuration panel (token opt · external API keys + Test button · directories · runtime config) |
-| `models.css` | Models panel, model cards, add-model dialog, embedding-model selector |
-| `mcp.css` | MCP server cards + the key/value list editor (`.kv-list`) |
-| `agents.css` | Agents panel (master-detail split: fleet list + detail) |
 | `docs.css` | Documentation viewer |
-| `squads.css` | Squads sub-tab (Agent → Squads) |
-| `squad-graph.css` | Squad **graph view** (Agent → Squads right panel): Config/Graph toggle, node cards, SVG connector edges, **and** the read-only agent-info modal (`.agent-info-*`) opened by clicking an agent node |
-| `commands.css` | User Commands settings |
-| `automation.css` | Automation panel (Settings → Automation): loops & schedules list + add-routine form |
 | `assistant.css` | Settings assistant: the bottom-right floating action button + the floating right-side chat drawer (`.settings-assistant-fab`, `.settings-assistant-panel`, `.sa-composer`, `.sa-msg`, `.sa-ask`) |
 
 > **Two `sidebar.css` files:** `features/sidebar.css` is the **main app**
-> sidebar (collection tree, account button). `settings/sidebar.css` is the
-> **Settings**-specific sidebar chrome. Don't confuse them.
+> sidebar (collection tree, account button). `settings/sidebar.css`, despite its
+> folder, holds only that same sidebar's section labels.
 
 ## Adding a new partial
 
@@ -128,7 +116,7 @@ same colour/size in multiple partials.
    header comment describing what it owns.
 2. Add an `@import "<dir>/<name>.css";` line to the barrel (`styles.css` /
    `settings.css`) **in the correct cascade position** (group it with related
-   imports; keep `common.css` first in `styles.css` and `core.css` first in
+   imports; keep `common.css` first in `styles.css` and `modal.css` first in
    `settings.css`).
 3. Bump the barrel's `?v=N` in [`../index.html`](../index.html).
 4. Add a row to the matching table in this file (see self-maintenance below).
