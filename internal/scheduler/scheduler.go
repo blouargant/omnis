@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -81,6 +82,10 @@ type Job struct {
 
 	// History holds the most recent runs (newest last), capped at maxHistory.
 	History []RunRecord `json:"history,omitempty"`
+
+	// Secrets names the saved passwords earlier runs asked for, so the user can
+	// be told ahead of a run that the password vault must be unlocked.
+	Secrets []string `json:"secrets,omitempty"`
 }
 
 // recurring reports whether the job repeats (interval or cron) vs. a one-shot.
@@ -294,8 +299,9 @@ func (s *Scheduler) Update(id, prompt string, newSpec *Spec, rawSpec string) (Jo
 		s.mu.Unlock()
 		return Job{}, false
 	}
-	if prompt != "" {
+	if prompt != "" && prompt != j.Prompt {
 		j.Prompt = prompt
+		j.Secrets = nil // the new task may use none
 	}
 	if newSpec != nil {
 		j.Interval, j.Cron, j.At = newSpec.Interval, newSpec.Cron, newSpec.At
@@ -371,6 +377,21 @@ func (s *Scheduler) RecordRun(jobID string, rec RunRecord) {
 	if rec.At.After(j.LastRun) {
 		j.LastRun = rec.At
 	}
+	if j.Kind == KindSchedule {
+		s.save()
+	}
+}
+
+// NoteSecret records that a run of the job asked for the saved password name.
+func (s *Scheduler) NoteSecret(jobID, name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	j, ok := s.jobs[jobID]
+	if !ok || slices.Contains(j.Secrets, name) {
+		return
+	}
+	// A new slice: List and Get hand out copies sharing the old one.
+	j.Secrets = append(slices.Clone(j.Secrets), name)
 	if j.Kind == KindSchedule {
 		s.save()
 	}

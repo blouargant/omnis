@@ -31,14 +31,14 @@ import (
 var readOnlyDropped = []string{
 	"revert", "ast_grep_rewrite", "lsp_rename", "lsp_code_action",
 	"worktree_*", "bash_background", "monitor", "bg_cancel", "run_tests",
-	"spawn_session",
+	"spawn_session", "run_with_secret",
 	"set_preference", "set_agent", "set_model", "update_config", "remove_config", "rollback_settings",
 	"install_remote_item", "install_remote_skill", "link_skill_to_agent",
 }
 
 // readOnlyDroppedGroups are tool groups whose every tool readOnlyDropped
 // removes; the catalogue does not list them for a read-only agent.
-var readOnlyDroppedGroups = map[string]bool{"worktree": true, "tests": true, "spawn": true}
+var readOnlyDroppedGroups = map[string]bool{"worktree": true, "tests": true, "spawn": true, "secrets": true}
 
 // scratchOnlyTools may run, but only on paths under the scratch directories.
 var scratchOnlyTools = map[string]bool{"Write": true, "Edit": true, "MultiEdit": true}

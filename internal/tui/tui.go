@@ -2244,14 +2244,21 @@ func showAskUserModal(
 		form := tview.NewForm()
 		form.SetTitle(title).SetBorder(true)
 		form.AddTextView("Question", q.Prompt, 0, 3, true, false)
-		form.AddInputField("Answer", q.Default, 0, nil, nil)
+		if q.Password {
+			form.AddPasswordField("Answer", q.Default, 0, '*', nil)
+		} else {
+			form.AddInputField("Answer", q.Default, 0, nil, nil)
+		}
 		form.AddButton("Submit", func() {
 			field, ok := form.GetFormItemByLabel("Answer").(*tview.InputField)
 			if !ok {
 				cancel()
 				return
 			}
-			t := strings.TrimSpace(field.GetText())
+			t := field.GetText()
+			if !q.Password {
+				t = strings.TrimSpace(t)
+			}
 			if t == "" {
 				cancel()
 				return

@@ -465,7 +465,7 @@ func (c *Config) checkArgsVerdict(toolName, bareName string, noBareAllow bool, a
 	// "command" arg), so they are governed by the same Bash(...) allow/ask/deny
 	// rules, read-only handling, and the tools:["Bash"]-scoped safety-floor
 	// denies. Normalising here is the single point that keeps them in lock-step.
-	if toolName == "bash_background" || toolName == "monitor" {
+	if toolName == "bash_background" || toolName == "monitor" || toolName == SecretCommandTool {
 		toolName = "Bash"
 	}
 	// Internal routing control-flow tools — the Omnis router's route_to_squad
@@ -589,6 +589,10 @@ func (c *Config) checkArgsVerdict(toolName, bareName string, noBareAllow bool, a
 	}
 	return Verdict{Decision: DecisionAsk, Reason: defaultAskReason, DefaultAsk: mode != ModePlan, Unmatched: true}
 }
+
+// SecretCommandTool runs a command and gives it a password the model never
+// sees (internal/secrets). Bash rules apply to its command.
+const SecretCommandTool = "run_with_secret"
 
 const defaultAskReason = "command is not on the allow list — confirm before running"
 
@@ -1246,6 +1250,14 @@ func NewGate(cfg PluginConfig) (*Gate, error) {
 		// in every mode unless a rule names it.
 		if v.Unmatched && IsSignInPlaceholder(t) {
 			logf("sign-in placeholder ALLOW sid=%q tool=%s", sid, name)
+			return nil, nil
+		}
+		// run_with_secret asks the user itself: a card showing the exact
+		// command, or an approval of that command given with the vault
+		// passphrase. A second card would repeat it, and would stop a scheduled
+		// task whose command was approved. Deny rules, plan and dontAsk hold.
+		if name == SecretCommandTool && v.Decision == DecisionAsk {
+			logf("own approval sid=%q tool=%s", sid, name)
 			return nil, nil
 		}
 		decision, reason := v.Decision, v.Reason

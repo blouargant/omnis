@@ -22,6 +22,7 @@
     "mime",
     "mcp",
     "calc",
-    "bg"
+    "bg",
+    "secrets"
   ]
 }

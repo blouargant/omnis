@@ -10,7 +10,7 @@ const { sectionIds, resolveSection, NAV_GROUPS } = require("../settings/nav.js")
 test("sections are listed in menu order", () => {
   assert.deepEqual(sectionIds(), [
     "overview", "preferences", "connectors", "agents", "skills", "automations",
-    "models", "permissions", "hooks", "registries", "documentation",
+    "models", "permissions", "secrets", "hooks", "registries", "documentation",
   ]);
 });
 

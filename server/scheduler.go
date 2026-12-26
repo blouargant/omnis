@@ -25,6 +25,7 @@ import (
 // from main.go via Scheduler.Run on the server root context.
 func scheduleFire(d serverDeps) func(context.Context, scheduler.Job) {
 	return func(ctx context.Context, job scheduler.Job) {
+		ctx = toolkitagent.WithScheduledJob(ctx, job.ID)
 		switch job.Kind {
 		case scheduler.KindLoop:
 			// A loop runs in its bound session; drop it if the session is gone.

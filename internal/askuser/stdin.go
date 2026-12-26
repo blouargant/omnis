@@ -6,6 +6,8 @@ import (
 	"os"
 	"strconv"
 	"strings"
+
+	"golang.org/x/term"
 )
 
 // InstallStdinAsker attaches a stdin-based surface to the registry. When a
@@ -137,6 +139,14 @@ func promptText(sc *bufio.Scanner, q Question) Answer {
 	}
 	fmt.Fprintf(os.Stderr, "Your answer: ")
 
+	if q.Password && term.IsTerminal(int(os.Stdin.Fd())) {
+		b, err := term.ReadPassword(int(os.Stdin.Fd()))
+		fmt.Fprintln(os.Stderr)
+		if err != nil || len(b) == 0 {
+			return Answer{Cancelled: true}
+		}
+		return Answer{Text: string(b)}
+	}
 	if !sc.Scan() {
 		return Answer{Cancelled: true}
 	}

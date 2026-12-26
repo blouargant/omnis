@@ -277,7 +277,8 @@ func (c *Config) match(event, subject string) []matchedCommand {
 		if m.Plugin != nil {
 			subj = claudeToolName(subject)
 		}
-		if !c.matcherMatches(m.Matcher, subj) {
+		if !c.matcherMatches(m.Matcher, subj) &&
+			!(subject == secretCommandTool && c.matcherMatches(m.Matcher, "Bash")) {
 			continue
 		}
 		for _, h := range m.Hooks {

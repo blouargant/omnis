@@ -6372,7 +6372,7 @@ function buildAskInput(q) {
     inputEl.placeholder = tr("app.askuser.answerPlaceholder");
     el.appendChild(inputEl);
     focusEl = inputEl;
-    getAnswer = () => ({ selected: [], text: inputEl.value.trim(), cancelled: false });
+    getAnswer = () => ({ selected: [], text: q.password ? inputEl.value : inputEl.value.trim(), cancelled: false });
   }
   return { el, getAnswer, focusEl };
 }
@@ -7761,6 +7761,7 @@ const ICON_DOTS = `<svg width="16" height="16" viewBox="0 0 24 24" fill="current
 const ICON_DUPLICATE = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M4 16V5a1 1 0 011-1h11"/><line x1="14.5" y1="11.5" x2="14.5" y2="17.5"/><line x1="11.5" y1="14.5" x2="17.5" y2="14.5"/></svg>`;
 const ICON_COPY = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>`;
 const ICON_RENAME = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>`;
+const ICON_KEY = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3L21 2"/><path d="M16 7l3 3"/></svg>`;
 const ICON_ARCHIVE = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/></svg>`;
 const ICON_UNARCHIVE = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><path d="M12 16V9"/><polyline points="9 12 12 9 15 12"/></svg>`;
 const ICON_LIST_CHATS = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8"/><path d="M8 13h5"/></svg>`;
@@ -11742,6 +11743,7 @@ let _globalEventsCtrl = null;
 async function subscribeGlobalEvents() {
   if (_globalEventsCtrl) _globalEventsCtrl.abort();
   let backoff = 1000;
+  let reconnected = false;
   while (true) {
     const ctrl = new AbortController();
     _globalEventsCtrl = ctrl;
@@ -11749,6 +11751,9 @@ async function subscribeGlobalEvents() {
       const res = await apiFetch("/api/events", { signal: ctrl.signal, cache: "no-store" });
       if (!res.ok) throw new Error("events stream " + res.status);
       backoff = 1000; // connected — reset backoff
+      // Back after a drop, maybe a server restart, which locks the vault.
+      if (reconnected && window.VaultUnlock) VaultUnlock.check();
+      reconnected = true;
       for await (const { event, data } of parseSSE(res)) {
         const sid = data && typeof data === "object" ? data.session_id : null;
         // The in-Settings "Settings assistant", the picker's session-search
@@ -11891,6 +11896,11 @@ async function subscribeGlobalEvents() {
           // Connectors card and an open Settings → MCP panel.
           if (window.EnvPanel) EnvPanel.refresh("connectors");
           if (window.Settings && window.Settings.refreshMcpAuth) window.Settings.refreshMcpAuth();
+        } else if (event === "vault_locked") {
+          // A scheduled task waits for a saved password: ask for the passphrase.
+          if (window.VaultUnlock) VaultUnlock.onLocked();
+        } else if (event === "vault_changed") {
+          if (window.VaultUnlock) VaultUnlock.onChanged();
         } else if (event === "memory_changed") {
           // A memory was saved / updated / deleted (by an agent or from another
           // browser): drop that collection's cache, refresh the card and view.
@@ -12288,6 +12298,11 @@ function openAccountMenu() {
     m.appendChild(sep);
   }
   m.appendChild(accountMenuItem(ICON_ARCHIVE, tr("archive.title"), openArchivedDialog, archivedCount ? String(archivedCount) : ""));
+  // Fixed for the time the menu is open; the state is refreshed for the next one.
+  if (window.VaultUnlock) {
+    if (VaultUnlock.canUnlock()) m.appendChild(accountMenuItem(ICON_KEY, tr("vault.menu"), () => VaultUnlock.openByUser()));
+    VaultUnlock.refresh();
+  }
   const sepArchived = document.createElement("div");
   sepArchived.className = "folder-ctx-sep";
   m.appendChild(sepArchived);
@@ -13439,6 +13454,7 @@ const BUILTIN_SLASH_COMMANDS = [
   { cmd: "/init",          args: "",           desc: "Analyze the repo and write a starter AGENT.md", kind: "common", builtin: true },
   { cmd: "/cost",          args: "",           desc: "Alias for /usage", kind: "common", builtin: true },
   { cmd: "/memory",        args: "[review]",   desc: tr("slash.memory"), kind: "common", builtin: true },
+  { cmd: "/unlock",        args: "",           desc: tr("slash.unlock"), kind: "common", builtin: true },
   { cmd: "/rollback",      args: "[N|all]",    desc: "Undo recent settings changes (revert the last one, N of them, or all)", kind: "common", builtin: true },
   // Session — actions/info about the current conversation.
   { cmd: "/status",        args: "",           desc: "Show current session info", kind: "session", builtin: true },
@@ -13477,7 +13493,7 @@ const SLASH_SECTIONS = [
 ];
 // Fixed (non-alphabetical) order for the "common" section — most-used commands
 // first. A "common" command not listed here sorts after these, alphabetically.
-const COMMON_ORDER = ["/help", "/compress", "/init", "/cost", "/memory", "/rollback"];
+const COMMON_ORDER = ["/help", "/compress", "/init", "/cost", "/memory", "/unlock", "/rollback"];
 
 // sortSlashSection orders one section's rows: the "common" section follows the
 // curated COMMON_ORDER (importance, not A→Z); every other section is A→Z by cmd.
@@ -14223,6 +14239,12 @@ async function handleSlashCommand(raw, panel) {
         `**Session status**\n\n- Session: \`${sid}\``,
         false, panel
       );
+      break;
+    }
+
+    case "unlock": {
+      const note = window.VaultUnlock ? await VaultUnlock.openByUser() : "";
+      if (note) appendCommandBubble(note, false, panel);
       break;
     }
 
@@ -17684,6 +17706,7 @@ async function restoreLayout(rec, liveIds) {
     loadAccountIdentity(); // footer account button — reads "Omnis" on a single-user install
     await maybePromptLocale(); // may location.reload() when the user switches
     await maybePromptNotifications();
+    if (window.VaultUnlock) VaultUnlock.check(); // a scheduled task needs, or will need, the locked vault
     maybePromptWhatsNew(); // once per upgrade; no-op on dev builds / when caught up
   })();
 })();

@@ -26,6 +26,7 @@
     { key: "admin", items: [
       { id: "models", icon: "models" },
       { id: "permissions", icon: "permissions" },
+      { id: "secrets", icon: "secrets" },
       { id: "hooks", icon: "hooks" },
       { id: "registries", icon: "registries" },
     ] },

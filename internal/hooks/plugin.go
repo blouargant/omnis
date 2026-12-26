@@ -23,11 +23,16 @@ type PluginRef struct {
 // matcher expects: the background shell tools are Bash to a plugin.
 func claudeToolName(name string) string {
 	switch name {
-	case "bash_background", "monitor":
+	case "bash_background", "monitor", secretCommandTool:
 		return "Bash"
 	}
 	return name
 }
+
+// secretCommandTool runs a command that needs a password. Every Bash hook covers
+// it (native matchers included): otherwise a guard on shell commands, such as
+// the Kubernetes one, could be passed by asking for a password.
+const secretCommandTool = "run_with_secret"
 
 // claudeInputs adapts a tool-event input to Claude's shape for a plugin hook.
 // It returns one input per hook invocation: a MultiEdit with several files
@@ -38,7 +43,7 @@ func claudeInputs(in Input) []Input {
 		return []Input{in}
 	}
 	switch in.ToolName {
-	case "bash_background", "monitor":
+	case "bash_background", "monitor", secretCommandTool:
 		out := in
 		out.ToolName = "Bash"
 		out.ToolInput = map[string]any{"command": in.ToolInput["command"]}
