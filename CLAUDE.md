@@ -5029,9 +5029,26 @@ output. The model only ever holds the secret's **name**. User docs:
   (0600; `<root>` = `$OMNIS_HOME`, or the owner's in cookie mode), AES-256-GCM
   under a random key sealed by an argon2id passphrase. The key lives **only in
   process memory** (`Infrastructure.Secrets`): a key file or the OS keyring would
-  be readable by the agent's own Bash. So **a restart locks it** and scheduled
-  tasks fail with "vault is locked" until the user unlocks it (Settings →
-  Passwords; Overview attention row).
+  be readable by the agent's own Bash. So **a restart locks it**
+  until the user gives the passphrase again.
+- **Asking for the passphrase where the user is.** In a chat turn the tool's card
+  asks. An unattended run that meets the locked vault calls `Vault.Need` and
+  **waits up to `vaultUnlockWait` (1 h)** for `Unlock`, while `vault_locked`
+  (session-scoped, via `agent.SetVaultLockedHook`) makes the owner's browsers open
+  the dialog of [web/vault-unlock.js](web/vault-unlock.js). The needed names stay
+  in `GET /api/secrets` `needed` until an unlock, so a page loaded later asks too
+  (checked at boot and when the tab becomes visible; "Later" silences the same
+  names until a new request). **Before a run**: `GET
+  /api/secrets` `schedules` lists, while locked, the enabled jobs due to use a
+  saved password (`appendScheduledSecret`): the names in `Job.Secrets`, recorded
+  when a run asks (`agent.WithScheduledJob` → `Scheduler.NoteSecret`, cleared when
+  the prompt changes), or, for a job that never ran, a saved name used as a word
+  of its prompt. The page page announces them in a card at the top right (at boot and on an
+  `/api/events` reconnect, i.e. after a restart), not the dialog: nothing waits
+  yet. The server logs one line too. Also reachable from the account menu and
+  `/unlock`;
+  `vault_changed` closes the dialog elsewhere. No hook (CLI/TUI) or
+  `OMNIS_NON_INTERACTIVE` ⇒ no wait.
 - **Approval = exact command.** `Spec.UseID` hashes argv, directory, `via`, stdin
   text, the resolved program and the content of every program/script it names that
   this account could rewrite (data files are left out, so a daily report may
@@ -5045,8 +5062,8 @@ output. The model only ever holds the secret's **name**. User docs:
   `ssh` would hang). Every `Bash` hook matcher, native or plugin, also matches it
   (`internal/hooks` `secretCommandTool`), so the Kubernetes guard is not bypassed.
 - **Unattended turns** (`mcp.Unattended`: schedules, loops, mailbox…, and
-  `OMNIS_NON_INTERACTIVE`) never show a card: only an approved command of an
-  unlocked vault runs; the error lists the approved commands so the model can
+  `OMNIS_NON_INTERACTIVE`) never show a card: only an approved command runs,
+  once the vault is unlocked; the error lists the approved commands so the model can
   repeat one exactly.
 - **Routes** ([server/secrets.go](server/secrets.go), owner-scoped): `GET
   /api/secrets`, `POST …/unlock` `{passphrase}`, `POST …/lock`, `DELETE

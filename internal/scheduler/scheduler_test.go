@@ -346,3 +346,26 @@ func TestDurablePersistAndReload(t *testing.T) {
 		t.Fatalf("reloaded %d jobs (%+v), want 1 schedule", len(list), list)
 	}
 }
+
+func TestNoteSecretSurvivesRestartUntilThePromptChanges(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "schedules.json")
+	s := New(path)
+	j, err := s.Add(Job{Kind: KindSchedule, Prompt: "back up", Interval: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.NoteSecret(j.ID, "nas")
+	s.NoteSecret(j.ID, "nas")
+	s.NoteSecret("unknown", "nas")
+	again := New(path)
+	if got, _ := again.Get(j.ID); len(got.Secrets) != 1 || got.Secrets[0] != "nas" {
+		t.Fatalf("after a restart: %v", got.Secrets)
+	}
+	again.Update(j.ID, "back up", nil, "")
+	if got, _ := again.Get(j.ID); len(got.Secrets) != 1 {
+		t.Fatal("an unchanged prompt dropped the passwords")
+	}
+	if got, _ := again.Update(j.ID, "say hello", nil, ""); got.Secrets != nil {
+		t.Fatalf("a new prompt kept %v", got.Secrets)
+	}
+}

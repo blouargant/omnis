@@ -143,9 +143,17 @@
     }
   }
 
+  // refresh repaints for a change made elsewhere, unless a passphrase is being typed.
+  let shown = null;
+  function refresh() {
+    const pw = shown && shown.querySelector("input[type=password]");
+    if (shown && shown.isConnected && !(pw && pw.value)) return render(shown);
+  }
+
   if (OS.shell) {
     OS.shell.registerSection("secrets", {
-      render,
+      render: (host) => { shown = host; return render(host); },
+      refresh,
       search: () => [{ label: T("set.secrets.unlock"), keywords: [T("set.secrets.passphrase")] }],
       title: () => T("settings.nav.secrets"),
     });

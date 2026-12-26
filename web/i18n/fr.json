@@ -1777,5 +1777,17 @@
   "set.secrets.inDir": "dans {dir}",
   "set.secrets.revoke": "Retirer",
   "set.secrets.deleteTitle": "Supprimer ce mot de passe ?",
-  "set.secrets.deleteMsg": "{name} sera effacé du coffre. Les tâches planifiées qui l'utilisent échoueront."
+  "set.secrets.deleteMsg": "{name} sera effacé du coffre. Les tâches planifiées qui l'utilisent échoueront.",
+  "vault.title": "Déverrouiller vos mots de passe",
+  "vault.menu": "Déverrouiller les mots de passe",
+  "vault.later": "Plus tard",
+  "vault.needed": "Une tâche planifiée a besoin d'un mot de passe enregistré : {names}. Saisissez la phrase de passe du coffre pour qu'elle continue.",
+  "vault.intro": "Saisissez la phrase de passe du coffre pour que les commandes approuvées utilisent vos mots de passe jusqu'au redémarrage d'omnis.",
+  "vault.notify": "Une tâche planifiée attend la phrase de passe de votre coffre.",
+  "vault.alreadyOpen": "Le coffre de mots de passe est déjà déverrouillé.",
+  "vault.none": "Vous n'avez pas encore de mot de passe enregistré.",
+  "slash.unlock": "Déverrouiller vos mots de passe enregistrés pour les tâches planifiées",
+  "vault.upcoming.one": "Une tâche planifiée aura besoin de la phrase de passe du coffre.",
+  "vault.upcoming.other": "{count} tâches planifiées auront besoin de la phrase de passe du coffre.",
+  "vault.upcomingNext": "Prochaine : « {title} », {when}."
 }

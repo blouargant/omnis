@@ -1777,5 +1777,17 @@
   "set.secrets.inDir": "in {dir}",
   "set.secrets.revoke": "Withdraw",
   "set.secrets.deleteTitle": "Delete this password?",
-  "set.secrets.deleteMsg": "{name} will be erased from the vault. Scheduled tasks that use it will fail."
+  "set.secrets.deleteMsg": "{name} will be erased from the vault. Scheduled tasks that use it will fail.",
+  "vault.title": "Unlock your passwords",
+  "vault.menu": "Unlock passwords",
+  "vault.later": "Later",
+  "vault.needed": "A scheduled task needs a saved password: {names}. Enter your vault passphrase to let it continue.",
+  "vault.intro": "Enter your vault passphrase so approved commands can use your saved passwords until omnis restarts.",
+  "vault.notify": "A scheduled task is waiting for your vault passphrase.",
+  "vault.alreadyOpen": "The password vault is already unlocked.",
+  "vault.none": "You have no saved password yet.",
+  "slash.unlock": "Unlock your saved passwords for scheduled tasks",
+  "vault.upcoming.one": "A scheduled task will need your vault passphrase.",
+  "vault.upcoming.other": "{count} scheduled tasks will need your vault passphrase.",
+  "vault.upcomingNext": "Next: “{title}”, {when}."
 }

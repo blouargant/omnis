@@ -590,6 +590,7 @@ func run() error {
 	defer infra.MCPSkills.Close()
 	// Tell the web UI when an agent tool writes a collection memory.
 	defer installMemoryChangeHook(deps)()
+	defer installVaultLockedHook(deps)()
 
 	// Mailbox + background-task watchers for the persisted sessions. They get
 	// the FULL deps (Cookie included) so an injected turn after a restart hands
@@ -621,6 +622,7 @@ func run() error {
 	// reuses the turn-injection rail; durable routines were loaded by
 	// scheduler.New in BuildInfrastructure and resume from here.
 	if infra.Scheduler != nil {
+		logLockedSchedules(deps)
 		go infra.Scheduler.Run(rootCtx, scheduleFire(deps))
 	}
 

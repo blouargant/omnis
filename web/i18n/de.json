@@ -1777,5 +1777,17 @@
   "set.secrets.inDir": "in {dir}",
   "set.secrets.revoke": "Entziehen",
   "set.secrets.deleteTitle": "Dieses Passwort löschen?",
-  "set.secrets.deleteMsg": "{name} wird aus dem Tresor gelöscht. Geplante Aufgaben, die es nutzen, schlagen dann fehl."
+  "set.secrets.deleteMsg": "{name} wird aus dem Tresor gelöscht. Geplante Aufgaben, die es nutzen, schlagen dann fehl.",
+  "vault.title": "Passwörter entsperren",
+  "vault.menu": "Passwörter entsperren",
+  "vault.later": "Später",
+  "vault.needed": "Eine geplante Aufgabe braucht ein gespeichertes Passwort: {names}. Gib deine Tresor-Passphrase ein, damit sie weiterläuft.",
+  "vault.intro": "Gib deine Tresor-Passphrase ein, damit genehmigte Befehle deine Passwörter bis zum Neustart von omnis nutzen können.",
+  "vault.notify": "Eine geplante Aufgabe wartet auf deine Tresor-Passphrase.",
+  "vault.alreadyOpen": "Der Passwort-Tresor ist bereits entsperrt.",
+  "vault.none": "Du hast noch kein gespeichertes Passwort.",
+  "slash.unlock": "Gespeicherte Passwörter für geplante Aufgaben entsperren",
+  "vault.upcoming.one": "Eine geplante Aufgabe wird deine Tresor-Passphrase brauchen.",
+  "vault.upcoming.other": "{count} geplante Aufgaben werden deine Tresor-Passphrase brauchen.",
+  "vault.upcomingNext": "Nächste: „{title}“, {when}."
 }

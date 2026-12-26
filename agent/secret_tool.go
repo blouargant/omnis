@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -28,6 +29,48 @@ type secretDeps struct {
 }
 
 var secretToolDeps atomic.Pointer[secretDeps]
+
+// vaultUnlockWait is how long a scheduled run waits for the user to unlock the
+// vault before it reports that it could not run.
+const vaultUnlockWait = time.Hour
+
+var vaultLockedHook atomic.Pointer[func(sessionID string)]
+
+// SetVaultLockedHook installs the server's notifier, called when an unattended
+// run in a session needs the locked vault. Nil: such a run fails at once.
+func SetVaultLockedHook(f func(sessionID string)) {
+	if f == nil {
+		vaultLockedHook.Store(nil)
+		return
+	}
+	vaultLockedHook.Store(&f)
+}
+
+type scheduledJobKey struct{}
+
+// WithScheduledJob marks ctx as a run of a scheduled job, so the passwords it
+// asks for are reported to the hook of SetScheduledSecretHook.
+func WithScheduledJob(ctx context.Context, jobID string) context.Context {
+	return context.WithValue(ctx, scheduledJobKey{}, jobID)
+}
+
+var scheduledSecretHook atomic.Pointer[func(jobID, secret string)]
+
+// SetScheduledSecretHook installs what records which passwords a job uses.
+func SetScheduledSecretHook(f func(jobID, secret string)) {
+	if f == nil {
+		scheduledSecretHook.Store(nil)
+		return
+	}
+	scheduledSecretHook.Store(&f)
+}
+
+func noteScheduledSecret(ctx context.Context, secret string) {
+	id, _ := ctx.Value(scheduledJobKey{}).(string)
+	if f := scheduledSecretHook.Load(); f != nil && id != "" && secrets.ValidName(secret) {
+		(*f)(id, secret)
+	}
+}
 
 type runWithSecretIn struct {
 	Command        string `json:"command"`
@@ -89,13 +132,26 @@ func runWithSecret(tc adk.ToolContext, d *secretDeps, in runWithSecretIn) (secre
 	if err != nil {
 		return secrets.Result{}, err
 	}
+	name := strings.TrimSpace(in.Secret)
+	noteScheduledSecret(tc, name)
+	unattended := mcpcfg.Unattended(tc)
+	wait := vaultUnlockWait
+	if askuser.NonInteractive() || vaultLockedHook.Load() == nil {
+		wait = 0 // no surface to ask on
+	}
 	return secrets.Execute(tc, d.store.In(root), secrets.Request{
-		Name:       strings.TrimSpace(in.Secret),
+		Name:       name,
 		Spec:       spec,
 		Timeout:    time.Duration(in.TimeoutSeconds) * time.Second,
 		Replace:    in.Replace,
 		Env:        fstools.ShellEnvFrom(tc),
-		Unattended: d.reg == nil || askuser.NonInteractive() || mcpcfg.Unattended(tc),
+		Unattended: d.reg == nil || askuser.NonInteractive() || unattended,
+		UnlockWait: wait,
+		OnLocked: func() {
+			if f := vaultLockedHook.Load(); f != nil {
+				(*f)(sid)
+			}
+		},
 		Ask: func(q askuser.Question) (askuser.Answer, error) {
 			q.Agent = tc.AgentName()
 			return d.reg.Ask(tc, sid, q)

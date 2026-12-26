@@ -31,6 +31,10 @@ type Request struct {
 	Ask func(askuser.Question) (askuser.Answer, error)
 	// Unattended: nobody can answer, so only an approved command may run.
 	Unattended bool
+	// UnlockWait is how long an unattended run waits for the user to unlock the
+	// vault; OnLocked tells the surface to ask them. Zero: fail at once.
+	UnlockWait time.Duration
+	OnLocked   func()
 }
 
 // errDeclined is what the model reads when the user closes a card.
@@ -47,7 +51,7 @@ func Execute(ctx context.Context, v *Vault, r Request) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	value, save, err := obtain(v, r, use)
+	value, save, err := obtain(ctx, v, r, use)
 	if err != nil {
 		return Result{}, err
 	}
@@ -69,7 +73,7 @@ func Execute(ctx context.Context, v *Vault, r Request) (Result, error) {
 }
 
 // obtain returns the password and whether to save it after a successful run.
-func obtain(v *Vault, r Request, use Use) (value string, save bool, err error) {
+func obtain(ctx context.Context, v *Vault, r Request, use Use) (value string, save bool, err error) {
 	names, err := v.Names()
 	if err != nil {
 		return "", false, err
@@ -80,6 +84,12 @@ func obtain(v *Vault, r Request, use Use) (value string, save bool, err error) {
 	}
 	if saved && !r.Replace {
 		e, err := v.Get(r.Name)
+		if errors.Is(err, ErrLocked) && r.Unattended && r.UnlockWait > 0 {
+			if err := waitUnlocked(ctx, v, r); err != nil {
+				return "", false, err
+			}
+			e, err = v.Get(r.Name)
+		}
 		if err == nil && e.allows(use.ID) {
 			return e.Value, false, nil
 		}
@@ -123,6 +133,28 @@ func obtain(v *Vault, r Request, use Use) (value string, save bool, err error) {
 		return value, false, nil
 	}
 	return value, true, openForSaving(v, r)
+}
+
+// waitUnlocked asks for the vault to be unlocked and waits for it. Running late
+// is better than not running, so the wait is long; only a cancelled run is an
+// error, the caller reports a vault still locked.
+func waitUnlocked(ctx context.Context, v *Vault, r Request) error {
+	opened := v.Need(r.Name)
+	if opened == nil {
+		return nil
+	}
+	if r.OnLocked != nil {
+		r.OnLocked()
+	}
+	t := time.NewTimer(r.UnlockWait)
+	defer t.Stop()
+	select {
+	case <-opened:
+	case <-t.C:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	return nil
 }
 
 // approve has the user allow a saved password for one more command, or open a
@@ -221,7 +253,7 @@ func fenced(text string) string {
 func unattendedError(name string, names []string, e Entry, err error) error {
 	switch {
 	case errors.Is(err, ErrLocked):
-		return errors.New("nobody can answer in this run and the password vault is locked: tell the user to unlock it in Settings → Passwords (needed after each restart of omnis)")
+		return errors.New("nobody can answer in this run and the password vault is locked: omnis asks the user to unlock it when they open the web UI (needed after each restart); tell them the task did not run")
 	case errors.Is(err, ErrNotFound):
 		return fmt.Errorf("nobody can answer in this run and no password is saved as %q (saved: %s): the user must run this once in a chat and save it", name, listOr(names, "none"))
 	}

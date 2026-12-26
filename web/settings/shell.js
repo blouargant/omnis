@@ -453,6 +453,7 @@
       if (st.open && st.route.section === "overview" && OS.overview) OS.overview.refresh();
       if (st.open && st.route.section === "connectors" && OS.connectors) OS.connectors.refresh();
     },
+    refreshSecrets: () => { refreshSection("secrets"); },
     refreshEventSubs: () => { refreshSection("automations"); },
   };
   // refreshSearch re-runs the typed query, for a section whose search entries

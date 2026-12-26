@@ -33,8 +33,18 @@ A [scheduled task](18-commands.md) can use a saved password with nobody present:
 1. Run the command once in a chat and choose **Save for this command**.
 2. Create the schedule, and name the same command, folder and password in its
    prompt.
-3. After each restart of omnis, open **Settings → Passwords** and unlock the
-   vault. Until then the task reports that the vault is locked.
+3. A restart of omnis locks the vault. The next task that needs a password
+   **waits up to an hour**, and omnis asks for your passphrase in a window over the
+   chat, in every open browser. If none is open, it asks the next time you open
+   omnis. After an hour the task gives up and reports it did not run.
+
+You do not have to wait for that. When omnis starts, it checks which scheduled
+tasks use a saved password: those that asked for one in an earlier run, and new
+ones whose prompt gives the password's name. If there are any, a card at
+the top right of the page names the next one and its time, with an **Unlock** button.
+
+You can also unlock the vault ahead of time from the account menu (**Unlock
+passwords**) or with `/unlock`.
 
 ## Settings → Passwords
 

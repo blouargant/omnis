@@ -109,6 +109,11 @@ type Vault struct {
 	path string
 	mu   sync.Mutex
 	key  []byte // nil while locked
+	// opened is closed when the vault is unlocked; made by the first waiter.
+	opened chan struct{}
+	// needed names the passwords a task wanted while the vault was locked, kept
+	// until it is unlocked so a browser opened later can still ask.
+	needed map[string]bool
 }
 
 // Store hands out one Vault per state root, for the life of the process.
@@ -287,7 +292,42 @@ func (v *Vault) Unlock(pass string) error {
 		return ErrBadPassphrase
 	}
 	v.key = key
+	v.needed = nil
+	if v.opened != nil {
+		close(v.opened)
+		v.opened = nil
+	}
 	return nil
+}
+
+// Need records that a task wants name from the locked vault and returns a
+// channel closed once it is unlocked (nil when it already is).
+func (v *Vault) Need(name string) <-chan struct{} {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.key != nil {
+		return nil
+	}
+	if v.needed == nil {
+		v.needed = map[string]bool{}
+	}
+	v.needed[name] = true
+	if v.opened == nil {
+		v.opened = make(chan struct{})
+	}
+	return v.opened
+}
+
+// Needed lists the passwords tasks wanted since the vault was locked, sorted.
+func (v *Vault) Needed() []string {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	out := make([]string, 0, len(v.needed))
+	for n := range v.needed {
+		out = append(out, n)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // Lock forgets the vault's key.
@@ -444,5 +484,6 @@ func (v *Vault) Delete(name string) error {
 		return ErrNotFound
 	}
 	delete(f.Entries, name)
+	delete(v.needed, name)
 	return v.save(f)
 }

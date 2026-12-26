@@ -6,6 +6,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/blouargant/omnis/internal/askuser"
 )
@@ -89,6 +90,55 @@ func TestSaveThenRunUnattended(t *testing.T) {
 	}
 	if res, err, _ = exec1(t, again, login, dir, false, pass); err != nil || !res.Sent {
 		t.Fatalf("%+v %v", res, err)
+	}
+}
+
+func TestUnattendedRunWaitsForUnlock(t *testing.T) {
+	root, dir := t.TempDir(), t.TempDir()
+	if _, err, _ := exec1(t, NewStore().In(root), login, dir, false, "right-one", choiceSave, pass, pass); err != nil {
+		t.Fatal(err)
+	}
+	s, err := NewSpec(login, dir, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := NewStore().In(root) // omnis restarted
+	asked := make(chan struct{}, 2)
+	req := Request{Name: "nas", Spec: s, Unattended: true, OnLocked: func() { asked <- struct{}{} }}
+
+	req.UnlockWait = 20 * time.Millisecond
+	if _, err := Execute(context.Background(), v, req); err == nil || !strings.Contains(err.Error(), "locked") {
+		t.Fatalf("nobody answered: %v", err)
+	}
+	if n := v.Needed(); len(n) != 1 || n[0] != "nas" {
+		t.Fatalf("a browser opened later is not told: %v", n)
+	}
+	<-asked
+
+	req.UnlockWait = 10 * time.Second
+	done := make(chan error, 1)
+	go func() { _, err := Execute(context.Background(), v, req); done <- err }()
+	<-asked
+	if err := v.Unlock("not the passphrase"); err == nil {
+		t.Fatal("unlocked")
+	}
+	select {
+	case err := <-done:
+		t.Fatalf("ran on a locked vault: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	if err := v.Unlock(pass); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil || len(v.Needed()) != 0 {
+		t.Fatalf("%v, needed %v", err, v.Needed())
+	}
+
+	v.Lock()
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() { <-asked; cancel() }()
+	if _, err := Execute(ctx, v, req); err != context.Canceled {
+		t.Fatalf("Stop did not end the wait: %v", err)
 	}
 }
 

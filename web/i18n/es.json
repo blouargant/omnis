@@ -1777,5 +1777,17 @@
   "set.secrets.inDir": "en {dir}",
   "set.secrets.revoke": "Retirar",
   "set.secrets.deleteTitle": "¿Eliminar esta contraseña?",
-  "set.secrets.deleteMsg": "{name} se borrará del almacén. Las tareas programadas que la usen fallarán."
+  "set.secrets.deleteMsg": "{name} se borrará del almacén. Las tareas programadas que la usen fallarán.",
+  "vault.title": "Desbloquear tus contraseñas",
+  "vault.menu": "Desbloquear contraseñas",
+  "vault.later": "Más tarde",
+  "vault.needed": "Una tarea programada necesita una contraseña guardada: {names}. Introduce la frase de contraseña del almacén para que continúe.",
+  "vault.intro": "Introduce la frase de contraseña del almacén para que los comandos aprobados usen tus contraseñas hasta que omnis se reinicie.",
+  "vault.notify": "Una tarea programada espera la frase de contraseña de tu almacén.",
+  "vault.alreadyOpen": "El almacén de contraseñas ya está desbloqueado.",
+  "vault.none": "Aún no tienes contraseñas guardadas.",
+  "slash.unlock": "Desbloquear tus contraseñas guardadas para las tareas programadas",
+  "vault.upcoming.one": "Una tarea programada necesitará la frase de contraseña del almacén.",
+  "vault.upcoming.other": "{count} tareas programadas necesitarán la frase de contraseña del almacén.",
+  "vault.upcomingNext": "Próxima: «{title}», {when}."
 }
