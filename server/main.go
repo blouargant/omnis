@@ -560,6 +560,7 @@ func run() error {
 		Suggest:             newSuggestStore(),
 		Origins:             newOriginStore(),
 		SignIns:             infra.SignIns,
+		Secrets:             infra.Secrets,
 		MCPPool:             infra.MCPPool,
 		MCPSkills:           infra.MCPSkills,
 		Apps:                apps,

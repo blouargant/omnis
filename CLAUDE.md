@@ -6,6 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 After every major change (new agent, new squad, new tool, new skill, new config file, new package under `core/` or `internal/`, new env var, new HTTP route, new SSE event, new MCP wiring, search-chain/precedence changes, hot-reload behavior changes, architectural shifts), update this CLAUDE.md file to reflect the current state. Specifically:
 
+- **Replace, don't append.** Edit the passage that describes the old behaviour so it states the current rule and its reason, and check that no other section still says the old thing. Leave out what the code used to do, who found it and when: that goes in the commit message, the spec under `docs/superpowers/` or the bench report. Keep a past failure only as the reason for a rule that still applies.
 - Add new agents/squads/tools/skills/packages to the relevant tables and sections below (Agent topology, Key packages, Configuration files, Environment variables, Filesystem layout).
 - Update the "Adding a new sub-agent", "Adding a new squad", "Adding a skill", and A2A sections when their procedures change.
 - Add any new gotchas, precedence rules, or patterns where they belong (e.g. write-layer routing, MCP dedup, session pinning across hot-reload).
@@ -102,7 +103,7 @@ parser):**
 
 ## Vendored frontend library upkeep
 
-The web UI vendors two third-party JS libraries **offline** (no runtime CDN), each
+The web UI vendors three third-party libraries **offline** (no runtime CDN), each
 pinned to a version in the Makefile and committed under `web/`:
 
 | Library | Pinned var (Makefile) | Vendored into | Re-vendor command |
@@ -217,7 +218,7 @@ once paired a new `index.html` (showing the "Tab ⇥" badge) with a stale
 `composer.css` lacking the rule that hides it.
 
 **Coverage status:** the **entire Web UI** is translated (en/fr/es/de at full key
-parity — ~1600 keys/locale) — all static markup, the whole **chat surface**
+parity) — all static markup, the whole **chat surface**
 (`app.js`: status, dialogs, ask-user wizard, folder/session/turn context menus,
 update + provider-health modals, toasts, errors) **and the whole Settings dialog**
 (`web/settings/*.js`: navigation, search, the Overview and every section's list
@@ -415,8 +416,7 @@ and driven over HTTP; **nothing imports omnis**, so they evolve independently.
   tool calling (streaming **and** non-streaming), **parameterless tools over
   streaming**, the tool-result round-trip, plus prompt caching / `reasoning_content`
   / usage / `/models` / LiteLLM `/model/info`. Exit code is non-zero iff a
-  **critical** check fails. Born from the GLM-5.2 streaming regression (see
-  [glm-5.2-streaming-bug.md](glm-5.2-streaming-bug.md)); its `Parameterless tool
+  **critical** check fails. Born from the GLM-5.2 streaming regression; its `Parameterless tool
   over streaming` check encodes exactly that fault and recommends `disable_streaming`
   when it trips. **When omnis starts depending on a new model capability, add a
   check there** (drop a `model-probe/checks/<name>.py` with `@check(...)` funcs —
@@ -456,7 +456,7 @@ main.go / server/
             │    ├── "Knowledge"   ← knowledge_leader (does its web research ITSELF: `serper`/`ddg`/`web` tools) + doc_agent · summariser · image_generator (research depth ladder: lookup / standard / DEEP RESEARCH — the deep tier loads the deep-research skill: premise audit → research matrix → ≥2 search passes with a coverage review between → a written adversarial self-review before delivering). `web_agent` and `research_critic` (+ its nested `web_fetcher`) are no longer members — see "Squad shape (measured)"; `web_agent` still serves the Skill Editor squad
             │    ├── "Skill Editor" ← skill_editor + web_agent · helper
             │    ├── "Helper"      ← leaderless single specialist (helper)
-            │    │    └── session_search ← NESTED sub-agent (hosted): finds PAST CHAT SESSIONS.
+            │    │    └── session_search ← NESTED sub-agent (balanced): finds PAST CHAT SESSIONS.
             │    │                         Not a squad member, so it is reached only through the
             │    │                         Helper (in chat) or the hidden Session Search squad
             │    │                         (the web UI search box). See "Session search".
@@ -1108,6 +1108,7 @@ leader-side `EventSubAgentStart/End` events keep the leader's `run_id`.
 | `internal/goal/` | Per-session **completion goals** backing `/goal`: `Store` (process-wide, one `Goal` per session — condition/turns/last-reason/achieved), `MaxTurns` (hard turn cap, `OMNIS_GOAL_MAX_TURNS`), `Directive` (the not-yet-met continuation prompt), `IsClearAlias`, `CleanCondition`. Surface-agnostic; the LLM judge is `Manager.EvaluateGoal` ([agent/goal_eval.go](agent/goal_eval.go)). See "Goals (`/goal`)" |
 | `internal/budget/` | Per-turn **spend ceiling** (tool calls + tokens): `Limits`, `Store` (`StartTurn`/`AddTokens`/`Gate`/`Usage`/`Forget`), `Verdict` (Proceed/Halted), `Outcome` (Stop/Continue/Unlimited). `Gate` single-flights the user prompt across a parallel fan-out. See "Per-turn spend budget" |
 | `internal/hookstate/` | Per-session **hook attempt counters** a `PreToolUse` hook script reads to decide when to stop refusing and ask the user instead: `Store.Attempt(sid,tool,args)` → `(attempt, consecutive)` — an exact-args count (knowable before the hook runs) and a consecutive-blocked count (only knowable after, via `RecordOutcome`); `Forget` on session end. Domain-free — the engine only reports the numbers, a hook script decides what they mean. Process-wide on `Infrastructure.HookState`, **threaded into both the per-squad hooks plugin and every sub-agent's hook callback** so a leader and a sub-agent share ONE counter for the same command rather than counting it twice. Degrades to `(1, 0)` with no store/session id — a hook script's escalation threshold is then never reached, so a refusal stays a refusal **indefinitely** rather than ever escalating to "ask"; it degrades the escalation, never the blocking, so an unwired store can only make a guard MORE conservative, never less. See "Lifecycle hooks" and "Kubernetes squad (change validation)" |
+| `internal/secrets/` | Passwords an agent uses without seeing them: encrypted `Vault`/`Store`, `Spec` (command + approval identity), `Run` (PTY prompt / stdin delivery, redaction), `Execute` (cards, saving, unattended refusals). See "Passwords the model never sees" |
 | `internal/attest/` | Per-session **reviewer verdicts** a `PreToolUse` hook can require before letting an action through: `Store.Record(sid,subject,verdict,reasons)` / `.For(sid)` (30-min TTL) / `Forget`. Deliberately **process memory, not a file** — an agent holding `Write` could author its own on-disk approval, which is why this exists. The `attest` tool group exposes exactly one tool, `record_validation`, and the shipped fleet mounts it on exactly **one** agent (`k8s_validator`, pinned by the whitelist test `TestOnlyTheValidatorCanAttest` — a blacklist of known mutators could not catch a mutating agent added later). Process-wide on `Infrastructure.Attest`. See "Kubernetes squad (change validation)" |
 | `internal/teammates/` | Inter-agent mailbox FSM: `teammate_ask/tell/check/list`. The leader's `teammate_check` is suppressed when the host drains the inbox in the background (see "Background mailbox delivery") |
 | `internal/skills/` | Skill loader: `load_skill`, `list_skills` (reads `registry/skills/<name>/SKILL.md`). `load_skill` is wrapped by a process-wide dependency gate (`SetDepGate`/`RequiresFor`, [internal/skills/deps_gate.go](internal/skills/deps_gate.go)) — see "Tool dependency enforcement" |
@@ -1609,7 +1610,7 @@ for first on the Harness Leaderboard at about half the cost per solved task:
 
 Only `Write`/`Edit`/`MultiEdit`/`revert` used to tell omnis a file changed; a
 file written by `Bash` (heredoc, `sed -i`, inline Python, `pandoc -o`) was
-invisible to the Results card, the download card and an open Monaco tab — and in
+invisible to the Results card and an open Monaco tab — and in
 the 2026-11-07 Harbor traces one edit in three went through the shell. Spec:
 [docs/superpowers/specs/2026-11-22-shell-written-files-design.md](docs/superpowers/specs/2026-11-22-shell-written-files-design.md).
 
@@ -1659,8 +1660,8 @@ the 2026-11-07 Harbor traces one edit in three went through the shell. Spec:
   beside `emitFileChanged` on both the root `tool_result` and the sub-agent
   `agent_tool_result` paths, takes the entry of a `Bash` result: `file_changed`
   with `tool: "write"` for a created file passing `shellProducedWorthy`, else
-  `"edit"` (a new log or temp file must not get a download card, which the web
-  UI shows for `write`), `FireFileChange`, and `recordProducedFile` for that
+  `"edit"` (a new log or temp file is not a result), `FireFileChange`, and
+  `recordProducedFile` for that
   same created, non-noise file
   ([server/produced_files.go](server/produced_files.go)): an extension that is not
   `.log .out .err .tmp .pid .lock .bak .swp .pyc .o`, no hidden component, nothing
@@ -1698,7 +1699,7 @@ returns to the leader's context.
     snippets. The leader keeps `lsp`/`astgrep` for *surgical* lookups and edits.
   - **`code_docs`** ([registry/agents/code_docs/](registry/agents/code_docs/),
     `balanced`) — programming-documentation web researcher (official docs, API
-    refs, specs, GitHub, Stack Overflow) via the `web`/`serpapi`/`ddg` tools.
+    refs, specs, GitHub, Stack Overflow) via the `web`/`serper`/`ddg` tools.
     **No `Skill` group and `max_tool_calls_per_call: 20`** (as `web_agent`): with
     an empty skills list it saw every skill, and in the 2026-11-07 regression smoke
     it loaded `deep-research` for one API question — 76 WebFetch + 16 WebSearch,
@@ -1877,7 +1878,7 @@ nothing delivered.
 None of these is a reviewer problem: they are the model stopping. In an interactive
 session the user types "continue"; nobody does in an unattended run. So
 `runOneShot` ([internal/cli/cli.go](internal/cli/cli.go)), when
-`askuser.NonInteractive()`, checks the end of the turn's text (`prematureStop`,
+`askuser.NonInteractive()`, checks the end of the turn's text (`PrematureStop`,
 last 4,000 chars only, so a marker earlier in a turn that went on is ignored) and
 runs a continuation turn on the same session (`continuationPrompt`: name the
 cause, "nobody will answer: decide and state the assumption", "do not
@@ -1986,22 +1987,15 @@ copies allowed), [core/tools/readonly_test.go](core/tools/readonly_test.go),
 
 ### Skill discovery reads the in-prompt catalogue
 
-`skills.LoaderProtocol` used to make `list_skills` the mandatory first call of
-**every** invocation of every agent holding the `Skill` group — a model round
-trip, re-sending the whole context, to fetch a list ADK's skill toolset **already
-puts in the system prompt** (`<available_skills>`). In the smoke every reviewer
-invocation spent its first calls on discovery before `load_skill`. The rule now
-says to read that block and `load_skill` every matching entry before acting
-(load ALL matches is kept — the k8s audit precision depends on it); `list_*` stays
-for a missing block or a skill installed mid-session. The four instructions that
-repeated "call list_skills first" (`leader`, `k8s_leader`, `knowledge_leader`,
-`doc_agent`) were aligned. Verified live: the reviewer went straight to
-`load_skill review`.
-
-Since the fixed-prompt pass below, the skill rules live in **one place**: the
-toolset's own system instruction (`skillInstruction` in
+Skill discovery costs no tool call: ADK's skill toolset puts the catalogue in the
+system prompt (`<available_skills>`). The skill rules live in **one place**, the
+toolset's own system instruction (`DefaultInstruction` in
 [internal/skills/skills.go](internal/skills/skills.go)), which ADK places right
-before its `<available_skills>` list. `skills.LoaderProtocol` is gone.
+before that list. They tell the agent to read the block and `load_skill` every
+matching entry before acting; `list_skills` is only for a missing block or a skill
+installed mid-session. Keep "load ALL matches" (the k8s audit precision depends on
+it), and do not repeat a "call list_skills first" step in an agent's own
+instruction: it costs a model round trip that re-sends the whole context.
 
 ### Fixed prompt of every agent (measured, 2026-11-07)
 
@@ -3976,7 +3970,7 @@ user-approved `ask` escalation** — is recorded as a **clearance** on `Infrastr
 **Confirmations** in a plugin squad come from two places and both are kept: the
 **lead agent asks the user** in words (its Claude-written instruction does, via the
 always-on ask tool) and the **guard's own card** still shows the exact command
-before it runs. `hooks.DecisionAllow` is therefore no longer dead code; see the
+before it runs. `hooks.DecisionAllow` grants a clearance; see the
 "Before-tool chain order" bullet under the permissions section.
 
 **Settings round trip** ([server/plugins.go](server/plugins.go),
@@ -4887,18 +4881,15 @@ to before. The tool-level **lifecycle hooks** (`hooks.json` PreToolUse/PostToolU
 are attached to sub-agents the same way — see "Lifecycle hooks" — so a sub-agent's
 internal tool calls are both permission-gated *and* hooked.
 
-**Before-tool chain order is now `events → hooks → permissions → budget`**
-(was `events → permissions → hooks → budget`; changed in both places the chain
-is assembled — the sub-agent call site, [agent/tool_chain.go](agent/tool_chain.go)
-`beforeToolChain`, and the root's runner-plugin list in
-[agent/build_plugins.go](agent/build_plugins.go) `buildPlugins`). Hooks now run
-**before** permissions: with the old order a `PreToolUse` hook that refuses a
-Kubernetes mutation was consulted only *after* the permission card had already
-been shown and approved — on three failed validation attempts the user clicked
-"allow" three times for a call that was then refused anyway, which trains
-reflexive approval and degrades the permission layer, the only protection that
-predates this work. Budget stays last, unchanged, so a call a hook or the user
-refuses is still never charged. **`hookSpecificOutput.permissionDecision: "allow"` is now consumed, but only
+**Before-tool chain order is `events → hooks → permissions → budget`** in both
+places the chain is assembled — the sub-agent call site,
+[agent/tool_chain.go](agent/tool_chain.go) `beforeToolChain`, and the root's
+runner-plugin list in [agent/build_plugins.go](agent/build_plugins.go)
+`buildPlugins`. Keep hooks **before** permissions: otherwise a `PreToolUse` hook
+that refuses a Kubernetes mutation is consulted only *after* the permission card
+was shown and approved, so the user clicks "allow" for a call that is then
+refused, which trains reflexive approval. Budget stays last, so a call a hook or
+the user refuses is never charged. **`hookSpecificOutput.permissionDecision: "allow"` is consumed, but only
 as a per-call clearance over the default ask** (see "Claude Code plugins" →
 "Hook clearances"): `hookToolCallbacks` grants a clearance keyed
 `(session, invocation, call id, tool name)` on a hook `allow` or a user-approved `ask` escalation, and the permission
@@ -5016,6 +5007,56 @@ persists an exact-probe regex — for an MCP tool under its qualified name
 ([web/settings/permissions.js](web/settings/permissions.js), see "Settings
 dialog") edits the `deny`/`ask`/`allow` tiers + `defaultMode`, keeping the keys a
 rule page does not show (`permissionsModel.applyRuleEdit`).
+
+### Passwords the model never sees (`run_with_secret`, the vault)
+
+Tool group **`secrets`** (shipped on `leader` and `linux_admin`; stripped from
+read-only agents) mounts one tool, `run_with_secret(command, secret, via?,
+stdin?, cwd?, timeout_seconds?, replace?)` ([agent/secret_tool.go](agent/secret_tool.go)
+→ [internal/secrets/](internal/secrets/)): omnis asks the user for the password
+(masked card) or takes it from the vault, gives it to the command, and redacts the
+output. The model only ever holds the secret's **name**. User docs:
+[web/docs/24-passwords.md](web/docs/24-passwords.md).
+
+- **Delivery** ([run_unix.go](internal/secrets/run_unix.go)). `prompt` (default):
+  the command runs on a PTY; the password is written only when the output ends on
+  a password prompt **and the terminal's ECHO is off**, once; a second prompt =
+  refused, the command is killed (no account lockout). `stdin`: the password alone
+  or in a `{{secret}}` template. **Never an argument or an environment variable**:
+  any process of the same account reads both. No shell: `splitCommand` refuses
+  unquoted operators and expansions. Windows: unsupported.
+- **Vault** ([vault.go](internal/secrets/vault.go)): `<root>/secrets/vault.json`
+  (0600; `<root>` = `$OMNIS_HOME`, or the owner's in cookie mode), AES-256-GCM
+  under a random key sealed by an argon2id passphrase. The key lives **only in
+  process memory** (`Infrastructure.Secrets`): a key file or the OS keyring would
+  be readable by the agent's own Bash. So **a restart locks it** and scheduled
+  tasks fail with "vault is locked" until the user unlocks it (Settings →
+  Passwords; Overview attention row).
+- **Approval = exact command.** `Spec.UseID` hashes argv, directory, `via`, stdin
+  text, the resolved program and the content of every program/script it names that
+  this account could rewrite (data files are left out, so a daily report may
+  change). Approved uses are sealed **with** the password. Approving a new command,
+  or saving, always asks the **passphrase**, even on an unlocked vault: a click
+  could be forged through the local API, the passphrase could not. No route
+  returns a password or approves a command.
+- **Gate and hooks.** `checkArgsVerdict` treats the tool as `Bash`: deny rules,
+  the safety floor, `plan` and `dontAsk` refuse it; an **ask never raises a second
+  card** (the tool's own card or approval replaces it, or an approved scheduled
+  `ssh` would hang). Every `Bash` hook matcher, native or plugin, also matches it
+  (`internal/hooks` `secretCommandTool`), so the Kubernetes guard is not bypassed.
+- **Unattended turns** (`mcp.Unattended`: schedules, loops, mailbox…, and
+  `OMNIS_NON_INTERACTIVE`) never show a card: only an approved command of an
+  unlocked vault runs; the error lists the approved commands so the model can
+  repeat one exactly.
+- **Routes** ([server/secrets.go](server/secrets.go), owner-scoped): `GET
+  /api/secrets`, `POST …/unlock` `{passphrase}`, `POST …/lock`, `DELETE
+  …/:name[/uses/:use]`. Web: [web/settings/secrets.js](web/settings/secrets.js).
+- **Known limits**: redaction catches accidents (clear, URL, JSON, base64, hex),
+  not a command written to leak; a hostile process of the same account can still
+  attack a running command (its terminal, omnis's memory where ptrace is open);
+  files named inside `sh -c '…'`, a Makefile or an ssh/git config are not hashed;
+  restoring an older vault file brings back a withdrawn approval. The password
+  must not be asked with `AskUserQuestion`: its answer goes to the model.
 
 ### Per-session permission mode (`ModeStore`, `auto` classifier)
 
@@ -6009,8 +6050,8 @@ replaces them. What keeps older installs loading:
 - `softskills_dir` keys are ignored (unknown JSON); `OMNIS_CURATOR_*` and
   `OMNIS_SOFTSKILLS_DIR` are not read.
 - The CLI flags `-softskills` and `-curator-enabled` are accepted and ignored
-  ([main.go](main.go)); `omnis curate` / `omnis reindex-precedents` are no
-  longer subcommands, so they are read as a prompt.
+  ([main.go](main.go)); `omnis curate` / `omnis reindex-precedents` are refused
+  with an error (falling through would spend a model call on them as a prompt).
 - Old conversation files carrying `harvested` or recorded skills of kind
   `softskill` load fine (`TestLegacyConversationWithHarvestedAndSoftskillLoads`);
   the skills dock shows them as plain skills.
@@ -7156,7 +7197,7 @@ fires every due+enabled job whose previous fire isn't still in flight
 exhausted/one-shot jobs, persisting durable changes. `RunNow` fires
 off-schedule. Loops stay in memory; only `schedule` jobs hit disk. After each
 run the surface `fire` callback calls `Scheduler.RecordRun(jobID, RunRecord)` to
-append a capped (`maxHistory`=10) per-job **run history** — `{at, session_id,
+append a capped (`maxHistory`=50) per-job **run history** — `{at, session_id,
 status}` — so the management UI can list recent runs and link to the session
 each produced (for a scheduled run, that fresh session).
 
@@ -7346,8 +7387,7 @@ guarantee.**
   The session key is resolved via `steerSessionID`/`events.RootSessionFromContext`
   (a sub-agent's own `SessionID()` is an ephemeral agenttool one).
 - **Mounted last in the before-tool chain** (`events → hooks → permissions →
-  budget` — reordered from `events → permissions → hooks → budget`; see the
-  "Before-tool chain order is now…" bullet under "Permission nomenclature
+  budget`; see the "Before-tool chain order" bullet under "Permission nomenclature
   (Claude Code-style) + grant scopes" above) so a call already denied by a
   hook, a permission rule, or the user is **not charged**.
 - **Exempt tools** (`budgetExemptTools`): `ask_user` (it is how the budget question
@@ -7518,18 +7558,10 @@ unit is a *wave*, not a call.
   ask-user registry (a CLI one-shot, an example) the gate **fails safe and halts**
   rather than letting an unattended runaway keep spending.
 
-**Known follow-ups (not done):** `research_critic` still carries the full web
-toolset (`serpapi`/`ddg`/`web`) on the `high` model, so the "adversarial reviewer"
-can run its own unbounded research — it was the single biggest spender. The
-deep-research skill's trigger is also broad enough to grab a simple A-vs-B hardware
-question. The budget now bounds both, but neither is *fixed*.
-(Update: the `knowledge_leader` depth ladder no longer sends a question to deep
-research merely because it states a setup — only an explicit request or a real
-decision does, and a stated setup gets one premise-check call in a standard wave;
-the skill caps waves at 2–3 and the critic at one re-check of its own blockers;
-`web_agent`, `web_fetcher` and `research_critic` carry explicit page/search
-budgets. Unmeasured yet — re-run the `model-cost` squad-bench before trusting the
-saving.)
+**Known follow-up:** the wave and page/search budgets written into the
+`knowledge_leader` depth ladder, the deep-research skill and the research agents'
+instructions are unmeasured — re-run the `model-cost` squad-bench before trusting
+the saving.
 
 ### Live-turn visibility (a turn in flight is never invisible)
 
@@ -8642,9 +8674,9 @@ Squads compose existing agents. Add a `SquadEntry` to the top-level
 {
   "squads": [
     {
-      "name": "default",
+      "name": "system",
       "leader": "leader",
-      "members": ["investigator", "web_agent", "summariser"]
+      "members": ["investigator", "summariser", "helper", "linux_admin"]
     },
     {
       "name": "research",
@@ -8929,7 +8961,7 @@ json` — neither `list` nor `-o` exists). `resilientSource`
 (root listing excludes `SKILL.md`), keeping the one guarantee that matters:
 `cleanResourcePath` rejects empty, absolute, `\`-containing and `..`-climbing
 paths, so nothing outside the skill is reachable. The skill system instruction
-(`skillInstruction`) now tells the model to pass paths exactly as SKILL.md names
+(`DefaultInstruction`) tells the model to pass paths exactly as SKILL.md names
 them and to load the relevant detail file before acting rather than guess a
 command or option. Pinned by
 [internal/skills/skills_resource_test.go](internal/skills/skills_resource_test.go).
@@ -9010,7 +9042,7 @@ calls from other A2A agents. Key behaviours:
   fires a `mailbox_push` event so open web UI tabs refresh live.
 - **RunGuard**: `sessionRunGuard` serialises concurrent turns on the same
   session (shared with the web UI path — no double-processing).
-- **Session name validation**: names must match `[a-z0-9-]{1,80}` (`validSessionName`).
+- **Session name validation**: names must match `[a-z0-9-]{1,80}` (`sessions.ValidName`).
 
 Enable the A2A server via `server.yaml`:
 ```yaml
@@ -9494,7 +9526,7 @@ metrics:
   cumulative `marked.parse` cost, chunks-per-second based on token-event
   arrival).
 - **server** metrics are emitted by the backend as a `debug_timing` SSE event
-  right before `done` (see [server/sse.go](server/sse.go) `emitDone`). They
+  per hop, before `done` (see [server/sse.go](server/sse.go) `emitTiming`). They
   reflect the rate at which the agent is producing tokens on the wire,
   independent of any browser-side cost.
 
@@ -9623,8 +9655,7 @@ Settings open in a **modal dialog** over the chat, like Claude Desktop's — the
 panes stay mounted behind it. Every section is its own module with list and
 detail pages (design: [docs/superpowers/specs/2026-12-02-settings-redesign-design.md](docs/superpowers/specs/2026-12-02-settings-redesign-design.md)):
 Overview, Preferences, Connectors, Agents & squads, Skills & commands,
-Automations, Models, Permissions, Hooks, Registries, Documentation. The old
-one-file editor (`web/settings.js`, `window.SettingsLegacy`) is gone.
+Automations, Models, Permissions, Passwords, Hooks, Registries, Documentation.
 
 **Modules** (all `defer` scripts in [web/index.html](web/index.html), under
 [web/settings/](web/settings/), styles in [web/css/settings/](web/css/settings/)
@@ -9632,7 +9663,7 @@ one-file editor (`web/settings.js`, `window.SettingsLegacy`) is gone.
 
 | File | Role |
 |---|---|
-| [nav.js](web/settings/nav.js) | Menu model: `NAV_GROUPS` (Overview · Preferences · Connectors/Agents & squads/Skills & commands/Automations · Models/Permissions/Hooks/Registries · Documentation), `resolveSection(id)` mapping a section id, or an **old flat-menu id** through the flat `ALIASES` table (`mcp`/`a2a` → `connectors`, `agent`/`squads`/`plugins` → `agents`, `appearance` → `preferences`, `user-commands` → `{section: "skills", tab: "commands"}`, `automation` → `automations`), onto `{section, tab?}`; an unknown id lands on the Overview. Pure; node-tested (one assertion per old id). |
+| [nav.js](web/settings/nav.js) | Menu model: `NAV_GROUPS` (Overview · Preferences · Connectors/Agents & squads/Skills & commands/Automations · Models/Permissions/Passwords/Hooks/Registries · Documentation), `resolveSection(id)` mapping a section id, or an **old flat-menu id** through the flat `ALIASES` table (`mcp`/`a2a` → `connectors`, `agent`/`squads`/`plugins` → `agents`, `appearance` → `preferences`, `user-commands` → `{section: "skills", tab: "commands"}`, `automation` → `automations`), onto `{section, tab?}`; an unknown id lands on the Overview. Pure; node-tested (one assertion per old id). |
 | [ui.js](web/settings/ui.js) | Shared widgets: list/row/detail helpers (`renderListPage` takes `primaryActions` — the visible add buttons next to the filter, per tab; an action with `items` opens a menu — and `emptyState` `{text, actions?}`, shown only when the list has no item; a list the filter empties says "No match"; pure `emptyMode(total, shown, hasEmptyState)`; every section passes its add actions there and keeps only secondary entries in ⋯), `toast`, the field widgets (`selectField`, `toggleField`, `cleanList`/`cleanMap`), `editBlock` (Save/Cancel block of text/list/map/select/toggle fields; the values sent become the saved ones, so text typed during a save stays dirty; `blk.sxReset()` drops its edits) and the page-level dirty set: `pageDirty()` and `confirmLeave()` (Keep editing / Discard, one pending confirm). Pure, node-tested: `groupItems`, `filterItems`. `pageForm({fields, onApply})` = one form for a whole page: `field(key)` wraps to place, a sticky `bar` (Cancel / Save — the same labels as `editBlock` — disabled while clean or saving; in the dirty set), `values()`, `dirty()`, `setDraft(v)`, `onChange(fn)`. |
 | [shell.js](web/settings/shell.js) | Owns `#settings-modal` and **`window.Settings`**; routes; hosts the registered sections; asks before a tab reload/close while an edit block is dirty (`beforeunload`). Pure, node-tested: `nextEscapeAction`, `isDetailRoute`, `menuEntries`, `allowLeave`, `requireRestart`, `shouldWarnOnUnload`. |
 | [restart.js](web/settings/restart.js) | The **Restart required** banner (shown only for a pending restart: sticky `agent_toolkit_restart_required`, × sets `agent_toolkit_restart_dismissed` until the next embedder change; placed at the top of the settings page while the dialog is open, else above the chat), the restart overlay (`restartServer`: confirm, `POST /api/server/restart`, poll `/api/health`, reload), and the draining-generation pill (`/api/config/status`). Removes the old `agent_toolkit_needs_restart` flag at boot. Pure, node-tested: `bannerState`, `requireRestart`, `dismiss`, `cleanupLegacy`. Loaded before shell.js. |
@@ -9655,6 +9686,7 @@ one-file editor (`web/settings.js`, `window.SettingsLegacy`) is gone.
 | [automations.js](web/settings/automations.js) | The **Automations** section (old id `automation` aliased): see "Automations" below. |
 | [permissions-model.js](web/settings/permissions-model.js) | Pure, node-tested model of Permissions: `TIERS`, `MODES`, `canonical` (sorted-key JSON = a rule's identity and route key), `ruleText`, `originOf(map, key)` (absent ⇒ `"user"`), `ruleItems(doc, origins)` (rows; origin looked up by canonical JSON in `origins["permissions.<tier>"]`; `shipped` = origin `system`), `findRule`, `applyRuleEdit` (keeps unshown keys; a string rule stays a string when it gains nothing), `setRules`/`removeRule`/`moveRule`/`addRule`, `permissionsSearchEntries`. |
 | [permissions.js](web/settings/permissions.js) | The **Permissions** section: see "Permissions" below. |
+| [secrets.js](web/settings/secrets.js) | The **Passwords** section (id `secrets`): vault state with Unlock/Lock, saved passwords with their approved commands (Withdraw, Delete). Talks to `/api/secrets*`, no section store, no Undo; passwords are only added from a chat. |
 | [hooks-model.js](web/settings/hooks-model.js) | Pure, node-tested model of Hooks: `EVENTS`, `matcherMeaning(event)` (tool / trigger / agent / null), `hookItems(doc, origins)` (rows per event; key = canonical JSON, origin looked up by that key in `origins["hooks.<Event>"]`, `shipped` = origin `system`, `failClosed`), `findHook`, `applyHookEdit(entry, {matcher, commands})` (keeps unshown keys; each command's optional `from` = its index in the entry, so a removed or reordered row keeps its own unknown keys; `from:null` = a new row; `fail_closed` deleted when off), `replaceHook`/`removeHook`/`addHook`, `hooksSearchEntries`. |
 | [hooks.js](web/settings/hooks.js) | The **Hooks** section: see "Hooks" below. |
 | [registries-model.js](web/settings/registries-model.js) | Pure, node-tested model of Registries: `KINDS` (id, label key, `/remotes` base, browse list key, detail segment, content type), `kindOf`, `browseUrl`/`detailUrl`/`installUrl` (each path segment encoded), `registryItems`, `browseItems` (grouped by `group`, ungrouped first, per-kind `extra`), `renderContent` (markdown ONLY through `skillsModel.renderSafeMarkdown`, the rest pretty JSON text), `installBody` (agents: `{enable}`), `installResult` (warnings, `enable_error`, toast key), `needsReload` (all but skills), `registriesSearchEntries`. Loaded after skills-model.js. |
@@ -10525,7 +10557,7 @@ reorder, session→collection move) has no touch port — the ⋯ → "Move to" 
 touch path; right-click context menus need a long-press synthesiser (a collection's
 menu is still reachable from its ⋯); the settings dialog is full-screen with its
 section nav as a horizontal scroller, and wide cards (e.g. a Models row) scroll
-**inside** `.settings-body-content` (`overflow-x: auto`) rather than wrapping.
+**inside** `.settings-page-body` rather than wrapping.
 
 ### Web UI split panels (VS Code-style)
 
@@ -10685,21 +10717,10 @@ sessions, live in at most one pane).
   `.pane-editor-stale` banner with a **Reload from disk** button — so the agent's
   changes never silently clobber unsaved edits and vice-versa. Stale state clears
   on save or reload.
-- **Generated-file download card.** When the `file_changed` event's `tool` is
-  **`write`** (a freshly *generated* file — a report, PDF, markdown, …), the
-  client also renders a compact **download card** in the transcript
-  (`appendFileDownloadCard` → `.file-dl-card` in [web/css/features/tools.css](web/css/features/tools.css),
-  i18n `chat.fileReady` + the existing `menu.download`) with a **Download** button
-  that `downloadHostFile`s the artifact via the existing `folder/download` route
-  (session route when active, else the global route — both resolve absolute paths
-  as-is). `edit`/`revert` deliberately render **no** card (they'd be noisy
-  mid-coding) but still drive the editor/Folders refresh above. The card is
-  **live-only** (not replayed on reload, like tool blocks — the file stays
-  available in the Folders panel).
 - **Downloadable produced-file paths in replies.** A deliverable the agent did
   **not** create with the Write tool — e.g. a `.docx`/`.pdf`/`.zip` exported via
-  `pandoc`/`zip` in a **Bash** command — fires no `file_changed` event, so it gets
-  no card. But the agent almost always *names* the file in its reply — as an
+  `pandoc`/`zip` in a **Bash** command — may not be recorded as a result.
+  But the agent almost always *names* the file in its reply — as an
   **inline-code path** (``Fichier produit : `/tmp/report.docx` ``) **or in prose**
   ("Fichier : /tmp/report.docx (≈ 12 Ko)"). `linkifyFilePaths`
   ([web/app.js](web/app.js), run from both `renderMarkdown` and `streamMdFinalize`,
@@ -10707,8 +10728,8 @@ sessions, live in at most one pane).
   (`ABS_FILE_PATH_RE`, whole-span match) **and prose text nodes** (`EMBED_FILE_PATH_RE`
   + a boundary check that rejects URL/relative-path false positives like `https://…`,
   `//host/…`, the `/main.go` tail of `src/main.go`) — for an **absolute** path with
-  a file extension (relative paths are excluded to avoid decorating every source
-  file mentioned mid-coding), batch-resolves the candidates via
+  a file extension (a relative path counts only when it names a produced file of the
+  session, see "Web UI file preview dock"), batch-resolves the candidates via
   `POST /api/fileref/resolve`, and for each that resolves to a real **file** inserts
   a small inline **download button** (`.inline-dl-btn` / `.dl-path` in
   [web/css/features/messages.css](web/css/features/messages.css)) after the path,

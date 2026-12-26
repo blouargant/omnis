@@ -25,6 +25,7 @@
     "planning",
     "worktree",
     "bg",
+    "secrets",
     "spawn",
     "session_history"
   ],

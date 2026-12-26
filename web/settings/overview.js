@@ -107,6 +107,16 @@
         route: warningRoute(w, src.agentNames),
       });
     }
+    // Saved passwords are out of reach of scheduled tasks until it is unlocked.
+    if (src.secrets && src.secrets.exists && !src.secrets.unlocked && asArr(src.secrets.secrets).length) {
+      out.push({
+        kind: "secrets",
+        title: T("set.overview.att.secrets", null, "The password vault is locked"),
+        detail: T("set.overview.att.secretsDetail", null, "Scheduled tasks cannot use your saved passwords until you unlock it."),
+        actionLabel: T("set.overview.act.open", null, "Open"),
+        route: { section: "secrets" },
+      });
+    }
     if (src.restartPending) {
       out.push({
         kind: "restart",
@@ -187,15 +197,16 @@
   // The fast sources: everything but the provider health probe, which may take
   // up to 12 s (one unreachable provider) and is fetched on its own.
   async function fetchFast() {
-    const [oauth, update, eventSubs, mcpSkills, agent, mcp, a2a, models, permissions, hooks] = await Promise.all([
+    const [oauth, update, eventSubs, mcpSkills, agent, mcp, a2a, models, permissions, hooks, secrets] = await Promise.all([
       getJSON("/api/mcp/oauth"), getJSON("/api/update/status"),
       getJSON("/api/event-subscriptions"), getJSON("/api/mcp/skills"), getJSON("/api/config/parsed/agent"),
       getJSON("/api/config/parsed/mcp"), getJSON("/api/config/parsed/a2a"), getJSON("/api/config/parsed/models"),
       getJSON("/api/config/parsed/permissions"), getJSON("/api/config/parsed/hooks"),
+      getJSON("/api/secrets"),
     ]);
     let restartPending = false;
     try { restartPending = localStorage.getItem("agent_toolkit_restart_required") === "1"; } catch (_) { /* no storage */ }
-    return { oauth, update, eventSubs, mcpSkills, agent, mcp, a2a, models, permissions, hooks, restartPending };
+    return { oauth, update, eventSubs, mcpSkills, agent, mcp, a2a, models, permissions, hooks, secrets, restartPending };
   }
 
   // view builds what the page shows. Until the health probe has answered
@@ -203,7 +214,7 @@
   function view(f, health, healthDone) {
     return {
       attention: collectAttention({
-        oauth: f.oauth, health, update: f.update, eventSubs: f.eventSubs, mcpSkills: f.mcpSkills,
+        oauth: f.oauth, health, update: f.update, eventSubs: f.eventSubs, mcpSkills: f.mcpSkills, secrets: f.secrets,
         restartPending: f.restartPending, configWarnings: f.agent && f.agent.warnings,
         agentNames: asArr(data(f.agent) && data(f.agent).agents).map((a) => a && a.name),
       }),

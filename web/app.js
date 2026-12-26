@@ -6372,7 +6372,7 @@ function buildAskInput(q) {
     inputEl.placeholder = tr("app.askuser.answerPlaceholder");
     el.appendChild(inputEl);
     focusEl = inputEl;
-    getAnswer = () => ({ selected: [], text: inputEl.value.trim(), cancelled: false });
+    getAnswer = () => ({ selected: [], text: q.password ? inputEl.value : inputEl.value.trim(), cancelled: false });
   }
   return { el, getAnswer, focusEl };
 }

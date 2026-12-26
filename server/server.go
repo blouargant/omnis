@@ -28,6 +28,7 @@ import (
 	"github.com/blouargant/omnis/internal/mcpskills"
 	"github.com/blouargant/omnis/internal/paths"
 	"github.com/blouargant/omnis/internal/scheduler"
+	"github.com/blouargant/omnis/internal/secrets"
 	"github.com/blouargant/omnis/internal/sessindex"
 	"github.com/blouargant/omnis/internal/sessions"
 	"github.com/blouargant/omnis/internal/steer"
@@ -49,6 +50,8 @@ type serverDeps struct {
 	// SignIns holds the pending MCP OAuth sign-ins (start and callback
 	// routes). Nil ⇒ every start/callback answers the invalid-link page.
 	SignIns *mcpcfg.SignIns
+	// Secrets holds the users' password vaults. Nil ⇒ no /api/secrets routes.
+	Secrets *secrets.Store
 	// MCPPool is the process-wide MCP pool (per-owner OAuth state, sign-in,
 	// sign-out). Nil ⇒ no OAuth server is known.
 	MCPPool *mcpcfg.Pool
@@ -1060,6 +1063,7 @@ func newEngine(d serverDeps) *gin.Engine {
 	})
 
 	registerConfigRoutes(auth, d.ConfigFiles, d.Restart, d.Manager, d.AgentOptions)
+	registerSecretsRoutes(auth, d.Secrets)
 	registerPluginRoutes(auth, d.Manager, d.AgentOptions)
 	if d.Updates != nil {
 		registerUpdateRoutes(auth, d.Updates, d.Version)

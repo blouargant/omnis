@@ -17,6 +17,11 @@
     * English only (release notes follow the same policy as the docs).
 -->
 
+## 2.5 (in development) — Passwords the agent never sees
+
+- **Passwords the agent never sees** — when a command needs a password (sudo, ssh, a database…), omnis asks you for it in a masked field and gives it to the command itself; the agent only gets the command's output, with the password hidden.
+- **Password vault for scheduled tasks** — save a password for one exact command, encrypted under your passphrase, and a scheduled task can use it on its own. Manage it in **Settings → Passwords**.
+
 ## 2.4 — Airier interface
 
 - **One confirmation per action** — when an agent asks you to confirm an action and you say yes, that answer now authorizes the tool call itself: no second permission card for the same thing.

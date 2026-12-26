@@ -117,6 +117,10 @@ func WithoutSignIn(ctx context.Context) context.Context {
 	return context.WithValue(ctx, noSignInKey{}, true)
 }
 
+// Unattended reports whether ctx was marked by WithoutSignIn: a turn nobody is
+// watching, where any card would wait forever.
+func Unattended(ctx context.Context) bool { return signInDisabled(ctx) }
+
 func signInDisabled(ctx context.Context) bool {
 	v, _ := ctx.Value(noSignInKey{}).(bool)
 	return v

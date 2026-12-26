@@ -31,6 +31,7 @@ import (
 	"github.com/blouargant/omnis/internal/mcpskills"
 	"github.com/blouargant/omnis/internal/paths"
 	"github.com/blouargant/omnis/internal/scheduler"
+	"github.com/blouargant/omnis/internal/secrets"
 	"github.com/blouargant/omnis/internal/settings"
 	"github.com/blouargant/omnis/internal/skills"
 	"github.com/blouargant/omnis/internal/steer"
@@ -122,6 +123,10 @@ type Infrastructure struct {
 	// Process-wide so it survives a hot-reload; lost on restart, which forces a
 	// re-review — the correct fail-closed direction.
 	Attest *attest.Store
+
+	// Secrets holds the password vaults, one per user root (internal/secrets).
+	// Their keys live only here, so a restart locks them.
+	Secrets *secrets.Store
 
 	// AppContext holds the model context the session's MCP Apps set; it is
 	// added to the answering root's requests (see mcp_apps.go). Process-wide
@@ -321,6 +326,7 @@ func BuildInfrastructure(ctx context.Context, opts Options) (*Infrastructure, er
 		Consents:        permissions.NewConsents(),
 		PermModes:       permModes,
 		Attest:          attest.New(),
+		Secrets:         secrets.NewStore(),
 		AppContext:      NewAppContextStore(),
 		Lessons:         newLessonService(nil),
 		MCPPool:         mcpcfg.NewPool(mcpcfg.NewInputResolver(askUserReg)),
@@ -328,6 +334,7 @@ func BuildInfrastructure(ctx context.Context, opts Options) (*Infrastructure, er
 		RouteDirectives: NewRouteRegistry(),
 		SpawnDirectives: NewSpawnRegistry(),
 	}
+	secretToolDeps.Store(&secretDeps{store: infra.Secrets, reg: askUserReg})
 	infra.MCPSkills = mcpskills.NewScheduler(infra.MCPPool, skillServers,
 		func() []string { return []string{""} }, time.Now)
 	// Every configured server's cache dir exists before the first agent build,

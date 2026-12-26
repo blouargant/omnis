@@ -22,6 +22,7 @@
     { id: "commands", file: "18-commands.md", group: "core" },
     { id: "agent-md", file: "21-agent-md.md", group: "core" },
     { id: "permissions-concept", file: "13-permissions.md", group: "core" },
+    { id: "passwords", file: "24-passwords.md", group: "core" },
     { id: "hooks-concept", file: "22-hooks.md", group: "core" },
     { id: "plugins-concept", file: "23-plugins.md", group: "core" },
     { id: "config", file: "14-config.md", group: "core" },

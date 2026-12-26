@@ -379,6 +379,11 @@ func toolsForAgentConfig(ctx context.Context, cfg RuntimeAgentConfig, runtime Ru
 			// changes apply directly and hot-reload via RequestReload.
 			agentTools = append(agentTools, settings.NewTools(buildSettingsDeps())...)
 			hasSettings = true
+		case "secrets":
+			// run_with_secret: a command with a password the model never sees.
+			if d := secretToolDeps.Load(); d != nil {
+				agentTools = append(agentTools, newRunWithSecretTool(d))
+			}
 		case "attest":
 			// Mount ONLY on a reviewer agent. An agent holding this can approve
 			// its own changes, which is exactly the hole internal/attest exists
